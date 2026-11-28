@@ -1078,6 +1078,50 @@ impl Ui {
         true
     }
 
+    /// Does what the search bar chose (`search.rs`).
+    fn search_do(&mut self, deed: crate::search::Do, settings: &mut Settings, requests: &mut Requests) {
+        use crate::search::Do;
+        let on_off = |on: bool| if on { "on" } else { "off" };
+        match deed {
+            // (the option panel is the skin's: without one, the client's own settings window, as the options key)
+            Do::Window(name) if name == "optionpanel" => {
+                let dirs: Vec<std::path::PathBuf> = crate::skin::skin(&self.ctx).map(|s| s.dirs().into_iter().map(|d| d.to_path_buf()).collect()).unwrap_or_default();
+                if crate::gui::options::skin_has_panel(&dirs) {
+                    self.option_panel.open = true;
+                } else {
+                    self.options_open = true;
+                }
+            }
+            Do::Window(name) => {
+                self.set_window(&name, true);
+            }
+            Do::Info(url) => self.info.show_url(&url),
+            Do::Cast(id) => requests.cast_id = Some(id),
+            Do::UseItem(place) => requests.item_uses.push(place),
+            Do::Type(line) => self.chat.type_text(&line),
+            Do::Run(line) => {
+                let out = self.chat.run_unkept(&line);
+                self.chat.outs.extend(out);
+            }
+            Do::Switch(name) => {
+                if let Some(on) = crate::search::switch(settings, name) {
+                    let title = crate::search::SETTINGS.iter().find(|s| s.1 == name).map_or(name, |s| s.0);
+                    requests.save = true;
+                    requests.lines.push(format!("{title}: now {}.", on_off(on)));
+                }
+            }
+            Do::SwitchOption { var, label } => {
+                if let Some(cc) = self.control_center.as_mut() {
+                    let on = !cc.store.get_bool(&var);
+                    cc.store.set_user(&var, crate::gui::variant::Variant::Bool(on));
+                    requests.lines.push(format!("{label}: now {}.", on_off(on)));
+                }
+            }
+            Do::OptionPage(page) => self.option_panel.show_page(page),
+            Do::Place(playfield) => self.planet.show_place(playfield),
+        }
+    }
+
     /// The options key (F10, `optionpanel_window`): the skin's option panel when the skin has one, else (and from the
     /// panel's "Client settings") the client's own settings window.
     pub fn toggle_options(&mut self) {
@@ -1161,6 +1205,30 @@ impl Ui {
             eprintln!("script: {} bags in the inventory; using number {nth}", bags.len());
             requests.item_uses.extend(bags.get(nth.saturating_sub(1)).map(|g| g.slot));
         }
+        // (the search bar opened: it is told what there is to find, `search.rs`)
+        if self.extras.search.wants_entries() {
+            let options = self.option_panel.listed(&self.ctx, self.control_center.as_ref().map(|cc| &cc.store));
+            // (the playfields on the planet map the window shows, each name once)
+            let mut places: Vec<(u32, String)> = match (crate::planetmaps::for_window(crate::planetmaps::expansion_playfield(hud.playfield)), crate::net::playfield_names()) {
+                (Some(map), Some(names)) => map.places.keys().filter_map(|pf| names.get(pf).filter(|n| !n.is_empty()).map(|n| (*pf, n.clone()))).collect(),
+                _ => Vec::new(),
+            };
+            places.sort_by(|a, b| (&a.1, a.0).cmp(&(&b.1, b.0)));
+            places.dedup_by(|a, b| a.1 == b.1);
+            let sources = crate::search::Sources {
+                character: &hud.character_name,
+                carried: hud.gear.iter().map(|g| (g.slot, g.item_id, g.high_id, g.quality, g.count as u32, g.name.as_str(), g.bag)).collect(),
+                known: crate::itemindex::all(),
+                now: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+                programs: hud.programs.iter().map(|p| (p.id, p.name.as_str())).collect(),
+                friends: hud.friends.iter().filter(|f| !f.recent).map(|f| (f.name.as_str(), f.online)).collect(),
+                options,
+                places,
+            };
+            let entries = crate::search::build(&sources, settings);
+            self.extras.search.set_entries(entries);
+        }
+        let mut search_deed: Option<crate::search::Do> = None;
         let (options_open, rebinding, fps, palette, themes) = (&mut self.options_open, &mut self.rebinding, self.fps, &self.palette, &self.themes);
         let (gear_open, gear, whompah_open) = (&mut self.gear_open, &mut self.gear, &mut self.whompah_open);
         let (mission, mail, shop, actions, automap, stats_window, skills_window, ncu_window, chat_window) = (&mut self.mission, &mut self.mail, &mut self.shop, &mut self.actions, &mut self.automap, &mut self.stats, &mut self.skills, &mut self.ncu, &mut self.chat);
@@ -1223,6 +1291,8 @@ impl Ui {
             crate::gear::count_frame(&ctx);
             // (the macros pressed and the running script's next line, carried out as if typed)
             chat_window.script_frame(ctx.input(|i| i.stable_dt));
+            // (the search bar, before the windows: Enter, Escape and the arrows are its own while it is up)
+            search_deed = extras.search.show(&ctx, palette);
             let hud_started = std::time::Instant::now();
             hud_layer(&ctx, hud, project, fps, settings.mode, palette);
             crate::prof::lap("ui-hud", hud_started);
@@ -1857,6 +1927,9 @@ impl Ui {
         for (w, on) in cc_windows {
             self.set_window(w, on);
         }
+        if let Some(deed) = search_deed {
+            self.search_do(deed, settings, &mut requests);
+        }
         if let Some(n) = menu_click.and_then(|n| ["target_self", "target_next", "camera_1st", "camera_3rd", "camera_lock", "camera_rubber", "camera_trail"].iter().position(|t| *t == n)) {
             requests.target = Some(n as u8);
         } else if menu_click == Some("options") {
@@ -2257,6 +2330,20 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
             }
             if let Some(tools) = preview_extras.as_mut() {
                 let _ = tools.show(&ctx, &palette);
+                // (MAO_SEARCH_REAL=1: the bar over the settings of the skin's option panel and what the preview's
+                // character has, in place of the made-up things)
+                if tools.search.wants_entries() && std::env::var_os("MAO_SEARCH_REAL").is_some() {
+                    let sources = crate::search::Sources {
+                        character: &hud.character_name,
+                        carried: hud.gear.iter().map(|g| (g.slot, g.item_id, g.high_id, g.quality, g.count as u32, g.name.as_str(), g.bag)).collect(),
+                        programs: hud.programs.iter().map(|p| (p.id, p.name.as_str())).collect(),
+                        friends: hud.friends.iter().filter(|f| !f.recent).map(|f| (f.name.as_str(), f.online)).collect(),
+                        options: preview_panel.listed(&ctx, preview_cc.as_ref().map(|cc| &cc.store)),
+                        ..Default::default()
+                    };
+                    tools.search.set_entries(crate::search::build(&sources, settings));
+                }
+                let _ = tools.search.show(&ctx, &palette);
             }
             if let Some(window) = preview_skills.as_mut() {
                 window.show(&ctx, &hud.character_name, &hud.stats, &hud.stat_parts, &palette);

@@ -901,6 +901,11 @@ fn inventory_from_schema_items(list: Option<&mao_net::schema::Value>) -> Vec<inv
 /// The playfields' names, for the texts that name one (the game loop sets it when it has read them).
 static PLAYFIELD_NAMES: std::sync::OnceLock<std::collections::HashMap<u32, String>> = std::sync::OnceLock::new();
 
+/// The playfields' names, once the game's files were read at login (for the search bar's places).
+pub fn playfield_names() -> Option<&'static std::collections::HashMap<u32, String>> {
+    PLAYFIELD_NAMES.get()
+}
+
 /// A number in Roman numerals, as Gamecode's FUN_10126bcd writes a controlled area's type (its table at 0x102c6f68:
 /// M, CM, D, CD, C, XC, L, XL, X, IX, V, IV, I); a number over 3999 or under 1 as it is.
 fn roman(mut n: u32) -> String {

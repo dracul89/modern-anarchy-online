@@ -37,6 +37,7 @@ mod keybindings;
 mod raidcommands;
 mod orgboxes;
 mod scripts;
+mod search;
 mod interior;
 mod perf;
 mod crash;
@@ -2010,6 +2011,14 @@ fn run(args: &[String]) -> Result<(), String> {
                         let mut tools = extras::Extras::default();
                         tools.finder.preview = Some(itemindex::sample_at(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) - 600));
                         tools.finder.look_for(&std::env::var("MAO_FIND").unwrap_or_else(|_| "pistol".to_string()));
+                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                    }
+                    // MAO_UI_PREVIEW=search (MAO_SEARCH=<text>, MAO_SEARCH_ROW=<n>): the search bar over made-up things.
+                    if preview.as_deref() == Some("search") {
+                        let mut tools = extras::Extras::default();
+                        tools.search.look_for(&std::env::var("MAO_SEARCH").unwrap_or_default());
+                        tools.search.set_entries(search::sample());
+                        tools.search.preview(std::env::var("MAO_SEARCH_ROW").ok().and_then(|n| n.parse().ok()).unwrap_or(0));
                         *hud.extras_preview.lock().unwrap() = Some(tools);
                     }
                     // MAO_UI_PREVIEW=crafting (MAO_CRAFT=<text to find>, MAO_CRAFT_PAGE=<a name>): the tradeskill guide

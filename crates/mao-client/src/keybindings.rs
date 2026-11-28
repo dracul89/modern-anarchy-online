@@ -388,5 +388,8 @@ mod tests {
         assert_eq!(key("MOVEMENT_FORWARD_V3"), [parse_binding("W").unwrap()]);
         assert_eq!((key("WINDOW_TEAM"), key("WINDOW_RAID"), key("WINDOW_KNOWLEDGE")), (vec![parse_binding("Ctrl+5").unwrap()], vec![parse_binding("Ctrl+Shift+R").unwrap()], vec![parse_binding("Ctrl+3").unwrap()]));
         assert!(changed(None, &shipped).is_empty());
+        // (this client's search bar has Ctrl+K: none of the shipped binds, whatever it is of, has that key)
+        assert!(!shipped.binds.iter().filter_map(|b| binding(b.0)).any(|b| b == parse_binding("Ctrl+K").unwrap()));
+        assert!(shipped.binds.iter().filter_map(|b| binding(b.0)).any(|b| b == parse_binding("K").unwrap()));
     }
 }

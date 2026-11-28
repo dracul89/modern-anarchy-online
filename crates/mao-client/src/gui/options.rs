@@ -55,6 +55,8 @@ pub struct OptionCtl {
     /// `opt_bitnum`, a check box's: the box stands for that bit of the setting's number, not for the whole setting
     /// (`OptionCheckBox_c` FUN_100c22ba; the seven boxes of `VisualFlags`).
     pub bit: Option<u32>,
+    /// The control's label as the skin's file has it (markup and all), for the search bar.
+    pub label: String,
 }
 
 impl Control for OptionCtl {
@@ -94,6 +96,7 @@ fn wrapper(tree: &mut Tree, e: &Element, kind: Kind) -> Id {
         scale: e.attribute("value_scale").and_then(|v| v.trim().parse().ok()).unwrap_or(1.0),
         fmt: e.attribute("value_fmt").unwrap_or("%.0f").to_string(),
         bit: None,
+        label: e.text("label", ""),
     };
     let id = tree.add(Node::from_element(e, 4, Box::new(ctl)));
     tree.get_mut(id).layout = Layout::Vertical;
@@ -402,6 +405,43 @@ impl OptionPanel {
         }
     }
 
+    /// The option controls of every page, for the search bar (`search.rs`): each with its page, its label in plain
+    /// text and, for a check box that stands for a whole on/off value the store has, its state.
+    pub fn listed(&mut self, ctx: &egui::Context, store: Option<&Store>) -> Vec<crate::search::OptionRow> {
+        if !self.loaded {
+            let dirs: Vec<std::path::PathBuf> = crate::skin::skin(ctx).as_ref().map(|s| s.dirs().into_iter().map(|d| d.to_path_buf()).collect()).unwrap_or_default();
+            self.load(&dirs);
+        }
+        self.rows(store)
+    }
+
+    /// [`OptionPanel::listed`] of the pages read.
+    fn rows(&self, store: Option<&Store>) -> Vec<crate::search::OptionRow> {
+        let mut out = Vec::new();
+        for (page, p) in self.pages.iter().enumerate() {
+            for id in controls(&p.tree) {
+                let Some(c) = p.tree.control::<OptionCtl>(id) else { continue };
+                let label = mao_net::chat::plain(&c.label).trim().trim_end_matches(':').to_string();
+                if label.is_empty() || c.var.is_empty() {
+                    continue;
+                }
+                let on = match (&c.kind, c.bit, store.and_then(|s| s.get(&c.var))) {
+                    (Kind::Check(_), None, Some(Variant::Bool(on))) => Some(*on),
+                    _ => None,
+                };
+                out.push(crate::search::OptionRow { page, path: p.path.iter().map(|s| mao_net::chat::plain(s)).collect(), label, var: c.var.clone(), on });
+            }
+        }
+        out
+    }
+
+    /// Opens the panel at a page (the search bar's "go to its page").
+    pub fn show_page(&mut self, n: usize) {
+        self.open = true;
+        self.tab = 0;
+        self.selected = n;
+    }
+
     /// Opens the n-th tab.
     pub fn select_tab(&mut self, n: usize) {
         self.tab = n;
@@ -592,6 +632,31 @@ mod tests {
         let groups = fixed_keys(&text);
         assert_eq!(groups.iter().map(|g| g.keys.len()).collect::<Vec<_>>(), [4, 4, 8]);
         assert!(groups.iter().all(|g| g.path.len() == 2 && g.keys.iter().all(|k| k.id.starts_with("KEY_") && !k.label.is_empty())));
+    }
+
+    /// `MAO_GAME`: the option pages of a skin at hand, as the search bar is told of them: every control with a label
+    /// and its page, a check box of a stored on/off value with its state. (Without the game's texts read, a label
+    /// is its name in them.)
+    #[test]
+    fn the_games_options_listed_for_the_search_bar() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let mut panel = OptionPanel::default();
+        panel.load(&[std::path::Path::new(&game).join("cd_image/gui/Default")]);
+        let rows = panel.rows(None);
+        // (the game's own file is empty: the pages are an AOU skin's, where the machine has one, `page_dirs`)
+        if panel.pages.is_empty() {
+            eprintln!("no skin with option pages here: skipped");
+            return;
+        }
+        assert!(rows.len() > 100, "{} rows", rows.len());
+        assert!(rows.iter().all(|r| !r.label.is_empty() && !r.var.is_empty() && !r.path.is_empty() && r.page < panel.pages.len() && r.on.is_none() && !r.label.contains('<')));
+        // (with a store that has one of the check boxes' values, its state is told; a slider's never is)
+        let check = rows.iter().find(|r| matches!(panel.pages[r.page].tree.nodes.iter().find_map(|n| n.control.as_any().downcast_ref::<OptionCtl>().filter(|c| c.var == r.var)), Some(OptionCtl { kind: Kind::Check(_), bit: None, .. }))).expect("a check box");
+        let mut store = Store::default();
+        store.set_user(&check.var, Variant::Bool(true));
+        let again = panel.rows(Some(&store));
+        assert_eq!(again.iter().filter(|r| r.on == Some(true)).map(|r| r.var.as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>(), [check.var.as_str()]);
+        eprintln!("{} option rows on {} pages; the first: {:?}", rows.len(), panel.pages.len(), rows.first().map(|r| (&r.path, &r.label, &r.var)));
     }
 
     #[test]

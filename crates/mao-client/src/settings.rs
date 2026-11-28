@@ -177,6 +177,8 @@ pub enum Action {
     KnowledgeWindow,
     DailyLoginWindow,
     ItemShopWindow,
+    /// This client's search bar (`search.rs`).
+    SearchBar,
 }
 
 /// The special and character actions the original binds to keys: (name in the settings file, default key, the action's id in the
@@ -262,6 +264,8 @@ pub const ACTIONS: &[(Action, &str, &str)] = &[
     (Action::WhompahWindow, "whompah_window", ""),
     (Action::MailWindow, "mail_window", ""),
     (Action::HelpWindow, "help_window", ""),
+    // (this client's search bar, 2026-11-28: Ctrl+K, a key the original has nothing on)
+    (Action::SearchBar, "search_bar", "Ctrl+K"),
     (Action::UiLarger, "ui_larger", "Ctrl+Equal"),
     (Action::UiSmaller, "ui_smaller", "Ctrl+Minus"),
     (Action::Screenshot, "screenshot", "F12"),

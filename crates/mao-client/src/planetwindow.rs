@@ -100,6 +100,14 @@ fn wheeled(centre_y: f32, notches: f32, half: f32, height: f32) -> f32 {
 }
 
 impl PlanetWindow {
+    /// Opens the window with a playfield in the middle (the search bar's places). The playfield's own size is not
+    /// known here: the point aimed at is a kilometre in from its corner, so a small playfield is beside the middle.
+    pub fn show_place(&mut self, playfield: u32) {
+        self.open = true;
+        self.follow = false;
+        self.pending_centre = Some((playfield, [1000.0, 0.0, 1000.0]));
+    }
+
     pub fn toggle(&mut self) {
         self.open = !self.open;
         if self.open {

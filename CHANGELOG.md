@@ -6,6 +6,14 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### The search bar
+
+- New: one line that finds things by a few letters. Ctrl+K (or `/search`) opens it over the game; type, choose with Up and Down, and Enter does the fitting thing. Esc, Ctrl+K again or a click elsewhere puts it away. The key is `search_bar` in the key settings.
+- It finds windows (Enter shows the window; its own key is written beside it), your nano programs (Enter runs one, Ctrl+Enter shows its description), what you carry and what the item finder knows of your bags, bank and other characters (Enter shows the description, Ctrl+Enter uses a thing you carry), settings, chat commands (Enter puts the command on the chat line; a command is found by what it does, too), friends (Enter starts a tell), the places on the planet map (Enter opens the map there) and emotes.
+- Settings: an on/off setting is switched by Enter and a chat line says its new state. The game's own settings are found where the skin has the option panel's pages (the AOU skins); Ctrl+Enter, or Enter on a setting that is not on/off, opens the panel at the setting's page. Of this client's settings six are switched and seven have their `/setoption` line put on the chat line.
+- A name that begins with what you typed comes first; the first letters of a name's words find it too ("pm" is the planet map). With two letters or more the list ends with three ways further: the item finder, the tradeskill guide and the help assistant.
+- Nothing of the original's windows, clicks or keys is changed by it: Ctrl+K has nothing on it in the original.
+
 ### The damage meter
 
 - New: a "Damage" entry in the menus opens the damage meter, under "Stats": in the View menu of the AOU skins, and in the command menu of the game's own skin. `/damage` works as before.
@@ -21,7 +29,7 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ### Not yet seen in a live game
 
-Seen in a live game: the "Damage" menu entry, one's own fight kept apart from other players' and creatures' fights going on beside it, "My fights only", the fights and the window's choices back after the game was left and started again, the last fight marked with how long ago it was, Reset. By test and by pictures of made-up fights only: the list that narrows the rows to one other and the click on a name, pets, healing, two fights becoming one, a second character's own fights. The "Damage" menu entry was pressed in a live game with an AOU skin; with the game's own skin it was seen in a picture of the menu only.
+Seen in a live game: the "Damage" menu entry, one's own fight kept apart from other players' and creatures' fights going on beside it, "My fights only", the fights and the window's choices back after the game was left and started again, the last fight marked with how long ago it was, Reset. By test and by pictures of made-up fights only: the list that narrows the rows to one other and the click on a name, pets, healing, two fights becoming one, a second character's own fights. The "Damage" menu entry was pressed in a live game with an AOU skin; with the game's own skin it was seen in a picture of the menu only. The search bar was not tried in a live game at all: its list, its ranking and its keys are tested, and its look was seen in pictures of made-up things and of this machine's option pages.
 
 ## 0.1.13 (2026-11-25)
 

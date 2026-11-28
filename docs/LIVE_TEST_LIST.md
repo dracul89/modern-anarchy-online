@@ -1676,3 +1676,19 @@ are about real key and button timing). One character unless said.
   link in a chat line opens its info page; on a name it starts a tell; on a
   channel's name in brackets it picks the channel. The right button on a name opens the name's menu. The same in
   a tell window.
+
+## The search bar (2026-11-28)
+
+- [ ] **1** Ctrl+K opens the bar over the game and the letters go to it; Esc, Ctrl+K again and a click on the world
+  each put it away. With the chat's line being typed in, Ctrl+K does nothing.
+- [ ] **1** "inv" and Enter shows the inventory; "pm" the planet map; the keys written beside the windows are
+  the ones that open them.
+- [ ] **1** A nano program by part of its name: Enter runs it (as its icon would), Ctrl+Enter shows its description.
+- [ ] **1** A carried item: Enter shows its description, Ctrl+Enter uses it (a bag opens). An item in the bank or on
+  another character says where and when it was seen.
+- [ ] **2** A setting of the game's (an AOU skin): Enter switches an on/off one and a chat line says so; is the
+  change in force at once, and is it still there after a restart? Ctrl+Enter opens the Preferences at its page.
+- [ ] **2** "vsync", "interface scale": this client's settings, switched or put on the chat line as `/setoption`.
+- [ ] **2** A command ("away" finds `/afk`), a friend (a tell starts), an emote (done at once).
+- [ ] **2** A place on the planet map: the map opens with the playfield in view at each zoom level.
+- [ ] **2** The mouse: a row under the pointer is chosen as the pointer moves, a click does it.

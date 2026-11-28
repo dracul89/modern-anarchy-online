@@ -6,6 +6,7 @@
 //! | `damage` | `/damage`, `/dps` | the damage meter (`damage.rs`) |
 //! | `find` | `/find <part of a name>` | where a thing is, on any of the player's characters (`itemindex.rs`) |
 //! | `crafting` | `/crafting [text]`, `/craft` | the tradeskill guide read from the game's items (`craftguide.rs`) |
+//! | `search` | `/search [text]`, the `search_bar` key | the search bar (`search.rs`): no window, a line over the game |
 //!
 //! The mission tracker (`/tracker`) is one too, kept with the journal whose missions it shows (`missionlog.rs`).
 
@@ -16,6 +17,8 @@ pub struct Extras {
     pub damage: crate::damage::DamageWindow,
     pub finder: crate::itemindex::FindWindow,
     pub crafting: crate::craftguide::CraftWindow,
+    /// The search bar: drawn by the interface itself, which hands it what there is to find and does what it chose.
+    pub search: crate::search::SearchBar,
 }
 
 impl Extras {
@@ -31,10 +34,16 @@ impl Extras {
             self.crafting.look_for(query);
             return Some(&mut self.crafting.open);
         }
+        // (`/search <text>`: the bar with the text typed)
+        if let Some(text) = name.strip_prefix("search ") {
+            self.search.text = text.trim().to_string();
+            return Some(&mut self.search.open);
+        }
         match name {
             "crafting" | "craft" | "craftguide" | "tradeskill guide" | "tradeskills" | "recipes" => Some(&mut self.crafting.open),
             "find" | "finder" | "find items" | "finditems" => Some(&mut self.finder.open),
             "damage" | "dps" | "damagemeter" | "damage meter" => Some(&mut self.damage.open),
+            "search" | "searchbar" | "search bar" => Some(&mut self.search.open),
             _ => None,
         }
     }
@@ -45,6 +54,7 @@ impl Extras {
             "crafting" | "craft" | "craftguide" | "tradeskill guide" | "tradeskills" | "recipes" => Some(self.crafting.open),
             "find" | "finder" | "find items" | "finditems" => Some(self.finder.open),
             "damage" | "dps" | "damagemeter" | "damage meter" => Some(self.damage.open),
+            "search" | "searchbar" | "search bar" => Some(self.search.open),
             _ => None,
         }
     }
@@ -54,6 +64,7 @@ impl Extras {
         self.damage.open = false;
         self.finder.open = false;
         self.crafting.open = false;
+        self.search.open = false;
     }
 
     /// Draws the open ones; gives back the info pages they ask for (`itemref://` addresses, for the info view).

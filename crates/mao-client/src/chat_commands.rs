@@ -80,6 +80,7 @@ pub const IMPLEMENTED: &[(&str, &str)] = &[
     ("tracker", "the mission tracker: pick a mission, see its steps and reward"),
     ("crafting [text]", "the tradeskill guide: what the game's items and books say about making things"),
     ("find <part of a name>", "where a thing is, on any of your characters this client has played"),
+    ("search [text]", "the search bar: windows, items, nano programs, settings, commands, friends and places by a few letters (also its key, Ctrl+K)"),
     ("help", "this list"),
     ("version", "asks the server for its version"),
 ];
@@ -283,7 +284,7 @@ pub fn suggest_with(input: &str, scripts: &[String]) -> Vec<String> {
 /// The command with this name (any case), as the original writes it.
 /// Commands of this client's own, beyond the original's list.
 /// `/pet` is Gamecode's own (FUN_100542ad), not in the input line's list, but the control center's Pets menu runs it.
-pub const EXTRA: &[&str] = &["befriend", "pet", "perf", "damage", "dps", "find", "messagebox", "perks", "perk", "crafting", "craft", "tracker"];
+pub const EXTRA: &[&str] = &["befriend", "pet", "perf", "damage", "dps", "find", "messagebox", "perks", "perk", "crafting", "craft", "tracker", "search"];
 
 /// `/pet`'s commands that take no argument and their `PetCommand` numbers (Gamecode FUN_100542ad's first table).
 pub const PET_COMMANDS: &[(&str, u32)] = &[
@@ -551,6 +552,8 @@ pub fn parse(line: &str) -> Parsed {
         "crafting" | "craft" => Parsed::Window { name: format!("crafting {text}").trim().to_string(), open: true },
         // (`/find <part of a name>`: the item finder with that to look for; alone, the window)
         "find" => Parsed::Window { name: format!("find {text}").trim().to_string(), open: true },
+        // (`/search [text]`: the search bar, with that typed)
+        "search" => Parsed::Window { name: format!("search {text}").trim().to_string(), open: true },
         "pet" => match pet_line(text) {
             Some(line) => Parsed::Pet { line },
             None => Parsed::Usage("/pet [<pet>...|all] follow|behind|survive|wait|guard|attack|terminate|free|report|heal, or cycle a|w, social <name>, rename <name>, chat <line>, script <name>"),
@@ -887,6 +890,7 @@ mod tests {
         assert_eq!(parse("/tracker"), Parsed::Window { name: "tracker".into(), open: true });
         assert_eq!(parse("/find Treatment Kit"), Parsed::Window { name: "find Treatment Kit".into(), open: true });
         assert_eq!(parse("/find"), Parsed::Window { name: "find".into(), open: true });
+        assert_eq!((parse("/search"), parse("/search planet map")), (Parsed::Window { name: "search".into(), open: true }, Parsed::Window { name: "search planet map".into(), open: true }));
         assert_eq!(parse("/crafting nano crystal"), Parsed::Window { name: "crafting nano crystal".into(), open: true });
         assert_eq!(parse("/craft"), Parsed::Window { name: "crafting".into(), open: true });
         // (commands of the original carried out since 2026-11-12)

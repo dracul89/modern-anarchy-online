@@ -9334,3 +9334,50 @@ Tests: `damage::tests` (two fights at once, the joining, a pet's fight, the rows
 `MAO_UI_PREVIEW=damage` with `DamageWindow::preview`'s choices (`MAO_DAMAGE_MODE=taken|healed`,
 `MAO_DAMAGE_VIEW=all`, `MAO_DAMAGE_MINE=0`, `MAO_DAMAGE_OTHER=<n>`, `MAO_DAMAGE_ROW=<n>`): the six states were
 looked at. Not seen in a live game.
+
+## The search bar (2026-11-28, the user: "something in our client that makes it easier to use and more modern")
+
+This client's own; the original has nothing like it, and nothing of the original's is changed by it. `search.rs`,
+kept with the other own tools (`extras.rs`, `Extras::search`), drawn by the interface itself before the windows so
+that Enter, Escape and the arrows are its own while it is up.
+
+- **Opening**: the action `search_bar`, Ctrl+K by default (no provider of the original's has that key in the shipped
+  `CharPrefs.xml`; a settings file written before gets the key where nothing of the file has it, as any action added
+  since), and `/search [text]` (`Parsed::Window`, as `/find`). Esc, the key again, or a press elsewhere shuts it.
+  While a text field has the keys (the chat's line), the key is the field's and does not open the bar.
+- **What it knows** is put together when it opens (`search::build` from `Sources`, `Ui::run`): the windows
+  (`search::WINDOWS`: name, `set_window` name, more words, the action whose keys are written beside it); the nano
+  programs (`Hud::programs`); the carried things (`Hud::gear`) and, from the item finder's files, bags, bank and the
+  other characters (the played character's worn things and inventory are left out of the files' part, being listed
+  from the game); this client's settings (`search::SETTINGS`); the option panel's controls
+  (`OptionPanel::listed`: every `OptionCtl` of every page with its label, which `OptionCtl` now keeps, and for a
+  plain check box of a stored on/off value its state); the commands of `chat_commands::IMPLEMENTED` (the rows that
+  are no command left out); the friends; the playfields on the planet map the window would show, each name once
+  (`net::playfield_names`, `planetmaps::for_window`); the emotes.
+- **Ranking** (`search::score`, `rank`): every word typed has to be in the name or among the entry's other words; a
+  name that is the text, then one that begins with it, then one with a word that begins with it or whose words' first
+  letters begin with it, then a name with every word, then the rest; among equals the kinds in their order (window,
+  nano, item, setting, command, friend, place, emote), then by name. Sixty rows at the most. No text: the windows.
+- **What Enter does** (`search::Do`, `Ui::search_do`): a window is shown (`set_window`; "Preferences" is the skin's
+  option panel, or the client's settings window where the skin has none, as the options key); a nano is run
+  (`Requests::cast_id`) and Ctrl+Enter shows its page; an item's page is shown and Ctrl+Enter uses a carried one
+  (`Requests::item_uses`); an on/off setting is switched and a System line says so (the option panel's through the
+  stored value, `Store::set_user`); other settings have their `/setoption` line typed or their page opened
+  (`OptionPanel::show_page`); a command is put on the chat's line (`ChatWindow::type_text`); a friend gets
+  `/tell <name> `; a place opens the planet map with the playfield in the middle (`PlanetWindow::show_place`: a
+  kilometre in from the playfield's corner, its size not being known there; no dot is put on the map); an emote is
+  carried out as a typed line.
+- The option panel's pages are the skin's (`gui::options::page_dirs`: the game's own `Root.xml` is empty and the
+  pages come from an AOU skin at hand), so without such a skin the bar has this client's settings only.
+
+Tests: `search::tests` (the ranking, each kind's deed, the carried things listed once, the settings' switches, and
+`typed_chosen_and_entered`, which drives the bar frame by frame with letters, Down, Enter, Ctrl+Enter, Escape and
+Ctrl+K), `gui::options::tests::the_games_options_listed_for_the_search_bar` (158 controls on 15 pages of this
+machine's AOU skin), `chat_commands` (`/search`). Pictures by `MAO_UI_PREVIEW=search` (`MAO_SEARCH=<text>`,
+`MAO_SEARCH_ROW=<n>`; `MAO_SEARCH_REAL=1` for the skin's option pages in place of the made-up things): the empty
+bar, "pistol", "sync" and, over the real pages, "sound" were looked at. Not seen in a live game: the key, the typing
+with a real keyboard, and every deed (they are carried out by the calls the windows themselves use, but none was
+watched).
+
+Not done: special attacks and perk actions, Whom-Pah destinations, the game's help pages, mission names; a place's
+own spot on the map; the gamepad.

@@ -1728,6 +1728,11 @@ impl ApplicationHandler for App {
                                 ui.help.open = !ui.help.open;
                             }
                         }
+                        Action::SearchBar if !event.repeat => {
+                            if let Some(ui) = w.ui.as_mut() {
+                                ui.extras.search.toggle();
+                            }
+                        }
                         Action::Screenshot if !event.repeat => {
                             self.screenshot = true;
                         }
