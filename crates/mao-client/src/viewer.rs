@@ -596,9 +596,14 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         let seconds = hour * 3600.0;
         let (sun1, sun2) = crate::fxs::sun::rotations(seconds);
         let e = camera.eye();
-        let game_frame = crate::fxs::Game { delta_time: 0.05, day_time: seconds / crate::gametime::PACE, camera_position: [e.x, e.z, e.y], sun1, sun2, cloud_transparency: 1.0, ..Default::default() };
+        // (`MAO_SKY_CLOUDS=<0..1>`: the weather's thick clouds, as the live frame gives them)
+        let clouds = std::env::var("MAO_SKY_CLOUDS").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+        let game_frame = crate::fxs::Game { delta_time: 0.05, day_time: seconds / crate::gametime::PACE, camera_position: [e.x, e.z, e.y], sun1, sun2, thick_clouds: clouds, cloud_transparency: 1.0 - clouds / 2.333, ..Default::default() };
         let mut visuals = crate::fxs::visuals::Visuals::default();
-        for _ in 0..3 {
+        // (`MAO_SKY_SECONDS=<seconds>`: the scripts run that long first, a twentieth of a second a frame, as they have in
+        // a game that has been up a while: what turns with the time, the Shadowlands' vortex, is then where it turned to)
+        let frames = std::env::var("MAO_SKY_SECONDS").ok().and_then(|v| v.parse::<f32>().ok()).map_or(3, |s| (s / 0.05) as usize + 3);
+        for _ in 0..frames {
             crate::fxs::set_game(&game_frame);
             crate::fxs::frame_process();
             visuals.start(crate::fxs::take_started());
@@ -618,16 +623,22 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         let target = camera.target;
         let forward = (target - e).normalize_or_zero();
         let (mut meshes, mut sheets, mut named) = Default::default();
-        let mut caches = SkyCaches { meshes: &mut meshes, mesh_sheets: &mut sheets, named: &mut named };
+        let mut caches = SkyCaches { meshes: &mut meshes, mesh_sheets: &mut sheets, named: &mut named, labels: None };
+        // (`MAO_SKY_VIEW=<metres>`: the view distance the sky is drawn for, as the player's setting is live; 1000 without)
+        let sky_view = std::env::var("MAO_SKY_VIEW").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1000.0);
         // (the atmosphere's fog gathered into the scene's, as live)
         if let Some((colour, weight)) = frame.fog {
             scene.area_fog = crate::environment::add_fog(scene.area_fog, colour, weight, 1.0).or(scene.area_fog);
             // (the fog reaches to the far plane: the sky's view distance below)
-            if scene.fog.1 > 1.0e8 {
-                scene.fog = fog_for(1000.0);
+            if scene.fog.1 > 1.0e8 || sky_view != 1000.0 {
+                scene.fog = fog_for(sky_view);
+            }
+            // (and the camera's planes are the game's, as live: the back one at the view distance)
+            if std::env::var_os("MAO_SKY_VIEW").is_some() {
+                scene.clip = Some(game_clip(sky_view));
             }
         }
-        let (backdrops, others) = sky_draws(&frame, [e.x, e.z, e.y], [forward.x, forward.z, forward.y], 1000.0, sky_fog(&scene), textures, &mut renderer, &gpu, &mut caches);
+        let (backdrops, others) = sky_draws(&frame, [e.x, e.z, e.y], [forward.x, forward.z, forward.y], sky_view, sky_fog(&scene), textures, &mut renderer, &gpu, &mut caches);
         eprintln!("sky: {} draws, {} backdrops, {} others; lights {:?}, fog {:?}", frame.draws.len(), backdrops.len(), others.len(), frame.lights, frame.fog);
         scene.backdrops = backdrops;
         scene.shells.extend(others);
@@ -733,6 +744,8 @@ struct App {
     fxs_frame: Option<crate::fxs::visuals::Frame>,
     script_meshes: std::collections::HashMap<String, Option<Model>>,
     named_sheets: std::collections::HashMap<String, u16>,
+    /// The sky's layers as the last screenshot's frame made them (`SkyCaches::labels`), for the picture's notes.
+    sky_labels: Vec<String>,
     /// The running trails (`GfxControlTrail2_t`) by (character, program, trail), and whether each ran this frame.
     trails: std::collections::HashMap<(u32, u32, usize), (crate::effects::TrailState, bool)>,
     /// Each character's place a moment ago (and when), and its vehicle's motion for the toggles (`GfxControlToggle_t`).
@@ -1139,7 +1152,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: std::env::var("MAO_CAMERA_SCRIPT").ok().map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: std::env::var("MAO_CAMERA_SCRIPT").ok().map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -3018,8 +3031,13 @@ impl ApplicationHandler for App {
                             let f = (t - e).normalize_or_zero();
                             [f.x, f.z, f.y]
                         });
-                        let mut caches = SkyCaches { meshes: &mut self.script_meshes, mesh_sheets: &mut self.mesh_sheets, named: &mut self.named_sheets };
+                        // (a screenshot asked for: what each of the sky's layers is, for its notes)
+                        let mut labels = self.screenshot.then(Vec::new);
+                        let mut caches = SkyCaches { meshes: &mut self.script_meshes, mesh_sheets: &mut self.mesh_sheets, named: &mut self.named_sheets, labels: labels.as_mut() };
                         let (backdrops, others) = sky_draws(frame, eye, forward, self.settings.view_distance as f32, sky_fog(&w.scene), &self.textures, &mut w.renderer, &w.gpu, &mut caches);
+                        if let Some(labels) = labels {
+                            self.sky_labels = labels;
+                        }
                         w.scene.backdrops = backdrops;
                         shells.extend(others);
                         w.scene.sun = frame.lights.ground.map(|l| mao_render::glam::Vec3::new(-l.direction[0], -l.direction[2], -l.direction[1]));
@@ -3227,12 +3245,16 @@ impl ApplicationHandler for App {
                     // (the picture's notes, `shotnotes`: where it was taken and what the server said of the characters' looks)
                     if saved && self.live.is_some() {
                         let eye = camera.eye();
-                        let heading = [
+                        let mut heading = vec![
                             format!("screenshot {name}"),
                             format!("place {:?}, the character at {:?} (x, height, z)", self.hud.location, self.hud.position),
                             format!("camera eye ({:.1}, {:.1}, {:.1}) (x, z, height)", eye.x, eye.y, eye.z),
                             format!("target {:?}", self.hud.target),
                         ];
+                        // (and what the frame draws round the eye that is no part of the playfield: `drawn_notes`)
+                        heading.push(String::new());
+                        heading.push(format!("view distance {}, fog {:?} (the sky's {:?}), area fog {:?}, planes {:?}, under a liquid {}", self.settings.view_distance, w.scene.fog, sky_fog(&w.scene), w.scene.area_fog, w.scene.clip, w.scene.under_water));
+                        heading.extend(drawn_notes(&w.scene.backdrops, &self.sky_labels, &w.scene.shells, &w.scene.particles, &|s| w.renderer.has_sprite(s), [eye.x, eye.y, eye.z]));
                         let _ = std::fs::write(dir.join(format!("{name}.txt")), crate::shotnotes::text(&heading, self.hud.target.as_deref()));
                     }
                     // (nothing is said: `FlowControlModule_t::SlotScreenshot`, 0x1002848e, only asks for the picture; a
@@ -3945,11 +3967,109 @@ fn liquid_textures(renderer: &mut Renderer, gpu: &Gpu, textures: &Textures) {
     renderer.set_liquid_textures(gpu, water.as_ref(), toxic.as_ref(), lava.as_ref());
 }
 
+/// What a frame draws that is no part of the playfield, for a screenshot's notes: the sky's layers in the order drawn
+/// (each with what it is, `labels`, its sheet and whether the card has it — one it has not is drawn white —, its
+/// blending, and where its corners lie from the eye: how far, and how high in degrees), the twelve widest of the
+/// effects' sheets, and the largest of the sparks. Places are the scene's (x, z, height), as the eye's.
+///
+/// Made when the user's shots of Nascense showed pale sheets across the sky that no offline picture of that place and
+/// camera had (2026-11-28): the notes are to say which draw they are.
+fn drawn_notes(backdrops: &[mao_render::Backdrop], labels: &[String], shells: &[mao_render::Shell], particles: &[mao_render::Particle], on_card: &dyn Fn(u16) -> bool, eye: [f32; 3]) -> Vec<String> {
+    let sheet = |s: u16| {
+        if s == mao_render::NO_SPRITE {
+            "no sheet".to_string()
+        } else if on_card(s) {
+            format!("sheet {s:#x}")
+        } else {
+            format!("sheet {s:#x} NOT on the card (drawn white)")
+        }
+    };
+    // (nearest and farthest corner from the eye, lowest and highest in degrees over its level, and the box's diagonal)
+    let reach = |vertices: &[mao_render::ShellVertex]| {
+        let (mut near, mut far, mut low, mut high) = (f32::MAX, 0.0f32, f32::MAX, f32::MIN);
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for v in vertices {
+            let r = [v.position[0] - eye[0], v.position[1] - eye[1], v.position[2] - eye[2]];
+            let d = (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt();
+            let e = r[2].atan2(r[0].hypot(r[1])).to_degrees();
+            (near, far, low, high) = (near.min(d), far.max(d), low.min(e), high.max(e));
+            for k in 0..3 {
+                (lo[k], hi[k]) = (lo[k].min(v.position[k]), hi[k].max(v.position[k]));
+            }
+        }
+        let span = (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f32>().sqrt();
+        (near, far, low, high, span)
+    };
+    let mut out = vec![format!("{} sky layers, in the order drawn (behind the world):", backdrops.len())];
+    for (i, b) in backdrops.iter().enumerate() {
+        let what = labels.get(i).map_or("?", String::as_str);
+        if b.vertices.is_empty() {
+            out.push(format!("  {i}: {what}: nothing"));
+            continue;
+        }
+        let (near, far, low, high, _) = reach(&b.vertices);
+        out.push(format!("  {i}: {what}; {}, {:?}{}, {} corners {near:.0}..{far:.0} from the eye, {low:.0}..{high:.0} degrees up, first colour {:.2?}", sheet(b.sprite), b.blend, if b.points { " points" } else { "" }, b.vertices.len(), b.vertices[0].colour));
+    }
+    let mut wide: Vec<(f32, String)> = shells
+        .iter()
+        .filter(|s| !s.vertices.is_empty())
+        .map(|s| {
+            let (near, far, low, high, span) = reach(&s.vertices);
+            (span, format!("  {span:.1} across, {near:.1}..{far:.1} from the eye, {low:.0}..{high:.0} degrees up: {}, {}, {} corners, first at {:.1?} colour {:.2?}", sheet(s.sprite), if s.additive { "added" } else { "blended" }, s.vertices.len(), s.vertices[0].position, s.vertices[0].colour))
+        })
+        .collect();
+    wide.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.push(format!("{} effect sheets; the widest:", shells.len()));
+    out.extend(wide.into_iter().take(12).map(|(_, line)| line));
+    let mut large: Vec<&mao_render::Particle> = particles.iter().collect();
+    large.sort_by(|a, b| b.size.max(b.tall).total_cmp(&a.size.max(a.tall)));
+    out.push(format!("{} sparks; the largest:", particles.len()));
+    for p in large.into_iter().take(6) {
+        let d = (0..3).map(|k| (p.position[k] - eye[k]).powi(2)).sum::<f32>().sqrt();
+        out.push(format!("  size {:.1} (tall {:.1}) {d:.1} from the eye at {:.1?}: {}, colour {:.2?}", p.size, p.tall, p.position, sheet(p.sprite), p.colour));
+    }
+    out
+}
+
+#[cfg(test)]
+mod drawn_notes_tests {
+    use super::drawn_notes;
+    use mao_render::{Backdrop, BackdropBlend, Particle, Shell, ShellVertex};
+
+    /// The notes name each sky layer with its label, say when the card has no sheet for it, and put the widest effect
+    /// sheet first.
+    #[test]
+    fn the_notes_say_what_is_drawn_and_where() {
+        let v = |p: [f32; 3]| ShellVertex { position: p, uv: [0.0; 2], colour: [1.0, 0.5, 0.25, 1.0] };
+        let backdrops = vec![
+            Backdrop { sprite: 0xa002, blend: BackdropBlend::AlphaFogged, vertices: vec![v([10.0, 0.0, 0.0]), v([0.0, 30.0, 40.0]), v([0.0, 0.0, 100.0])], points: false },
+            Backdrop { sprite: 0xa003, blend: BackdropBlend::AddOne, vertices: Vec::new(), points: false },
+        ];
+        let labels = vec!["mesh shadowlands_vortex.abiff (effect 4, sorting 50)".to_string()];
+        let shells = vec![
+            Shell { sprite: mao_render::NO_SPRITE, additive: true, vertices: vec![v([1.0, 0.0, 0.0]), v([2.0, 0.0, 0.0]), v([1.0, 1.0, 0.0])] },
+            Shell { sprite: 7, additive: false, vertices: vec![v([0.0, 0.0, 0.0]), v([300.0, 0.0, 0.0]), v([0.0, 400.0, 0.0])] },
+        ];
+        let particles = vec![Particle { size: 2.0, ..Particle::dot([3.0, 4.0, 0.0], 2.0, [1.0; 4]) }, Particle { size: 9.0, ..Particle::dot([0.0, 0.0, 12.0], 9.0, [1.0; 4]) }];
+        let lines = drawn_notes(&backdrops, &labels, &shells, &particles, &|s| s == 7, [0.0; 3]);
+        assert_eq!(lines[0], "2 sky layers, in the order drawn (behind the world):");
+        assert!(lines[1].starts_with("  0: mesh shadowlands_vortex.abiff (effect 4, sorting 50); sheet 0xa002 NOT on the card (drawn white), AlphaFogged, 3 corners 10..100 from the eye, 0..90 degrees up"), "{}", lines[1]);
+        assert_eq!(lines[2], "  1: ?: nothing");
+        assert_eq!(lines[3], "2 effect sheets; the widest:");
+        assert!(lines[4].starts_with("  500.0 across, 0.0..400.0 from the eye") && lines[4].contains("sheet 0x7, blended, 3 corners"), "{}", lines[4]);
+        assert!(lines[5].contains("no sheet, added"), "{}", lines[5]);
+        assert_eq!(lines[6], "2 sparks; the largest:");
+        assert!(lines[7].starts_with("  size 9.0 (tall 0.0) 12.0 from the eye"), "{}", lines[7]);
+    }
+}
+
 /// The viewer's caches for the effect scripts' sky: their meshes by name, the meshes' texture sheets, the named sheets.
 struct SkyCaches<'a> {
     meshes: &'a mut std::collections::HashMap<String, Option<Model>>,
     mesh_sheets: &'a mut std::collections::HashMap<(u32, u32), u16>,
     named: &'a mut std::collections::HashMap<String, u16>,
+    /// When asked for (a screenshot's notes, `drawn_notes`): what each backdrop made is, one line a backdrop.
+    labels: Option<&'a mut Vec<String>>,
 }
 
 /// The effect scripts' draws made triangles (`fxs::visuals`): each placed at the camera (`place`, the view distance 1000),
@@ -3971,6 +4091,8 @@ fn sky_draws(frame: &crate::fxs::visuals::Frame, eye: [f32; 3], forward: [f32; 3
         id
     };
     let (mut backdrops, mut shells) = (Vec::new(), Vec::new());
+    // (`MAO_SKY_NOFOG`: the sky's draws left out of the fog, to see what the fog does to each)
+    let fog = fog.filter(|_| std::env::var_os("MAO_SKY_NOFOG").is_none());
     for d in &frame.draws {
         let m = visuals::place(d, eye, forward, distance);
         // (each part with its blending: the draw's, or its own material's over a blob that left the blending off)
@@ -4066,7 +4188,10 @@ fn sky_draws(frame: &crate::fxs::visuals::Frame, eye: [f32; 3], forward: [f32; 3
             let colours: Vec<[f32; 4]> = parts.iter().filter_map(|(_, v, _)| v.first().map(|v| v.colour)).collect();
             eprintln!("  shape {:?} blend {:?} backdrop {} factor {:?} texture {:?} light {} material {} parts {:?} first colours {:.2?}", match &d.shape { Shape::Mesh(n) => n.clone(), Shape::Triangles(t) => format!("{} triangles", t.len() / 3), Shape::Points(t) => format!("{} points", t.len()) }, d.blend, d.backdrop, d.factor, d.texture, d.light.is_some(), d.material.is_some(), parts.iter().map(|(s, v, _)| (*s, v.len())).collect::<Vec<_>>(), colours);
         }
+        // (`MAO_SKY_SOLID`: each sky mesh drawn solid, its texture's see-through parts too: the mesh itself to be seen)
+        let solid = std::env::var_os("MAO_SKY_SOLID").is_some() && matches!(d.shape, Shape::Mesh(_));
         for (sprite, mut vertices, part_blend) in parts {
+            let part_blend = if solid { Blend::Opaque } else { part_blend };
             if d.backdrop {
                 let mut blend = match part_blend {
                     Blend::Opaque => mao_render::BackdropBlend::Opaque,
@@ -4103,6 +4228,14 @@ fn sky_draws(frame: &crate::fxs::visuals::Frame, eye: [f32; 3], forward: [f32; 3
                             other => other,
                         };
                     }
+                }
+                if let Some(labels) = c.labels.as_mut() {
+                    let shape = match &d.shape {
+                        Shape::Mesh(n) => format!("mesh {n}"),
+                        Shape::Triangles(t) => format!("{} triangles", t.len() / 3),
+                        Shape::Points(t) => format!("{} points", t.len()),
+                    };
+                    labels.push(format!("{shape} (effect {}, sorting {}), scale {:.2} of type {}, at {:.1?} of type {}, turned {:.3?}, texture {:?}, fogged {} {:?}", d.kind, d.sorting, d.scale, d.scale_type, d.position, d.position_type, d.rotation, d.texture, d.fogged, d.fog_colour));
                 }
                 backdrops.push(mao_render::Backdrop { sprite, blend, vertices, points });
             } else if !points {

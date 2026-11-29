@@ -1762,3 +1762,7 @@ are about real key and button timing). One character unless said.
 
 - Rubi-Ka, a wooded place (West Athens, Athen Shire): the trees a hundred metres and more off stand on their trunks; none is a crown in the air or a trunk in the ground. Walking towards one, it does not jump as it becomes the full tree (some eighty metres off).
 - Nascense Frontier at 773, 1335, looking south-west and up: the great tree on the cliff (163 m off) stands upright.
+
+## The sky over Nascense (2026-11-29, open)
+
+- Nascense Frontier, in the ring of arches at 947, 1852, looking at the sun: if the sky shows pale sheets with straight edges, take a screenshot there. The `.txt` beside it lists every layer of the sky and every wide effect sheet in that frame; that list is what is needed.

@@ -9591,3 +9591,19 @@ How many: `cargo run -p mao-formats --example lowtwins -- <game>` lists them. Of
 Test: `low_twin_tests::a_low_twin_keeps_its_own_frames` (a twin framed otherwise than its head stands by its own frame under each instance's placement; one framed as the head has the matrix it had; a head not drawn has no twin drawn). Not tried live.
 
 Tools: `MAO_KIND=<type in hex>` reads another type than 0xf6951 in the examples `meshframes` and `meshsize`.
+
+## What a screenshot's notes say of the frame (2026-11-29, the user: "the nascense skydome vertex is still broken check screenshot")
+
+The user's shot of 2026-11-28 22:57 (Nascense Frontier, the character at 947.4, 50.3, 1851.9, looking at the vortex over the ring of arches) shows wide pale blue sheets with straight edges across the sky round the sun, one dark blue with a blurred swirl, and bright streaks rising beside the character. Outside the game the same place and camera draw the sky as it should be: the soft swirl round the sun. That picture was made as the game makes it in every way that could be set:
+
+- the view distance and the camera's planes (`MAO_SKY_VIEW=4000`: the sky's size, the fog's reach and the back plane, as the user's setting gives them live), the account's expansions (`MAO_SKY_EXPANSION=171`), the picture's shape (5120x1440) and the anti-aliasing (`MAO_AA=taa`);
+- the hour (9 to 18) and how long the scripts have run (`MAO_SKY_SECONDS=30`, 60, 90: the vortex turns three degrees a second about its own middle and stays round the sun);
+- the weather's thick clouds (`MAO_SKY_CLOUDS=1`: a grey overcast, not the sheets), the fog left off the sky (`MAO_SKY_NOFOG=1`: a darker swirl, not the sheets), the expansion's blocks left out (no vortex at all);
+- the game folder the user plays from (`C:\Funcom\Anarchy Online`, where the pictures before were made from the workspace's copy: the same);
+- the place's own effects (`MAO_STATEL_EFFECTS`: effect 12200, a `_GfxControlVein_t` with a fire, stands in the ring at 945.6, 1861.5: the bright streaks are its strands, and they are right).
+
+Read and found the same in both: the scripts' variables the game sets each frame (`fxs::set_game`), the order of loading, starting and merging the expansion on a change of playfield, the sheets' numbers (the sky's meshes from 0xa000, the named ones from 0xb200, none taken twice), the backdrop's projection (its depth held at the far plane, so nothing of it is cut). `MAO_SKY_SOLID=1` draws the sky's meshes solid, to see them. What the sheets are is not known.
+
+So the picture's notes now say what the frame draws (`drawn_notes`, written by the same key press as the picture): the view distance, the fog and the area's fog, the camera's planes; each layer of the sky in the order drawn, with what it is (mesh or triangles, its effect and sorting, scale, place, turn, texture, fog: `SkyCaches::labels`, made only in the frame a screenshot is asked in), its sheet and whether the card has it (one it has not is drawn white), its blending, how many corners, how far they lie from the eye and how high in degrees; the twelve widest of the effects' sheets (span, distance, sheet, added or blended, first corner and colour); the six largest sparks. The next shot of the fault names the draw.
+
+Test: `drawn_notes_tests::the_notes_say_what_is_drawn_and_where`.
