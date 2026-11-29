@@ -9555,3 +9555,25 @@ same size to half a point; and the first version's row beside it, which does gro
 see it). In pictures the inventory and the bank are the same rectangle with the line and without (the bank's
 frame measured: 381,140 to 887,487 both). A window that grew before this keeps the size it was left at until it
 is dragged back: the kept size is the player's file.
+
+## A bag taken out of the bank was there twice (2026-11-28, the user: "bags opened through the find feature don't close when the x button is pressed")
+
+The user was taking bags out of the bank to have "Find" know what they hold. The log of that game has it twice
+(40.4 s and 44.8 s): an `InventoryUpdate` for own character, then at the same instant the `ContainerAddItem` that
+brings the bag from the bank (`(0x69, place)`) into the inventory. The update is the bag's list; it comes while the
+bag is in nobody's inventory here, so `World::add` took it for another's container (`open_loot`: `state.loots`, a
+`TempContainer` window that came up by itself). The bag used from the inventory afterwards, its next list made it
+one's own bag as well (`state.bags`), and the interface had the one identity twice: `Ui::run` goes through one's
+own bags and then the other containers, each view of a window is told apart by its handle and how often it was
+opened, the two views of the one window differed in the second, and each opened it anew every frame
+(`handle_seen`). The window's close button set it shut, and the next frame's two views opened it again.
+
+- `World::claim_own_bags`, before each update for the interface: a list among the other containers whose bag is
+  in the inventory is the bag's own, looked into quietly (`silent_bags`: no window until the bag is used, as after
+  the item finder's look into the bags); when the bag already has its own list, only the other copy goes.
+- `World::add`: a list filed as one's own bag takes any copy among the other containers away.
+- `Ui::run`: a container that is one's own bag is not shown as another's too, whatever the lists hold.
+
+Whether the original opens a bag's window when the bag comes out of the bank was not looked up: here it does not,
+where until now a container window came. Test `a_bag_taken_out_of_the_bank_is_no_other_s_container`. Not tried
+live; the log's messages are cut to 28 bytes, so the game was not replayed.

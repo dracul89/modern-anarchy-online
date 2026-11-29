@@ -6,6 +6,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Bags taken out of the bank
+
+- Fixed: a bag taken out of the bank opened a container window by itself, and once that bag was opened from the inventory its window could not be closed: the close button did nothing. The server sends what such a bag holds just before the bag arrives, and the client kept that list as some other container's; the bag was then there twice. The list is now the bag's own, no window comes for it until the bag is used, and what it holds is known to the item finder and to "Find" at once.
+
 ### Find in the inventory and the bank
 
 - New: "Find" in the menu of the inventory's window and of the bank's (the button at the left end of the title). It puts a line over the items; type part of a name there.

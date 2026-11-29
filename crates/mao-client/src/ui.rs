@@ -1454,7 +1454,9 @@ impl Ui {
             // opened anew; another's container numbered by the lowest number no other window up has, FUN_100cb7f9)
             wt = crate::prof::lap("ui-w-chat", wt);
             bag_windows.retain(|identity, _| hud.bags.iter().chain(hud.loot.iter()).any(|b| b.identity == *identity));
-            for view in hud.bags.iter().chain(hud.loot.iter()) {
+            // (a container is shown once: one that is one's own bag is not another's container too. Two views of one
+            // identity each opened the window anew, every frame, and its close button did nothing.)
+            for view in hud.bags.iter().chain(hud.loot.iter().filter(|l| !hud.bags.iter().any(|b| b.identity == l.identity))) {
                 if bag_windows.get(&view.identity).is_none_or(|w| w.handle_seen != Some((view.handle, view.opened))) {
                     let temp = (!view.own && view.identity.0 != crate::loot::BANK).then(|| crate::loot::free_number(bag_windows.iter().filter(|(id, w)| w.open && **id != view.identity).filter_map(|(_, w)| w.temp)));
                     let window = bag_windows.entry(view.identity).or_default();

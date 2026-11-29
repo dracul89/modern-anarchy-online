@@ -4112,6 +4112,12 @@ impl World {
                     let handle = p.value.get("Handle").and_then(mao_net::schema::Value::as_int).unwrap_or(0) as u32;
                     self.bags.insert(identity, Loot { identity, handle, entries });
                     self.bags_changed = true;
+                    // (it is one's own bag and nothing else: a list of it kept as another's container goes,
+                    // `claim_own_bags`)
+                    if self.loots.iter().any(|l| l.identity == identity) {
+                        self.loots.retain(|l| l.identity != identity);
+                        self.loot_changed = true;
+                    }
                 } else if entries.is_empty() && identity.0 != 0xc76a && identity.0 != 0xc749 {
                     if self.loots.iter().any(|l| l.identity == identity) {
                         self.loots.retain(|l| l.identity != identity);
@@ -5967,6 +5973,29 @@ impl World {
             }
         }
         None
+    }
+
+    /// A bag's list that came before the bag was the character's is the bag's, not a container's of another. A bag
+    /// taken out of the bank is so: the server sends what it holds (`InventoryUpdate`) and then the item
+    /// (`ContainerAddItem`), and the list, come while the bag was in nobody's inventory here, was kept among the
+    /// other containers and shown in a window of theirs. Used later, the bag was one's own bag as well; the
+    /// interface had the one container twice, each copy opening the window anew every frame, and the window's close
+    /// button did nothing (the user, 2026-11-28: "bags ... don't close when the x button is pressed").
+    ///
+    /// Such a list becomes the bag's own, looked into quietly (no window comes for a bag taken out of the bank; its
+    /// use shows it, as any bag's). One that is already the bag's own stays as it is, and only the other copy goes.
+    fn claim_own_bags(&mut self) {
+        let mine: Vec<(u32, u32)> = self.loots.iter().filter(|l| l.identity.0 == crate::loot::BAG && self.worn.iter().any(|e| e.container == l.identity)).map(|l| l.identity).collect();
+        for identity in mine {
+            let Some(at) = self.loots.iter().position(|l| l.identity == identity) else { continue };
+            let loot = self.loots.remove(at);
+            self.loot_changed = true;
+            if !self.bags.contains_key(&identity) {
+                self.silent_bags.insert(identity);
+                self.bags.insert(identity, loot);
+                self.bags_changed = true;
+            }
+        }
     }
 
     /// A container opened, or its list sent anew: shown in its own window (GUI.dll's `SlotContainerOpened`, 0x100c7bef: a
@@ -12870,6 +12899,8 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         })
                     })
                 };
+                // (a bag that became the character's after its list came is its own bag, not another's container)
+                state.claim_own_bags();
                 let update = crate::viewer::Update {
                     target_nanos,
                     keep_camera: std::mem::take(&mut pending_keep_camera) && pending_scene.is_some(),
@@ -14923,6 +14954,46 @@ mod door_tests {
         // (no backstab without a sneak attack weapon)
         w.worn = vec![entry(6, 0x251db)];
         assert_eq!(w.special_numbers(), Some(vec![100, 144, 142, 148, 110]));
+    }
+
+    /// A bag taken out of the bank: its list comes before the item, while the bag is nobody's here, and is kept as a
+    /// container's; once the bag is in the inventory the list is the bag's own, with no window. A container kept twice
+    /// (as it was before 2026-11-28, once the bag was used) is one's own bag alone.
+    #[test]
+    fn a_bag_taken_out_of_the_bank_is_no_other_s_container() {
+        let own = 0x7b1a0021;
+        let bag = (crate::loot::BAG, 0x4d);
+        let entry = |slot: u32, container: (u32, u32), low_id: u32| inventory::Entry { slot, flags: 0, count: 1, container, low_id, high_id: low_id, quality: 1, extra: 0 };
+        let mut w = World { own, ..World::default() };
+        w.open_loot(Loot { identity: bag, handle: 0x90, entries: vec![entry(0, (0, 0), 300)] });
+        w.open_loot(Loot { identity: (0xc76a, 5), handle: 0x70, entries: vec![entry(0, (0, 0), 400)] });
+        // (not the character's yet: it stays where it is)
+        w.claim_own_bags();
+        assert_eq!((w.loots.len(), w.bags.len()), (2, 0));
+        // (the item comes into the inventory: the list is the bag's, looked into quietly; the corpse stays)
+        w.worn.push(entry(inventory::BACKPACK_FIRST, bag, 100));
+        (w.loot_changed, w.bags_changed) = (false, false);
+        w.claim_own_bags();
+        assert_eq!(w.loots.iter().map(|l| l.identity).collect::<Vec<_>>(), [(0xc76a, 5)]);
+        assert_eq!(w.bags.get(&bag).map(|b| (b.handle, b.entries.len())), Some((0x90, 1)));
+        assert!(w.silent_bags.contains(&bag) && w.loot_changed && w.bags_changed);
+        // (again: nothing to do, nothing said to have changed)
+        (w.loot_changed, w.bags_changed) = (false, false);
+        w.claim_own_bags();
+        assert!(!w.loot_changed && !w.bags_changed);
+        // (kept twice, the bag's window up: the other copy goes, the bag's own list and its window stay as they are)
+        w.silent_bags.clear();
+        w.open_loot(Loot { identity: bag, handle: 0x91, entries: Vec::new() });
+        (w.loot_changed, w.bags_changed) = (false, false);
+        w.claim_own_bags();
+        assert_eq!(w.loots.len(), 1);
+        assert_eq!(w.bags.get(&bag).map(|b| (b.handle, b.entries.len())), Some((0x90, 1)));
+        assert!(!w.silent_bags.contains(&bag) && w.loot_changed && !w.bags_changed);
+        // (a bag that is in no inventory, one opened where it lies: a container as any other)
+        let other = (crate::loot::BAG, 0x77);
+        w.open_loot(Loot { identity: other, handle: 0x92, entries: Vec::new() });
+        w.claim_own_bags();
+        assert!(w.loots.iter().any(|l| l.identity == other) && !w.bags.contains_key(&other));
     }
 
     /// One's own open backpack: an item of the inventory goes into it with a `ContainerAddItem` naming the bag, and

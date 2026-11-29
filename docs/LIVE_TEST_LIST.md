@@ -1750,3 +1750,10 @@ are about real key and button timing). One character unless said.
 - [ ] **2** List mode: the rows found first, in the marks' colours.
 - [ ] **1** With the line up, and after it is put away, the inventory's and the bank's window are the size they
   were: no wider, no taller, however long the line of what was found is.
+
+## Bags taken out of the bank (2026-11-28)
+
+- [ ] **1** A bag taken out of the bank (right click on it there): no window opens by itself. Used from the
+  inventory, its window opens; its close button and a second use both close it, and it stays closed.
+- [ ] **1** Right after such a bag came into the inventory, "Find" in the inventory already knows what it holds
+  (a gold frame, no question mark).
