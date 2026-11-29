@@ -6,6 +6,13 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Find in the inventory and the bank
+
+- New: "Find" in the menu of the inventory's window and of the bank's (the button at the left end of the title). It puts a line over the items; type part of a name there.
+- An item found is framed bright and comes first. A bag that holds something found is framed in gold with how many, and comes next; the line under the field names what the bags hold. A bag never looked into is framed faint with a question mark, since it may hold some; everything else is drawn faint.
+- What a bag holds is what it held when it was last open, as the item finder keeps it. In the inventory, "Look into them" opens the bags never looked into, quietly, one after the other. The bags of the bank are kept the same way from now on, once each has been opened there, and the item finder (`/find`) finds what is in them too.
+- The items stand in that order only while something is looked for: emptying the field, Escape, the line's button or the menu's entry again puts them back in their own places. While something is looked for, an item let go on the window is not given a new place by it.
+
 ### Nano programs refused that should run
 
 - Fixed: "NCU error: Better nano program already running. Unable to execute nano program." for a program that nothing better was running of. Nearly half of the game's nano programs have no stacking line of their own, the ones that make a pet among them, and the client took all of those for one line: any of them was refused while another with a higher number ran. An Engineer could not make a robot by it. Each such program is now a line of its own, as in the original. In every version since the client began refusing casts by itself (0.1.10).

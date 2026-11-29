@@ -272,11 +272,40 @@ pub struct Rows {
     pub locked: Vec<i64>,
     /// The items' prices, which a grid's cells show at their bottom right ([`set_prices`]).
     pub prices: Vec<(i64, i64)>,
+    /// What this client's "Find" marks ([`set_find`], `itemfind.rs`); none while nothing is looked for.
+    pub find: Option<FindMarks>,
+}
+
+/// The marks of this client's "Find" in an item window (`itemfind.rs`; the original has no such thing): the items
+/// found, the bags that hold something found (and how many), and the bags not looked into. While they are set the
+/// found items come first in the list, then the bags that hold some, then the bags not looked into, and a grid lays
+/// its items out in that order whatever cells they were put in; the found items and those bags are framed and the
+/// rest is drawn faint.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FindMarks {
+    pub found: Vec<i64>,
+    pub holding: Vec<(i64, u32)>,
+    pub blind: Vec<i64>,
+}
+
+impl FindMarks {
+    /// An item's place in the order: found, holding, not looked into, the rest.
+    pub fn rank(&self, id: i64) -> u8 {
+        if self.found.contains(&id) {
+            0
+        } else if self.holding.iter().any(|h| h.0 == id) {
+            1
+        } else if self.blind.contains(&id) {
+            2
+        } else {
+            3
+        }
+    }
 }
 
 impl Rows {
     fn new(grid: Option<GridMode>) -> Rows {
-        Rows { columns: Vec::new(), items: Vec::new(), selected: None, grid, stash: None, last_click: None, pressed: None, dragged: false, click_only: false, hold_to_pick: false, pressed_when: None, picture: Shared::new(None), locked: Vec::new(), prices: Vec::new() }
+        Rows { columns: Vec::new(), items: Vec::new(), selected: None, grid, stash: None, last_click: None, pressed: None, dragged: false, click_only: false, hold_to_pick: false, pressed_when: None, picture: Shared::new(None), locked: Vec::new(), prices: Vec::new(), find: None }
     }
     fn step() -> f32 {
         ROW_HEIGHT + 1.0 + SPACE.y
@@ -290,7 +319,8 @@ impl Rows {
     fn item_cell(&self, g: &GridMode, k: usize) -> (usize, usize) {
         let cols = g.cols();
         match self.items[k].pos {
-            Some(pos) if !g.auto_arrange => pos,
+            // (while something is looked for the items stand in the find's order, not in their cells)
+            Some(pos) if !g.auto_arrange && self.find.is_none() => pos,
             _ => (k % cols, k / cols),
         }
     }
@@ -376,18 +406,39 @@ impl Rows {
             if !cell.intersects(clip) {
                 continue;
             }
+            // (this client's "Find": what is neither found nor a bag to look in is faint)
+            let rank = self.find.as_ref().map(|f| f.rank(item.id));
+            let lit = if rank == Some(3) { egui::Color32::from_gray(60) } else { egui::Color32::WHITE };
             if let Some(icon) = item.icon {
                 match item.left {
                     // (the part of the time gone faded)
                     Some(left) => {
                         let left = left.clamp(0.0, 1.0);
                         let split = cell.left() + cell.width() * left;
-                        p.painter.image(icon, egui::Rect::from_min_max(cell.min, egui::pos2(split, cell.bottom())), egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(left, 1.0)), egui::Color32::WHITE);
-                        p.painter.image(icon, egui::Rect::from_min_max(egui::pos2(split, cell.top()), cell.max), egui::Rect::from_min_max(egui::pos2(left, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::from_gray(70));
+                        p.painter.image(icon, egui::Rect::from_min_max(cell.min, egui::pos2(split, cell.bottom())), egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(left, 1.0)), lit);
+                        p.painter.image(icon, egui::Rect::from_min_max(egui::pos2(split, cell.top()), cell.max), egui::Rect::from_min_max(egui::pos2(left, 0.0), egui::pos2(1.0, 1.0)), if rank == Some(3) { egui::Color32::from_gray(40) } else { egui::Color32::from_gray(70) });
                     }
                     None => {
-                        p.painter.image(icon, cell, uv, egui::Color32::WHITE);
+                        p.painter.image(icon, cell, uv, lit);
                     }
+                }
+            }
+            // (a found item framed bright; a bag that holds something found framed in gold with how many; a bag not
+            // looked into framed faint with a question mark)
+            if let (Some(rank @ 0..=2), Some(find)) = (rank, self.find.as_ref()) {
+                let colour = [egui::Color32::from_rgb(120, 255, 170), egui::Color32::from_rgb(255, 200, 80), egui::Color32::from_gray(150)][rank as usize];
+                p.painter.rect_stroke(cell.shrink(1.0), 2.0, egui::Stroke::new(if rank == 2 { 1.0 } else { 2.0 }, colour), egui::StrokeKind::Inside);
+                let badge = match rank {
+                    1 => find.holding.iter().find(|h| h.0 == item.id).map(|h| h.1.to_string()),
+                    2 => Some("?".to_string()),
+                    _ => None,
+                };
+                if let Some(badge) = badge {
+                    let font = FontId(7);
+                    let (w, h) = (p.env.measure.width(font, &badge), p.env.measure.height(font));
+                    let at = egui::Rect::from_min_size(egui::pos2(cell.left() + 2.0, cell.bottom() - h - 2.0), egui::vec2(w + 4.0, h + 1.0));
+                    p.painter.rect_filled(at, 2.0, egui::Color32::from_black_alpha(190));
+                    super::controls::text(p, font, at.min + egui::vec2(2.0, 0.0), &badge, colour);
                 }
             }
             if item.count > 1 {
@@ -471,6 +522,14 @@ impl Control for Rows {
                         let colour = match view {
                             CellView::Tinted(_, c) => rgb(*c),
                             _ => item.colour.map_or(colour, rgb),
+                        };
+                        // (this client's "Find": the rows in the marks' colours, the rest faint)
+                        let colour = match self.find.as_ref().map(|f| f.rank(item.id)) {
+                            Some(0) => egui::Color32::from_rgb(120, 255, 170),
+                            Some(1) => egui::Color32::from_rgb(255, 200, 80),
+                            Some(2) => egui::Color32::from_gray(150),
+                            Some(_) => colour.gamma_multiply(0.35),
+                            None => colour,
                         };
                         super::controls::text(&q, font, cell.min + egui::vec2(2.0, 2.0), t, colour);
                     }
@@ -1056,15 +1115,33 @@ impl Keeper {
 fn sort(tree: &mut Tree, id: Id) {
     let Some((_, _, rows)) = parts(tree, id) else { return };
     let (column, order) = sort_state(tree, id);
-    if column == -1 {
-        return;
-    }
     if let Some(r) = tree.control_mut::<Rows>(rows) {
-        r.items.sort_by(|a, b| {
-            let o = a.key(column).cmp(b.key(column));
-            if order == 1 { o.reverse() } else { o }
-        });
+        if column != -1 {
+            r.items.sort_by(|a, b| {
+                let o = a.key(column).cmp(b.key(column));
+                if order == 1 { o.reverse() } else { o }
+            });
+        }
+        // (this client's "Find": what is found first, each part in the order it had)
+        if let Some(find) = r.find.clone() {
+            r.items.sort_by_key(|i| find.rank(i.id));
+        }
     }
+}
+
+/// Sets or takes away this client's "Find" marks ([`FindMarks`]); true when they changed. The rows are put in the
+/// marks' order at once; taken away, the rows stay as they are until they are set anew ([`set_items`]), which the
+/// caller does.
+pub fn set_find(tree: &mut Tree, id: Id, marks: Option<FindMarks>) -> bool {
+    let Some((_, _, rows)) = parts(tree, id) else { return false };
+    let Some(r) = tree.control_mut::<Rows>(rows) else { return false };
+    if r.find == marks {
+        return false;
+    }
+    r.find = marks;
+    sort(tree, id);
+    tree.relayout = true;
+    true
 }
 
 /// The rows (`Clear` and `AddItem` for each), sorted.

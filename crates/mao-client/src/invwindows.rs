@@ -174,6 +174,8 @@ pub struct ItemWindows {
     inv_keeper: multilist::Keeper,
     inv_menu: Option<Vec<Vec<String>>>,
     inv_popup: Option<crate::gui::popup::PopupMenu>,
+    /// This client's "Find" in the inventory (`itemfind.rs`): the line over the items and what is looked for.
+    inv_find: crate::itemfind::Find,
 }
 
 /// What a click on an item of a grid does.
@@ -552,8 +554,25 @@ impl ItemWindows {
             Some(n) if n > 0 => Some((((n - 1) / 2) as i32, ((n - 1) % 2) as i32)),
             _ => None,
         });
-        // (placed by hand: the grid while it is not arranged)
-        let hand = arranged.is_none() && !in_list;
+        // (this client's "Find", `itemfind.rs`: the items found and the bags that hold some, by the names typed; the
+        // bags' contents are the item finder's, by each bag's place and kind. `MAO_ITEM_FIND=<text>`: the line up with
+        // that text over made-up contents, for a picture)
+        if let Ok(text) = std::env::var("MAO_ITEM_FIND")
+            && self.inv_find.preview.is_none()
+            && !pack.is_empty()
+        {
+            self.inv_find.look_for(&text, crate::itemfind::preview_character("bag:", &pack.iter().map(|i| (i.slot, i.item_id, i.name.as_str(), i.bag)).collect::<Vec<_>>()));
+        }
+        let found = if *open && self.inv_find.open {
+            let text = self.inv_find.text.clone();
+            let character = self.inv_find.character();
+            let listed: Vec<(u32, &str, bool)> = pack.iter().map(|i| (i.slot, i.name.as_str(), i.bag)).collect();
+            crate::itemfind::find(&listed, &|place| pack.iter().find(|i| i.slot == place && i.bag).map_or(crate::itemfind::Inside::Nothing, |bag| crate::itemfind::inside(character, &format!("bag:{}:{}", bag.slot, bag.item_id))), &text)
+        } else {
+            None
+        };
+        // (placed by hand: the grid while it is not arranged, and nothing is looked for: the find has its own order)
+        let hand = arranged.is_none() && !in_list && found.is_none();
         if *open && let Some(view) = self.inventory.as_mut() {
             multilist::set_list_mode(&mut view.tree, view.list, in_list);
             if !in_list {
@@ -573,11 +592,18 @@ impl ItemWindows {
             }
             let mut hovered_cell: Option<crate::places::Cell> = None;
             let rows: Vec<(&GearItem, Option<(usize, usize)>)> = pack.iter().map(|i| (*i, cells.get(&i.slot).copied())).collect();
+            // (the find's marks first: the rows are put in again when they change, and stand in the marks' order)
+            if multilist::set_find(&mut view.tree, view.list, found.as_ref().map(|f| f.marks.clone())) {
+                view.shown.clear();
+            }
             fill(view, &rows, textures, ctx, true);
             let columns = multilist::grid_columns(&view.tree, view.list).unwrap_or(5).max(1);
             let (w, h) = multilist::grid::size(PACK_PLACES as usize, 5);
             let (tree, root, list) = (&mut view.tree, view.root, view.list);
             let shown = crate::chrome::window(ctx, palette, "Inventory", "Inventory", &mut is_open, |w2| w2.default_pos(crate::layout::pos("Inventory", egui::pos2(40.0, 70.0))).default_size(egui::vec2(w + 32.0, h.min(4.0 * multilist::grid::STEP + 12.0))).resizable(true), |ui| {
+                if self.inv_find.open {
+                    self.inv_find.bar(ui, palette, found.as_ref(), true);
+                }
                 let response = crate::gui::host::show(ui, tree, root, skin.as_deref(), palette);
                 if let Some(at) = pointer
                     && let Some(slot) = multilist::item_at(tree, list, response.rect.min, at)
@@ -712,8 +738,9 @@ impl ItemWindows {
                 use crate::gui::popup::Entry;
                 let text = |name: &str, own: &str| crate::gui::xml::ldb_named(10000, name, own);
                 let (arrange_keys, arrange) = crate::loot::arrange_menu(arranged, crate::loot::Arrange::Own);
-                self.inv_menu = Some(vec![vec!["list".to_string()], arrange_keys, vec!["close".to_string()]]);
-                self.inv_popup = Some(crate::chrome::menu_of(ctx, at, vec![Entry::marked(text("ListMode", "As a list"), true, in_list), Entry::submenu(text("AutoArrange", "Order"), !in_list, arrange), Entry::text(crate::chrome::close_entry(), true)]));
+                // (this client's own entry, "Find", after the view's and before the frame's: `itemfind.rs`)
+                self.inv_menu = Some(vec![vec!["list".to_string()], arrange_keys, vec!["find".to_string()], vec!["close".to_string()]]);
+                self.inv_popup = Some(crate::chrome::menu_of(ctx, at, vec![Entry::marked(text("ListMode", "As a list"), true, in_list), Entry::submenu(text("AutoArrange", "Order"), !in_list, arrange), Entry::marked("Find".to_string(), true, self.inv_find.open), Entry::text(crate::chrome::close_entry(), true)]));
             }
             if let Some(crate::chrome::Picked::Entry(path)) = crate::chrome::menu_path(ctx, palette, "inventory-menu", &mut self.inv_popup)
                 && let Some(keys) = self.inv_menu.take()
@@ -722,6 +749,8 @@ impl ItemWindows {
                 if chosen == "list" {
                     self.inv_list = Some(!in_list);
                     crate::layout::set_tab("InventoryList", usize::from(!in_list));
+                } else if chosen == "find" {
+                    self.inv_find.toggle();
                 } else if chosen == "close" {
                     crate::chrome::close_next("Inventory");
                 } else if let Some(new) = crate::loot::arrange_choice(chosen, arranged) {

@@ -1735,3 +1735,16 @@ are about real key and button timing). One character unless said.
 - [ ] **1** An Engineer's (or another pet profession's) program for a pet is run and the shell or the pet comes;
   no "NCU error: Better nano program already running".
 - [ ] **1** A buff weaker than one of its own line that runs is still refused with that line (the rule itself).
+
+## Find in the inventory and the bank (2026-11-28)
+
+- [ ] **1** The inventory's menu (the button left of the title) has "Find": a line comes over the items, and the
+  letters typed go to it. An item by part of its name is framed and stands first; the others are faint.
+- [ ] **1** A bag that holds a thing looked for is framed in gold with how many, and the line names it. A bag never
+  opened has a question mark; "Look into them" opens them quietly and the marks follow.
+- [ ] **1** Emptying the field, Escape, the x or the menu's entry again: every item is back in its own cell.
+- [ ] **1** While the line is up an item can still be used, taken up and moved to the wear window; let go on the
+  inventory it is given no new cell.
+- [ ] **2** The bank's menu has "Find" too. A bag in the bank: can it be opened there? Once it was, is what it holds
+  found (gold frame), also after a restart, and by `/find`?
+- [ ] **2** List mode: the rows found first, in the marks' colours.

@@ -9499,3 +9499,39 @@ twice, a template's 0), `the_games_nanos_without_a_strain_do_not_stack_against_e
 templates: the robot under none of them, a few hundred of them under none of the rest, two of a real strain still
 refused). `mao-formats`' example `nanoline <game> <id>... | name <text>` prints a program's stacking stats. Not
 tried live yet. Which version first had it: the port of 2026-11-19.
+
+## Find in the inventory and the bank (2026-11-28, the user: "a find option that searches ... recurse into the bags and highlight bags containing items and or bring them to the top")
+
+This client's own (`itemfind.rs`); the original's item windows have no such thing. The entry "Find" is put into the
+window's own menu, the frame's button at the title's left (`chrome::frame_menu`): after "List Mode" and "Auto
+arrange" in the inventory's (`invwindows.rs`), and in the bank's alone among the container windows (`loot.rs`).
+
+- **The line** (`Find::bar`): a field, a button that puts it away, and what was found (`itemfind::summary`). Escape
+  in the field puts it away too. The field has the keys while it is typed in, as any text field.
+- **What is looked for** (`itemfind::find`): every word typed in an item's name; and for each bag of the window, in
+  what it held when last looked into. That is the item finder's record of the character (`itemindex::played`, read
+  again every two seconds while the line is up): a bag of the inventory is the section `bag:<place>:<template>`, a
+  bag of the bank `bankbag:<place>:<template>`. The bank's bags are new there: `Character::bank_bags`, written
+  while the bank is open (`net.rs`: a bag's contents are known while it is open, among one's own bags or in a
+  container window), kept while it is shut, and searched by `/find` as any section.
+- **The marks** (`multilist::FindMarks`, `set_find`): found items, bags that hold some with the count, bags not
+  looked into. `sort` puts the rows in that order after the list's own (found, holding, not looked into, the
+  rest), and a grid lays its items out in the rows' order while marks are set, whatever cells they were put in
+  (`Rows::item_cell`). The grid frames the first three (bright, gold with the count, faint with a question mark)
+  and draws the rest faint; the list mode's rows take the same colours.
+- **The cells are kept.** `places.rs` is not touched: with the marks gone the rows are put in anew and stand in
+  their cells. While something is looked for the window is not "placed by hand" (`hand` is false), so an item let
+  go on it joins, splits or is taken as in an ordered window, and no cell is given.
+- "Look into them" (the inventory's line) is the item finder's own quiet look into the bags (`itemindex::ask_scan`).
+  The bank's line has none: whether a bag can be opened inside the bank by this client was not tried.
+
+Tests: `itemfind::tests` (the words, the items and the bags that hold them, the order, the summary, a bag's
+contents from the files), `itemindex::tests::the_banks_bags_are_kept_with_what_was_seen_in_them`. Pictures by
+`MAO_ITEM_FIND=<text>` with `MAO_UI_PREVIEW=gear` or `MAO_UI_PREVIEW=loot ... MAO_LOOT_BANK=1` (the first bag of
+the window then holds two of everything else in it, the other bags are not looked into): the inventory with "a",
+the bank of the Arete capture with "a" and "gun" (the gun framed, the pack that holds it in gold with its 1, the
+rest faint), and the inventory's menu by a click on its button. Not tried live: typing with a real keyboard, the
+bags' real contents, "Look into them", an item moved while the line is up, the bank's bags being written down.
+
+Not done: the same in one's own backpacks' windows and the wear window; a click on a marked bag opening it; the
+bags of the bank looked into by the client itself.

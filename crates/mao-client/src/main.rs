@@ -44,6 +44,7 @@ mod crash;
 mod factions;
 mod damage;
 mod extras;
+mod itemfind;
 mod itemindex;
 mod craftguide;
 mod ccscene;

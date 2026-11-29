@@ -368,6 +368,8 @@ impl Chosen {
 #[derive(Default)]
 pub struct LootWindow {
     pub open: bool,
+    /// This client's "Find" (`itemfind.rs`), which the bank's window has: the line over the items and what is looked for.
+    find: crate::itemfind::Find,
     /// The icons' textures (the handles kept: a dropped handle frees its texture, and the icon draws as nothing).
     textures: HashMap<u32, egui::TextureHandle>,
     /// Which container (identity, handle) has been empty since when (it closes a second later).
@@ -647,8 +649,26 @@ impl LootWindow {
             Some(n) if n > 0 => Some((((n - 1) / 2) as i32, ((n - 1) % 2) as i32)),
             _ => first_sort(view.identity.0, view.placed()),
         });
-        // (placed by hand: the grid of one's own backpack or of the bank while it is not arranged)
-        let hand = view.placed() && arranged.is_none() && !in_list;
+        // (this client's "Find" in the bank, `itemfind.rs`: the items found and the bags that hold some; a bag's
+        // contents are the item finder's, by its place and kind in the bank. `MAO_ITEM_FIND=<text>`: for a picture)
+        if view.identity.0 == BANK
+            && let Ok(text) = std::env::var("MAO_ITEM_FIND")
+            && self.find.preview.is_none()
+            && !items.is_empty()
+        {
+            self.find.look_for(&text, crate::itemfind::preview_character(crate::itemindex::BANK_BAG, &items.iter().map(|i| (i.slot, i.item_id, i.name.as_str(), i.bag)).collect::<Vec<_>>()));
+        }
+        let found = if view.identity.0 == BANK && self.find.open {
+            let text = self.find.text.clone();
+            let character = self.find.character();
+            let listed: Vec<(u32, &str, bool)> = items.iter().map(|i| (i.slot, i.name.as_str(), i.bag)).collect();
+            crate::itemfind::find(&listed, &|place| items.iter().find(|i| i.slot == place && i.bag).map_or(crate::itemfind::Inside::Nothing, |bag| crate::itemfind::inside(character, &format!("{}{}:{}", crate::itemindex::BANK_BAG, bag.slot, bag.item_id))), &text)
+        } else {
+            None
+        };
+        // (placed by hand: the grid of one's own backpack or of the bank while it is not arranged, and nothing is
+        // looked for: the find has its own order)
+        let hand = view.placed() && arranged.is_none() && !in_list && found.is_none();
         let textures = &mut self.textures;
         let (tree, root, list, _) = self.views.as_mut()?;
         let (root, list) = (*root, *list);
@@ -658,6 +678,10 @@ impl LootWindow {
         }
         self.keeper.before(&format!("{key}Config"), tree, list, (!in_list).then(|| arranged.unwrap_or((0, 0))));
         crate::gui::multilist::update(tree, list);
+        // (the find's marks: the rows are put in again when they change, and stand in the marks' order)
+        if crate::gui::multilist::set_find(tree, list, found.as_ref().map(|f| f.marks.clone())) {
+            self.shown.clear();
+        }
         let view_columns = crate::gui::multilist::grid_view_columns(tree, list).unwrap_or(3).max(1);
         // (one's own backpack's cells are kept and counted whatever the view shows, so that "unsorted" is their order
         // and switching the arranging off finds them)
@@ -746,6 +770,9 @@ impl LootWindow {
         // 2026-11-25 the name, the quality and 300 characters of the description.)
         let mut tipped: Option<(i64, (String, String))> = None;
         let shown = crate::chrome::window(ctx, palette, &name, &title, &mut open, |w| w.default_pos(crate::layout::pos(&name, at)).default_size(size).resizable(true), |ui| {
+            if self.find.open {
+                self.find.bar(ui, palette, found.as_ref(), false);
+            }
             // (the views over the whole window, laid out from the bottom so the window does not grow)
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 let response = crate::gui::host::show(ui, tree, root, skin.as_deref(), palette);
@@ -1110,6 +1137,11 @@ impl LootWindow {
                 keys.push(vec!["rename".to_string()]);
                 entries.push(Entry::text(text("Rename", "Rename"), true));
             }
+            // (this client's own entry in the bank's menu, "Find": `itemfind.rs`)
+            if view.identity.0 == BANK {
+                keys.push(vec!["find".to_string()]);
+                entries.push(Entry::marked("Find".to_string(), true, self.find.open));
+            }
             // (the frame's own entry after the view's: FUN_1015b34f)
             keys.push(vec!["close".to_string()]);
             entries.push(Entry::text(crate::chrome::close_entry(), true));
@@ -1126,6 +1158,7 @@ impl LootWindow {
         {
             match chosen.as_str() {
                 "rename" => self.renaming = Some(title.clone()),
+                "find" => self.find.toggle(),
                 "close" => crate::chrome::close_next(&name),
                 "list" => {
                     self.list = Some(!in_list);

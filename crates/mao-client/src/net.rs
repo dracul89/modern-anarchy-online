@@ -10932,6 +10932,14 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     for e in state.worn.iter().chain(state.bags.values().flat_map(|b| b.entries.iter())).chain(bank.into_iter().flat_map(|b| b.entries.iter())) {
                         (e.slot, e.container, e.low_id, e.high_id, e.quality, e.count).hash(&mut h);
                     }
+                    // (a bag of the bank looked into: its contents are part of what is written down)
+                    if let Some(bank) = bank {
+                        for l in state.loots.iter().filter(|l| bank.entries.iter().any(|e| e.is_bag() && e.container == l.identity)) {
+                            for e in &l.entries {
+                                (l.identity, e.slot, e.low_id, e.high_id, e.quality, e.count).hash(&mut h);
+                            }
+                        }
+                    }
                     (state.bags.len(), bank.is_some()).hash(&mut h);
                     h.finish()
                 };
@@ -10952,7 +10960,21 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         .filter(|e| e.is_bag() && e.slot >= inventory::BACKPACK_FIRST)
                         .map(|e| crate::itemindex::Bag { place: e.slot, template: e.low_id, name: item(e).name, contents: state.bags.get(&e.container).map(|b| b.entries.iter().map(&mut item).collect()) })
                         .collect();
-                    let banked: Option<Vec<crate::itemindex::Item>> = bank.map(|b| b.entries.iter().map(&mut item).collect());
+                    // (the bank's own items, and its bags: what a bag holds is known while it is open, among one's own
+                    // bags or in a container window)
+                    let banked: Option<(Vec<crate::itemindex::Item>, Vec<crate::itemindex::Bag>)> = bank.map(|b| {
+                        let items = b.entries.iter().map(&mut item).collect();
+                        let bags = b
+                            .entries
+                            .iter()
+                            .filter(|e| e.is_bag())
+                            .map(|e| {
+                                let held = state.bags.get(&e.container).or_else(|| state.loots.iter().find(|l| l.identity == e.container));
+                                crate::itemindex::Bag { place: e.slot, template: e.low_id, name: item(e).name, contents: held.map(|h| h.entries.iter().map(&mut item).collect()) }
+                            })
+                            .collect();
+                        (items, bags)
+                    });
                     let dimension = std::env::var("MAO_SERVER").unwrap_or_else(|_| session::RUBI_KA.to_string());
                     if let Some(name) = state.names.get(&own).map(|n| n.0.clone()) {
                         crate::itemindex::record(&name, &dimension, worn, carried, bags, banked);

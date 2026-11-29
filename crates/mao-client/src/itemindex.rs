@@ -88,8 +88,38 @@ impl Character {
             (None, Some(kept)) => sections.push(kept),
             (None, None) => {}
         }
+        // (the bank's bags are another matter, [`Character::bank_bags`]: kept as they are here)
+        sections.extend(old.into_values().filter(|s| s.key.starts_with(BANK_BAG)));
         self.sections = sections;
         before != self.sections.iter().map(|s| (s.key.clone(), s.looked, s.items.clone())).collect::<Vec<_>>()
+    }
+
+    /// Brings the bags of the bank up to what the client has now, the bank being open: a bag looked into is
+    /// replaced, one that was not keeps what was last seen in it (or is listed as not looked into), and a bag no
+    /// longer in the bank goes. Their sections are `bankbag:<place>:<the bag's template>`. Says whether anything
+    /// changed besides the times.
+    pub fn bank_bags(&mut self, now: u64, bags: Vec<Bag>) -> bool {
+        let before: Vec<(String, bool, Vec<Item>)> = self.sections.iter().filter(|s| s.key.starts_with(BANK_BAG)).map(|s| (s.key.clone(), s.looked, s.items.clone())).collect();
+        let mut old: BTreeMap<String, Section> = BTreeMap::new();
+        let mut kept = Vec::new();
+        for s in std::mem::take(&mut self.sections) {
+            if s.key.starts_with(BANK_BAG) {
+                old.insert(s.key.clone(), s);
+            } else {
+                kept.push(s);
+            }
+        }
+        for bag in bags {
+            let key = format!("{BANK_BAG}{}:{}", bag.place, bag.template);
+            let title = format!("{} in the bank", bag.name);
+            kept.push(match (bag.contents, old.remove(&key)) {
+                (Some(items), _) => Section { key, title, seen: now, looked: true, items },
+                (None, Some(was)) => Section { title, ..was },
+                (None, None) => Section { key, title, seen: now, looked: false, items: Vec::new() },
+            });
+        }
+        self.sections = kept;
+        before != self.sections.iter().filter(|s| s.key.starts_with(BANK_BAG)).map(|s| (s.key.clone(), s.looked, s.items.clone())).collect::<Vec<_>>()
     }
 
     pub fn to_text(&self) -> String {
@@ -132,6 +162,9 @@ impl Character {
         out
     }
 }
+
+/// How the key of a section begins that is a bag of the bank's (`bankbag:<place>:<template>`).
+pub const BANK_BAG: &str = "bankbag:";
 
 /// Something found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -238,9 +271,16 @@ pub fn all() -> Vec<Character> {
     known(|list| list.clone())
 }
 
+/// The character played now as the files have it (none before its things were first written down): for the item
+/// windows' find, which looks into its bags by it (`itemfind.rs`).
+pub fn played() -> Option<Character> {
+    let (name, dimension) = PLAYED.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+    known(|list| list.iter().find(|c| c.name == name && c.dimension == dimension).cloned())
+}
+
 /// What the character played now carries (the network thread's call, when it changed): its file is brought up to it
 /// and written when anything but the times is new.
-pub fn record(name: &str, dimension: &str, worn: Vec<Item>, inventory: Vec<Item>, bags: Vec<Bag>, bank: Option<Vec<Item>>) {
+pub fn record(name: &str, dimension: &str, worn: Vec<Item>, inventory: Vec<Item>, bags: Vec<Bag>, bank: Option<(Vec<Item>, Vec<Bag>)>) {
     if name.is_empty() {
         return;
     }
@@ -253,7 +293,13 @@ pub fn record(name: &str, dimension: &str, worn: Vec<Item>, inventory: Vec<Item>
                 list.len() - 1
             }
         };
-        list[at].update(now(), worn, inventory, bags, bank).then(|| list[at].to_text())
+        // (the bank open: its items, and its bags with what was seen in them)
+        let (bank, bank_bags) = bank.map_or((None, None), |(items, bags)| (Some(items), Some(bags)));
+        let mut changed = list[at].update(now(), worn, inventory, bags, bank);
+        if let Some(bags) = bank_bags {
+            changed |= list[at].bank_bags(now(), bags);
+        }
+        changed.then(|| list[at].to_text())
     });
     if let Some(text) = text {
         let dir = folder();
@@ -425,6 +471,36 @@ mod tests {
         // (a tab in a name does not break the file)
         c.sections[1].items[0].name = "Odd\tName".into();
         assert_eq!(Character::from_text(&c.to_text()).unwrap().sections[1].items[0].name, "Odd Name");
+    }
+
+    /// The bank's bags are written down while the bank is open and kept while it is shut: one looked into with what it
+    /// holds, one not looked into as such, and what was seen stays when the bag is shut again; a bag taken out goes.
+    /// What the character carries, coming every few seconds, leaves them alone. The finder finds what is in them.
+    #[test]
+    fn the_banks_bags_are_kept_with_what_was_seen_in_them() {
+        let item = |low: u32, name: &str| Item { low, high: low, quality: 1, count: 1, name: name.to_string() };
+        let bag = |place: u32, contents: Option<Vec<Item>>| Bag { place, template: 99, name: "Backpack".into(), contents };
+        let mut c = Character { name: "A".into(), dimension: "d".into(), sections: Vec::new() };
+        assert!(c.update(100, vec![], vec![item(1, "Bandage")], vec![], Some(vec![item(99, "Backpack"), item(99, "Backpack")])));
+        assert!(c.bank_bags(100, vec![bag(3, Some(vec![item(7, "Notum Chip")])), bag(4, None)]));
+        let keys = |c: &Character| c.sections.iter().map(|s| (s.key.clone(), s.looked, s.items.len())).collect::<Vec<_>>();
+        assert_eq!(keys(&c), [("worn".to_string(), true, 0), ("inventory".to_string(), true, 1), ("bank".to_string(), true, 2), ("bankbag:3:99".to_string(), true, 1), ("bankbag:4:99".to_string(), false, 0)]);
+        assert_eq!(c.sections[3].title, "Backpack in the bank");
+        // (the same again: nothing changed)
+        assert!(!c.bank_bags(200, vec![bag(3, Some(vec![item(7, "Notum Chip")])), bag(4, None)]));
+        // (the bank shut: what the character carries comes, and the bank's sections stay; they survive the file)
+        assert!(!c.update(300, vec![], vec![item(1, "Bandage")], vec![], None));
+        assert_eq!(keys(&c).len(), 5);
+        assert_eq!(Character::from_text(&c.to_text()), Some(c.clone()));
+        // (the first bag shut again: what was seen in it stays; the second looked into; found by the finder, and told as
+        // not looked into no more)
+        assert!(c.bank_bags(400, vec![bag(3, None), bag(4, Some(vec![item(8, "Monster Parts")]))]));
+        assert_eq!((c.sections[3].items.len(), c.sections[3].seen, c.sections[4].looked), (1, 200, true));
+        assert_eq!(search(std::slice::from_ref(&c), "notum").iter().map(|f| f.place.as_str()).collect::<Vec<_>>(), ["Backpack in the bank"]);
+        assert!(c.blind().is_empty());
+        // (a bag taken out of the bank is gone from it)
+        assert!(c.bank_bags(500, vec![bag(4, None)]));
+        assert_eq!(keys(&c).iter().filter(|k| k.0.starts_with(BANK_BAG)).count(), 1);
     }
 
     #[test]
