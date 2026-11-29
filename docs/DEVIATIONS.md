@@ -8024,12 +8024,13 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 
 - GUESS, low
 - Original: FUN_10005600 calls FUN_10004f91 at 0x10008027 with the turn so far first (o*acc); mesh pool data is the mesh as stored, frames not applied (FUN_10061505)
-- Client: [ROT] composed the other way (ROT_REVERSED true by default) and mesh z negated, because only that lays the horizon's dish level; other readings behind a developer switch
+- Client: [ROT] composed as the original (o*acc) since 2026-11-29; sky mesh data read as (-z, y, -x) (z negated, then a quarter turn about y); other readings behind a developer switch (MAO_SKY_VARIANT)
 - A player notices: sky domes oriented by what looked right, not a read rule
 - Where: `crates/mao-client/src/fxs/mod.rs:2070`; `crates/mao-client/src/viewer.rs:3271`; `docs/ORIGINAL_AUDIT.md:93`
 - Decision: [ ] port  [ ] leave
 - Looked at, left (2026-11-19, overnight): The decompile says FUN_10005600 composes [ROT] with the turn so far first (o*acc), and the mesh pool keeps meshes as stored; the client's reversed order and negated z are what lays the horizon's dish level. Following the decompile reopens the sky's look, which can only be judged against original screenshots; the switch to compare exists. Left.
 - Seen 2026-11-21 (the user: Borealis's sky picture upside down): the fitted reading holds for the round meshes (domes, clouds, the dish; their own frame the exporter's quarter turn about x, data z-up) but not for `backdrop_mountains.abiff` (data y-up, its frame a half turn about x, `diag(1,-1,-1)`): it hung over the sky upside down. A mesh with that half-turn frame now has it applied in place of the bare z negation (the same z, y turned over too; the moons, which carry it as well, are spheres and do not change). Still a guess inside this entry: the frames suggest the original's mesh data has its frames built in, which would make the right reading frames applied in a y-up space, not yet tried against the domes.
+- Seen 2026-11-29 (the user's shots of Nascense, notes naming `shadowlands_vortex.abiff`): the reversed order spun the Shadowlands' vortex about the vertical after its tilt, its tip round the light and its side across the sky as pale sheets; the original's order spins it about its own axis. The user: "use the original order". [ROT] now as the original. That order stood the horizons (Rubi-Ka's and Jobe's, z-up rings) on edge with the z-negated reading; read as (-z, y, -x) both the vortex and the horizons come out as drawn, and Rubi-Ka's skies look as before. The reading is still fitted, not read from the original; the moons moved a quarter of their orbit and wait on an original shot.
 
 #### `RND-109` Haze start is a fixed fraction of the view distance
 

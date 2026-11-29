@@ -1763,6 +1763,9 @@ are about real key and button timing). One character unless said.
 - Rubi-Ka, a wooded place (West Athens, Athen Shire): the trees a hundred metres and more off stand on their trunks; none is a crown in the air or a trunk in the ground. Walking towards one, it does not jump as it becomes the full tree (some eighty metres off).
 - Nascense Frontier at 773, 1335, looking south-west and up: the great tree on the cliff (163 m off) stands upright.
 
-## The sky over Nascense (2026-11-29, open)
+## The Shadowlands' vortex (2026-11-29)
 
-- Nascense Frontier, in the ring of arches at 947, 1852, looking at the sun: if the sky shows pale sheets with straight edges, take a screenshot there. The `.txt` beside it lists every layer of the sky and every wide effect sheet in that frame; that list is what is needed.
+- Nascense Frontier (at 801, 1932 or in the ring of arches at 947, 1852), looking at the sun for two minutes: the vortex stays round the sun, its open side towards you, and turns about its own middle; no pale sheets with straight edges cross the sky.
+- The other Shadowlands playfields with a vortex (Elysium, Scheol, Adonis, Penumbra, Inferno, Pandemonium): the same.
+- Rubi-Ka (any outdoor playfield) and Jobe Research, looking out at the horizon and up: the sky as before, the horizon level, no hard-edged band down one side.
+- The moons by night (Rubi-Ka): they stand a quarter of their orbit from where they stood before; a shot of the same place and hour in the original game settles where they belong.

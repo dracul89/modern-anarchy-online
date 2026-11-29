@@ -2057,8 +2057,8 @@ fn vector(acc: &mut Value, op: i32, o: &Operand) {
     }
 }
 
-/// Quaternion `[ROT]` composed the other way (see `quaternion`); off only to compare.
-pub static ROT_REVERSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Quaternion `[ROT]` composed the other way (see `quaternion`); on only to compare (`MAO_SKY_VARIANT=zneg,rev`).
+pub static ROT_REVERSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// With a quaternion so far.
 fn quaternion(acc: &mut Value, op: i32, o: &Operand) {
@@ -2066,9 +2066,11 @@ fn quaternion(acc: &mut Value, op: i32, o: &Operand) {
         6 => match op {
             0 => acc.q = o.q,
             // (FUN_10005600 calls FUN_10004f91 at 0x10008027 with the value so far as `this`, which makes it `o·acc` (Hamilton):
-            // the turn so far applied first. Composed the other way here: the scripts' sky draws right only so — the horizon's
-            // dish, `v(0,0,1),90 [ROT] v(0,1,0),90` over its mesh data with z negated, lies level below the eye; the faithful
-            // order stands it on edge across half the sky. A departure until the conflict is found.)
+            // the turn so far applied first. So the Shadowlands' vortex, `spin about y [ROT] tilt about x`, spins about its
+            // own axis and stays behind the light; composed the other way it swung round the light and showed its side as
+            // pale sheets across the sky (the user's shots of Nascense, 2026-11-28/29). The other way had been kept for the
+            // horizons, `v(0,0,1),90 [ROT] v(0,1,0),90`, which this order lays level only with the sky meshes read as
+            // (-z, y, -x): see `viewer::sky_draws` and docs/DEVIATIONS.md RND-108.)
             0xc if ROT_REVERSED.load(std::sync::atomic::Ordering::Relaxed) => {
                 let mut r = o.q;
                 math::q_mul_in(&mut r, &acc.q);

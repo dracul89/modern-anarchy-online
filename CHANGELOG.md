@@ -6,6 +6,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### The Shadowlands' vortex
+
+- Fixed: the vortex over Nascense and the other Shadowlands playfields swung round the light as it turned, and its side showed as wide pale sheets with straight edges across the sky. It now turns about its own middle and stays behind the light, its open side towards the player
+- Changed: Rubi-Ka's moons stand a quarter of their orbit from where they stood before (the sky's meshes are now read so that the vortex and the horizons both come out as their scripts draw them); where they belong is not yet checked against the original game
+
 ### Trees seen from afar
 
 - Fixed: trees seen from some eighty metres on stood out of place: crowns hanging in the air without their trunks, trunks sunk into the ground, and in the Shadowlands a great tree shown as a small one lying on its side in the sky. Past that distance the game draws a simpler copy of a thing, and this client put that copy where the first piece of the full one belongs, not where the copy itself belongs. Most of Rubi-Ka's trees are among them (207 kinds of things, some 349,000 of them placed across the world); near by nothing changes.

@@ -603,14 +603,18 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         // (`MAO_SKY_SECONDS=<seconds>`: the scripts run that long first, a twentieth of a second a frame, as they have in
         // a game that has been up a while: what turns with the time, the Shadowlands' vortex, is then where it turned to)
         let frames = std::env::var("MAO_SKY_SECONDS").ok().and_then(|v| v.parse::<f32>().ok()).map_or(3, |s| (s / 0.05) as usize + 3);
-        for _ in 0..frames {
+        let (s1, s2) = crate::fxs::sun::places(seconds);
+        let sky = crate::fxs::clouds::Sky { camera: [e.x, e.z, e.y], sun_direction: crate::fxs::math::with_len(&crate::fxs::math::add(&s1, &s2), 1.0), ..Default::default() };
+        // (each frame's draws read as live: what counts itself on when read, the vortex's `Counter`, turns as it does there)
+        for k in 0..frames {
             crate::fxs::set_game(&game_frame);
             crate::fxs::frame_process();
             visuals.start(crate::fxs::take_started());
+            if k + 1 < frames {
+                visuals.frame(&sky);
+            }
         }
         crate::fxs::set_game(&game_frame);
-        let (s1, s2) = crate::fxs::sun::places(seconds);
-        let sky = crate::fxs::clouds::Sky { camera: [e.x, e.z, e.y], sun_direction: crate::fxs::math::with_len(&crate::fxs::math::add(&s1, &s2), 1.0), ..Default::default() };
         let mut frame = visuals.frame(&sky);
         // (`MAO_SKY_ONLY=<sorting>,…`: only those)
         if let Ok(only) = std::env::var("MAO_SKY_ONLY") {
@@ -623,7 +627,9 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         let target = camera.target;
         let forward = (target - e).normalize_or_zero();
         let (mut meshes, mut sheets, mut named) = Default::default();
-        let mut caches = SkyCaches { meshes: &mut meshes, mesh_sheets: &mut sheets, named: &mut named, labels: None };
+        // (each layer said as a screenshot's notes say it, to set beside a live shot's)
+        let mut labels = Vec::new();
+        let mut caches = SkyCaches { meshes: &mut meshes, mesh_sheets: &mut sheets, named: &mut named, labels: Some(&mut labels) };
         // (`MAO_SKY_VIEW=<metres>`: the view distance the sky is drawn for, as the player's setting is live; 1000 without)
         let sky_view = std::env::var("MAO_SKY_VIEW").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1000.0);
         // (the atmosphere's fog gathered into the scene's, as live)
@@ -640,6 +646,9 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         }
         let (backdrops, others) = sky_draws(&frame, [e.x, e.z, e.y], [forward.x, forward.z, forward.y], sky_view, sky_fog(&scene), textures, &mut renderer, &gpu, &mut caches);
         eprintln!("sky: {} draws, {} backdrops, {} others; lights {:?}, fog {:?}", frame.draws.len(), backdrops.len(), others.len(), frame.lights, frame.fog);
+        for (k, label) in labels.iter().enumerate() {
+            eprintln!("sky layer {k}: {label}");
+        }
         scene.backdrops = backdrops;
         scene.shells.extend(others);
         scene.sun = frame.lights.ground.map(|l| mao_render::glam::Vec3::new(-l.direction[0], -l.direction[2], -l.direction[1]));
@@ -4111,10 +4120,11 @@ fn sky_draws(frame: &crate::fxs::visuals::Frame, eye: [f32; 3], forward: [f32; 3
                     if model.instances.is_empty() { (0..model.parts.len()).map(|i| (i, mao_formats::model::IDENTITY)).collect() } else { model.instances.clone() };
                 for (index, instance) in placements {
                     let Some(part) = model.parts.get(index) else { continue };
-                    // (the mesh pool's data: the triangle mesh as stored, its frames not applied, FUN_10061505; its z negated, as
-                    // the left-handed device takes it — with quaternion `[ROT]` composed the other way, see `fxs`, the only
-                    // reading that lays the horizon's dish level. `MAO_SKY_VARIANT` (shown, zneg) compares others.)
-                    let variant = std::env::var("MAO_SKY_VARIANT").unwrap_or_else(|_| "zneg".into());
+                    // (the mesh pool's data: the triangle mesh as stored, its frames not applied, FUN_10061505; read here as
+                    // (-z, y, -x), see `flip` below. `MAO_SKY_VARIANT` compares other readings: `zneg,rev` the one used
+                    // before 2026-11-29 with the other `[ROT]` order (see `fxs`), `xz` the swap the other way round, `shown`
+                    // the frames applied.)
+                    let variant = std::env::var("MAO_SKY_VARIANT").unwrap_or_else(|_| "xzn".into());
                     let own = if variant.contains("shown") { mao_formats::model::multiply(&part.world, &instance) } else { instance };
                     let zneg = variant.contains("zneg");
                     let sprite = match part.material.textures.first() {
@@ -4146,16 +4156,37 @@ fn sky_draws(frame: &crate::fxs::visuals::Frame, eye: [f32; 3], forward: [f32; 3
                     // (`backdrop_mountains`, stored y-up and upside down) and the moons. That frame negates z as the
                     // reading above does and also turns y over: applied in place of the bare negation, the ring stands on
                     // the horizon the right way up where it hung over the sky upside down; the moons, plain spheres, are
-                    // where they were. The domes' frame, the exporter's quarter turn, stays left out as before. A guess
-                    // inside the sky's open departure (`fxs::ROT_REVERSED`).)
+                    // where they were. The domes' frame, the exporter's quarter turn, stays left out as before.
+                    //
+                    // Then, since 2026-11-29, x and z swapped and negated: (x, y, z) read as (-z, y, -x), the bare z negation
+                    // followed by a quarter turn about y. With `[ROT]` composed as the original this is the reading under
+                    // which the scripts come out as drawn: the Shadowlands' vortex (stored along y, `spin about y [ROT] tilt
+                    // about x`) spins about its own axis behind the light, and the horizons of Rubi-Ka and Jobe (rings
+                    // stored z-up, `v(0,0,1),90 [ROT] v(0,1,0),90`) lie level; the domes and clouds of Rubi-Ka look as before.
+                    // Under the bare negation the two scripts asked for opposite orders. The moons, whose spheres lie off
+                    // their mesh's middle, stand a quarter of their orbit from where they stood. Still a guess, fitted to
+                    // the scripts: docs/DEVIATIONS.md RND-108.)
                     let w = &part.world;
-                    let half_turn = zneg && [w[0], w[5], w[10]].iter().zip([1.0f32, -1.0, -1.0]).all(|(a, b)| (a - b).abs() < 1e-3) && [w[1], w[2], w[4], w[6], w[8], w[9]].iter().all(|a| a.abs() < 1e-3);
+                    let framed_half = [w[0], w[5], w[10]].iter().zip([1.0f32, -1.0, -1.0]).all(|(a, b)| (a - b).abs() < 1e-3) && [w[1], w[2], w[4], w[6], w[8], w[9]].iter().all(|a| a.abs() < 1e-3);
+                    let half_turn = zneg && framed_half;
+                    let (xz, xzn) = (variant.contains("xz"), variant.contains("xzn"));
                     let vertices = part
                         .indices
                         .iter()
                         .filter_map(|&i| part.vertices.get(i as usize))
                         .map(|v| {
-                            let flip = |p: [f32; 3]| if half_turn { [p[0], -p[1], -p[2]] } else if zneg { [p[0], p[1], -p[2]] } else { p };
+                            let flip = |p: [f32; 3]| {
+                                if xz {
+                                    let b = if framed_half { [p[0], -p[1], -p[2]] } else { p };
+                                    if xzn { [-b[2], b[1], -b[0]] } else { [b[2], b[1], b[0]] }
+                                } else if half_turn {
+                                    [p[0], -p[1], -p[2]]
+                                } else if zneg {
+                                    [p[0], p[1], -p[2]]
+                                } else {
+                                    p
+                                }
+                            };
                             let p = visuals::transform(&m, visuals::transform(&own, flip(v.position)));
                             let n = visuals::turn(&m, visuals::turn(&own, flip(v.normal)));
                             let colour = if d.light.is_some() { visuals::lit(d, n, material) } else { [1.0, 1.0, 1.0, material.0[3].max(0.0)] };

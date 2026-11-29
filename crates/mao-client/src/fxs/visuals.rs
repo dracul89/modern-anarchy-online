@@ -765,6 +765,40 @@ mod tests {
         assert!(f.fog.is_some_and(|(_, weight)| (weight - 0.1).abs() < 1e-6), "{:?}", f.fog);
     }
 
+    /// Nascense's vortex turns by `spin about y [ROT] tilt about x`, its counter going on three degrees a second: with
+    /// `[ROT]` composed as the original (the turn so far first) the cone, stored along y, keeps its axis while it spins —
+    /// it stays behind the light. Composed the other way its axis went round the vertical (the user's shots, 2026-11-29).
+    #[test]
+    fn the_shadowlands_vortex_spins_about_its_own_axis() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        super::super::reset();
+        super::super::set_data_path(&std::path::Path::new(&game).join("cd_image"));
+        super::super::load_playfield(4310, 0);
+        super::super::set_expansion(3);
+        super::super::start_automatic();
+        let (sun1, sun2) = super::super::sun::rotations(0.0);
+        super::super::set_game(&super::super::Game { delta_time: 0.05, sun1, sun2, ..Default::default() });
+        let mut v = Visuals::default();
+        let mut axes = Vec::new();
+        // (40 seconds, the frame read every frame as live: the counter goes on only when read)
+        for _ in 0..800 {
+            super::super::frame_process();
+            v.start(super::super::take_started());
+            let f = v.frame(&super::super::clouds::Sky::default());
+            let vortex = f.draws.iter().find(|d| d.shape == Shape::Mesh("shadowlands_vortex.abiff".into()) && d.sorting == 50).expect("the vortex");
+            let mut axis = [0.0, 1.0, 0.0];
+            super::super::math::rotate_by(&mut axis, &vortex.rotation);
+            axes.push((axis, vortex.rotation));
+        }
+        let (first, q0) = axes[0];
+        let (_, q1) = axes[axes.len() - 1];
+        // (it did turn: some 120 degrees)
+        assert!((0..4).any(|k| (q0[k] - q1[k]).abs() > 0.3), "{q0:?} {q1:?}");
+        for (axis, _) in &axes {
+            assert!((0..3).all(|k| (axis[k] - first[k]).abs() < 1e-3), "{first:?} {axis:?}");
+        }
+    }
+
     /// With the first expansion the outdoor sky's dot stars (`Tweak_Rubi-Ka_DotStars.txt`, `Visualization: e_Render_Dots`)
     /// are a point list of the blueprint's 500 vertices, as `BlueprintRender` draws them.
     #[test]
