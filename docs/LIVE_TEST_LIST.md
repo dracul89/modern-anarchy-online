@@ -1713,3 +1713,17 @@ are about real key and button timing). One character unless said.
 - [ ] **2** A Steam Deck (Game Mode, added as a non-Steam game): the sticks and buttons play, the trackpad is the
   mouse, and the Deck's keyboard types into the chat and the search bar.
 - [ ] **3** A PlayStation or a Switch pad: the buttons by their places.
+
+## The implant designer and twinking guide (2026-11-28)
+
+- [ ] **1** `/implants`: the window reads the game's implants (a second or two the first time) and shows thirteen
+  places. A cluster picked in a place: the requirement beside it is the one the game shows on that implant at that
+  quality (compare with an implant you own or one in a shop).
+- [ ] **1** A requirement is green when you meet it and red with your value when not. Wearing implants now: are
+  the values "you" those of your character without them (take one out and compare)?
+- [ ] **1** Totals: "Without" is your stat with your implants out, "With the set" what the Skills window would
+  show with the set in. Check one skill after really putting an implant in.
+- [ ] **1** Twinking guide: the first round's qualities are ones you can really put in with empty slots; a buff's
+  number raises them.
+- [ ] **2** The design is still there after the window is closed, and after a restart; another character has its own.
+- [ ] **2** A refined implant (201 and over) asks a title level.

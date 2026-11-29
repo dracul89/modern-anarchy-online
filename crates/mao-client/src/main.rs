@@ -87,6 +87,7 @@ mod liquid;
 mod voices;
 mod friends;
 mod gamepad;
+mod implants;
 mod fxs;
 mod icon;
 mod knowledge;
@@ -2019,6 +2020,17 @@ fn run(args: &[String]) -> Result<(), String> {
                         tools.finder.preview = Some(itemindex::sample_at(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) - 600));
                         tools.finder.look_for(&std::env::var("MAO_FIND").unwrap_or_else(|_| "pistol".to_string()));
                         *hud.extras_preview.lock().unwrap() = Some(tools);
+                    }
+                    // MAO_UI_PREVIEW=implants (MAO_IMPLANT_TAB=<n>): the implant designer on a set that climbs, made of
+                    // the game's own clusters for Treatment and the abilities, held against made-up stats.
+                    if preview.as_deref() == Some("implants") {
+                        if let Ok(db) = mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(game)) {
+                            let data = std::sync::Arc::new(implants::Data::read(std::sync::Arc::new(db)));
+                            let (design, stats) = implants::sample(&data);
+                            let mut tools = extras::Extras::default();
+                            tools.implants.set_preview(data, stats, design, std::env::var("MAO_IMPLANT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0));
+                            *hud.extras_preview.lock().unwrap() = Some(tools);
+                        }
                     }
                     // MAO_PAD=wheel[:<slice>] | pointer | r2 | l2 (with any preview): what the controller shows over the game.
                     if let Ok(pad) = std::env::var("MAO_PAD") {

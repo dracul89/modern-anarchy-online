@@ -43,3 +43,4 @@ pub mod districts;
 pub mod landcontrolmap;
 pub mod spell;
 pub mod crafting;
+pub mod implants;

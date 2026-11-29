@@ -9420,3 +9420,48 @@ of the program is in front, so `mao-client controller` in a console may read not
 
 Not done: buttons the player chooses, the sticks' speeds as settings, a keyboard on the screen, the launcher by
 controller, vibration, button pictures of the pad at hand (the lines say A, B, X, Y).
+
+## The implant designer and twinking guide (2026-11-28, the user: "I want to create an implant designer and twinking guide")
+
+This client's own (`implants.rs`, a field of `Extras`; `/implants`, `/twink`; the search bar's "Implant designer").
+
+**Where the numbers come from: the game's own items.** The database has every implant as an item
+(`mao_formats::implants`, read 2026-11-28): 44,028 templates, four for each of 11,007 fillings (quality 1 and 200,
+and as a refined implant 201 and 300). An implant's place is its stat 298 (the slot's bit: 2 the eye to 8192 the
+feet, thirteen of them), and its description names its clusters a line each (`Faded NanoCluster: Pistol`, `Bright
+NanoCluster: Empty`). `Catalog::of_database` reads them all (about a second): for each place the clusters that fit
+each kind (Eye 7 / 18 / 11 Shining / Bright / Faded, Head 26 / 6 / 5 ...), and for each filling its four templates.
+Every filling of every place is there ((s+1)(b+1)(f+1)-1 each: the test counts them). One cluster has no name in the
+descriptions (the Jobe cluster for the nano delta: the line ends after the colon); it is called as the implant with
+it alone is called. So no rule of the implants is written in the client: what one adds is its wear list
+(`derived::effects`) and what it asks is its wear action (`derived::actions`, kind 6: "Treatment over 950, Agility
+over 403" at 200; a refined one "TitleLevel over 4" too), both between the two templates of its pair as for any item.
+
+- **`implants::Scale`** keeps the four templates' numbers and works a quality out between them with
+  `derived::between`; `the_games_implants_scale_as_the_items_do` holds it against `derived::effects` /
+  `derived::actions` on the template pair at qualities 1, 2, 57, 100, 199, 200, 201, 250 and 300.
+- **The character without its implants** (`with_implants`): the worn implants' own additions (the gear's items at
+  places 0x21 to 0x2d) are taken off the shown stats, and with them what their abilities trickled down to the
+  skills (`derived::trickle` over `trickle_data::WEIGHTS`, the difference of the two trickles). The set designed is
+  put on the same way. Each place's requirement is held against the character with the rest of the set in and that
+  place out (an implant is taken out to be replaced).
+- **The ladder** (`implants::ladder`): from no implant in, rounds; in each, every place is given the best quality
+  up to the one wanted whose needs the stats meet with the others in. It ends when a round raises nothing (the
+  additions only grow with the quality, so the end is the same whatever the order). Each step is listed with what it
+  asks; a place short of its quality says what the next one needs and what there would be.
+- **What raises Treatment and the abilities** (`Data::read`): the nano programs (kind 0xfde85) whose modifiers at
+  level 220 (`item::nano_modifiers_at`) add to stat 124 or 16 to 21, a name once, the twelve largest. From the
+  game's files alone: a program a player cannot have is not told apart.
+- The design is `implants.txt` in the character's folder (`charprefs::file`): each place's quality and its clusters
+  by name. The data is read once, on another thread, when the window first shows.
+
+Tests: `mao_formats::implants::tests` (a description's clusters, a catalog from items, the unnamed cluster, the
+game's thirteen places and 11,007 fillings), `implants::tests` (a wear action's least values, the scale, the
+trickle, the ladder's steps each met by the stats without its own place, a design as text, the game's implant).
+Pictures by `MAO_UI_PREVIEW=implants` (`MAO_IMPLANT_TAB=0|1|2`): a set of the game's Treatment and ability clusters
+at quality 200 against made-up stats; the three tabs were looked at. Not seen in a live game: the window on a real
+character, the worn implants taken off its stats, the design kept and read back.
+
+Not done: the skills for putting a cluster in (not in the game's files; the cluster items are there, 1,394 of them,
+and could give a shopping list), implants put in only to climb, the ability caps, buffs from items, more than one
+design a character, a design shared as text.

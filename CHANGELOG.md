@@ -6,6 +6,15 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### The implant designer and twinking guide
+
+- New: `/implants` (or `/twink`, or "Implant designer" in the search bar) opens a designer for a set of implants. For each of the thirteen places you pick a Shining, a Bright and a Faded cluster from those that fit there, and a quality from 1 to 300 (above 200 it is a refined implant). The design is kept, each character its own.
+- Everything it says is read from the game's own files, which hold every implant there is (11,007 of them): what each adds, and what it asks of you to put it in (Treatment and one ability; a refined one a title level too). Each requirement is green or red against your character as it would be with the rest of the set in, with the value you would have beside a red one.
+- "Totals": what the whole set adds, and what each stat would be with it in place of the implants you wear now. Skills that rise only because an ability does (the trickle-down) are listed too.
+- "Twinking guide": the order to put the set in. Starting with no implant in, round after round every place gets the best quality of its implant that the others then allow, until nothing rises any more; an ability raised also raises Treatment, and that is counted. Where a place stops short of the quality you want, it says what the next quality needs and what you would have. Seven fields take what buffs add to Treatment and the abilities while you do it.
+- Under the guide, the nano programs of the game's files that raise Treatment and each ability, the largest first. Not all of them can be had by a player.
+- It does not know yet: the skills for putting a cluster into an implant (they are not in the game's files), implants put in only to climb and taken out again, the ability caps of breed and level, or buffs other than the numbers you give it.
+
 ### A controller
 
 - New: the game can be played with a controller (an Xbox-style pad, a Steam Deck's own controls). The left stick walks and steps sideways; the right stick turns the character and looks up and down. A jumps, B is Escape, X attacks, Y uses the target; the bumpers go through hostile targets, the pad's left and right through friendly ones, up targets yourself, down sits or stands. Pressing the left stick is auto-run, the right stick first person.
@@ -38,7 +47,7 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ### Not yet seen in a live game
 
-Seen in a live game: the "Damage" menu entry, one's own fight kept apart from other players' and creatures' fights going on beside it, "My fights only", the fights and the window's choices back after the game was left and started again, the last fight marked with how long ago it was, Reset. By test and by pictures of made-up fights only: the list that narrows the rows to one other and the click on a name, pets, healing, two fights becoming one, a second character's own fights. The "Damage" menu entry was pressed in a live game with an AOU skin; with the game's own skin it was seen in a picture of the menu only. The search bar was not tried in a live game at all: its list, its ranking and its keys are tested, and its look was seen in pictures of made-up things and of this machine's option pages. The controller was not tried at all, in a live game or with a controller in hand (this machine has none): how its sticks and buttons become actions is tested, and the wheel and its lines were seen in pictures.
+Seen in a live game: the "Damage" menu entry, one's own fight kept apart from other players' and creatures' fights going on beside it, "My fights only", the fights and the window's choices back after the game was left and started again, the last fight marked with how long ago it was, Reset. By test and by pictures of made-up fights only: the list that narrows the rows to one other and the click on a name, pets, healing, two fights becoming one, a second character's own fights. The "Damage" menu entry was pressed in a live game with an AOU skin; with the game's own skin it was seen in a picture of the menu only. The search bar was not tried in a live game at all: its list, its ranking and its keys are tested, and its look was seen in pictures of made-up things and of this machine's option pages. The controller was not tried at all, in a live game or with a controller in hand (this machine has none): how its sticks and buttons become actions is tested, and the wheel and its lines were seen in pictures. The implant designer was not tried in a live game: its numbers are held against the game's own working out of an implant at nine qualities by a test, the ladder is tested on made-up implants, and its three tabs were seen in pictures on a set made of the game's clusters with made-up stats. Taking the worn implants off a real character's stats was never watched.
 
 ## 0.1.13 (2026-11-25)
 

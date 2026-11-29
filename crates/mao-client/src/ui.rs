@@ -1660,6 +1660,10 @@ impl Ui {
             for url in extras.show(&ctx, palette) {
                 info_view.show_url(&url);
             }
+            if extras.implants.open {
+                let worn: Vec<(u32, Vec<(u32, i64)>)> = hud.gear.iter().filter(|g| (0x21..=0x2d).contains(&g.slot)).map(|g| (g.slot, g.effects.clone())).collect();
+                extras.implants.show(&ctx, palette, &hud.stats, &worn);
+            }
             raid_window.show(&ctx, palette);
             lft_window.show(&ctx, palette);
             for url in knowledge_window.show(&ctx, gear, &hud.gear, palette) {
@@ -2352,6 +2356,7 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
                     tools.search.set_entries(crate::search::build(&sources, settings));
                 }
                 let _ = tools.search.show(&ctx, &palette);
+                tools.implants.show(&ctx, &palette, &hud.stats, &[]);
             }
             if let Some(window) = preview_skills.as_mut() {
                 window.show(&ctx, &hud.character_name, &hud.stats, &hud.stat_parts, &palette);
