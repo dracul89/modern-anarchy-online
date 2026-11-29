@@ -5831,10 +5831,8 @@ impl World {
             return line("Feedback_MolecularStructurePreventsUse");
         }
         // (the stacking against what the target runs, NAN-041: FUN_1004fb6a, FUN_1004fb8d)
-        let line_of = |n: u32| {
-            let s = |stat: u32| nano_stat(n, stat).unwrap_or(0);
-            crate::combat::NanoLine { flags: s(0), order: s(0x227), strain: s(0x4b), lines: std::array::from_fn(|k| s(0x222 + k as u32)) }
-        };
+        // (a stat the template has not is `NanoItem_t`'s default: the strain the nano's own id, `NanoLine::of`)
+        let line_of = |n: u32| crate::combat::NanoLine::of(n, |stat| nano_stat(n, stat));
         let running: Vec<crate::combat::NanoLine> = if t == self.own { self.nanos.iter().map(|&n| line_of(n)).collect() } else { self.others_nanos.get(&t).map(|m| m.keys().map(|&n| line_of(n)).collect()).unwrap_or_default() };
         if let Some(name) = crate::combat::stacking_refusal(&line_of(nano), &running) {
             return line(name);

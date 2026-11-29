@@ -6,6 +6,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Nano programs refused that should run
+
+- Fixed: "NCU error: Better nano program already running. Unable to execute nano program." for a program that nothing better was running of. Nearly half of the game's nano programs have no stacking line of their own, the ones that make a pet among them, and the client took all of those for one line: any of them was refused while another with a higher number ran. An Engineer could not make a robot by it. Each such program is now a line of its own, as in the original. In every version since the client began refusing casts by itself (0.1.10).
+
 ### The implant designer and twinking guide
 
 - New: `/implants` (or `/twink`, or "Implant designer" in the search bar) opens a designer for a set of implants. For each of the thirteen places you pick a Shining, a Bright and a Faded cluster from those that fit there, and a quality from 1 to 300 (above 200 it is a refined implant). The design is kept, each character its own.

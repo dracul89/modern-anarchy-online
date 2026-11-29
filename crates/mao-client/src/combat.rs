@@ -456,15 +456,27 @@ pub fn cast_refusal(caster: Caster, cost: i64, modifier: i64) -> Option<(&'stati
 }
 
 /// What the nano stacking rules read of a nano program's template: its flags (stat 0), its stacking order (stat 0x227, 551),
-/// its strain (stat 0x4b, 75) and the five more lines it belongs to (stats 0x222–0x226, 546–550). A stat the template does not
-/// have is 0 here: read as the original's default 1234567890 every nano would share a line with every other, which the game
-/// does not do.
+/// its strain (stat 0x4b, 75) and the five more lines it belongs to (stats 0x222–0x226, 546–550).
+///
+/// A stat the template does not have is what `NanoItem_t`'s defaults make it (Gamecode FUN_10086142, set before the
+/// template's own stats are): the order and the five lines 0, and **the strain the nano's own id** (`SetStat(0x4b,
+/// this[0x2a])`, the instance of its identity at +0xa4). So a nano with no strain of its own is of a line with
+/// nothing but itself. Until 2026-11-28 a missing strain was read as 0 here: the 4,976 nano programs without one
+/// (of 10,964: the pets' among them) were all one line, and any of them was refused while another with a higher
+/// order ran ("NCU error: Better nano program already running", the user's Engineer who could not make a robot).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NanoLine {
     pub flags: i64,
     pub order: i64,
     pub strain: i64,
     pub lines: [i64; 5],
+}
+
+impl NanoLine {
+    /// The line of the nano `id`, its template's stats read by `stat` (none: the template has not that stat).
+    pub fn of(id: u32, stat: impl Fn(u32) -> Option<i64>) -> NanoLine {
+        NanoLine { flags: stat(0).unwrap_or(0), order: stat(0x227).unwrap_or(0), strain: stat(0x4b).unwrap_or(id as i64), lines: std::array::from_fn(|k| stat(0x222 + k as u32).unwrap_or(0)) }
+    }
 }
 
 /// FUN_1004e70e: whether a running nano is of the new one's line in the way asked. Not `replacing` (FUN_1004fb6a): the running
@@ -514,6 +526,44 @@ pub fn nano_range_line(distance: f32, range: i64, bonus: i64) -> Option<&'static
 
 #[cfg(test)]
 mod tests {
+    /// `MAO_GAME`: the game's nano programs without a strain of their own (the pets' among them) are each a line of
+    /// their own: none is refused for another that runs, whatever its order. Read as strain 0, as until 2026-11-28,
+    /// a robot's program was refused under any of the thousands of them with a higher order.
+    #[test]
+    fn the_games_nanos_without_a_strain_do_not_stack_against_each_other() {
+        use super::{NanoLine, stacking_refusal};
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        let ids: Vec<mao_formats::resource::Id> = db.ids().unwrap().filter_map(Result::ok).filter(|i| i.kind == mao_formats::item::NANO_TEMPLATE).collect();
+        let (mut lines, mut named) = (Vec::new(), std::collections::BTreeMap::new());
+        for id in &ids {
+            let Some(item) = db.get(*id).ok().flatten().and_then(|d| mao_formats::item::Item::parse(&d)) else { continue };
+            let line = NanoLine::of(id.instance, |s| item.stat(s).map(|v| v as i64));
+            if item.stat(0x4b).is_none() {
+                lines.push(line);
+            }
+            named.insert(item.name.clone(), (line, item.stat(0x4b)));
+        }
+        assert!(lines.len() > 4000, "{} nanos without a strain", lines.len());
+        // (an Engineer's robot: no strain, order 58; the old reading)
+        let (robot, strain) = named["Slayerdroid Guardian"];
+        assert_eq!((strain, robot.order, robot.strain), (None, 58, 45671));
+        let as_before: Vec<NanoLine> = lines.iter().map(|l| NanoLine { strain: 0, ..*l }).collect();
+        let refused_before = as_before.iter().filter(|running| stacking_refusal(&NanoLine { strain: 0, ..robot }, std::slice::from_ref(running)).is_some()).count();
+        assert_eq!(refused_before, 779);
+        // (now: under none of them)
+        assert_eq!(stacking_refusal(&robot, &lines), None);
+        // (and none of them under the rest, taken a few hundred at a time)
+        for new in lines.iter().step_by(37) {
+            let others: Vec<NanoLine> = lines.iter().filter(|l| l.strain != new.strain).copied().collect();
+            assert_eq!(stacking_refusal(new, &others), None, "{new:?}");
+        }
+        // (a strain the template has still stacks: a weaker one of a line is refused under a stronger)
+        let with: Vec<&NanoLine> = named.values().filter(|(_, s)| s.is_some_and(|s| s != 0)).map(|(l, _)| l).collect();
+        let pair = with.iter().find_map(|a| with.iter().find(|b| b.strain == a.strain && b.order > a.order && a.lines == [0; 5] && b.lines == [0; 5]).map(|b| (**a, **b))).expect("two of a strain");
+        assert_eq!(stacking_refusal(&pair.0, &[pair.1]), Some("Feedback_NCUErrorBetterProgramRunning"));
+    }
+
     /// TGT-004: FUN_1003f4a3 and its periods. Into a district of mode 2 and up from 0 or 1 a grace period starts (15 s
     /// outside land control, 60 s inside), the mode one came with standing for one's own (FUN_1003e43a); back into 0 or 1
     /// from 2 and up the grace ends and, not in grace, a disgrace period of 60 s starts. Attacking, no grace is given; in
@@ -598,6 +648,13 @@ mod tests {
         assert_eq!(stacking_refusal(&nano(10, 147, [0; 5], 0x80_0000), &[nano(10, 147, [0; 5], 0)]), Some("Feedback_NCUErrorNanoprogramCantReplaceOther"));
         assert_eq!(stacking_refusal(&nano(10, 223, [151, 3, 0, 0, 0], 0), &[nano(20, 151, [0; 5], 0)]), Some("Feedback_NCUErrorBetterProgramRunning"));
         assert_eq!(stacking_refusal(&nano(10, 223, [151, 0, 0, 0, 0], 0), &[nano(20, 152, [0; 5], 0)]), None);
+        // (a nano without a strain has its own id for one, FUN_10086142: two such are of no common line, however their
+        // orders stand; the same nano again is of its own line; a strain the template has, 0 too, is the template's)
+        let (pet, buff) = (NanoLine::of(45671, |s| (s == 0x227).then_some(58)), NanoLine::of(26421, |s| (s == 0x227).then_some(200)));
+        assert_eq!((pet.strain, pet.order, pet.lines, buff.strain), (45671, 58, [0; 5], 26421));
+        assert_eq!(stacking_refusal(&pet, &[buff]), None);
+        assert_eq!(stacking_refusal(&pet, &[NanoLine::of(45671, |s| (s == 0x227).then_some(60))]), Some("Feedback_NCUErrorBetterProgramRunning"));
+        assert_eq!(NanoLine::of(7, |s| match s { 0x4b => Some(0), 0x227 => Some(5), 0x223 => Some(9), 0 => Some(0x80_0000), _ => None }), nano(5, 0, [0, 9, 0, 0, 0], 0x80_0000));
         assert_eq!(cast_refusal(Caster { moving: true, ..still }, 80, 100), Some(("Feedback_UnableToExecuteProgramsMustStandStill", None)));
         assert_eq!(cast_refusal(Caster { falling: true, ..still }, 80, 100), Some(("Feedback_YouCantExecuteNanoprogramsWhileFalling", None)));
         assert_eq!(cast_refusal(still, 300, 50), Some(("Feedback_YouNeedAtLeastRemainingNano", Some(150))));

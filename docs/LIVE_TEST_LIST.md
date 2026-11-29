@@ -1729,3 +1729,9 @@ are about real key and button timing). One character unless said.
 - [ ] **2** A refined implant (201 and over) asks a title level.
 - [ ] **1** The menus' "Implant Designer" under "Skills" (both skins) opens the designer and closes it again, lit
   while it is open.
+
+## Nano programs refused that should run (2026-11-28)
+
+- [ ] **1** An Engineer's (or another pet profession's) program for a pet is run and the shell or the pet comes;
+  no "NCU error: Better nano program already running".
+- [ ] **1** A buff weaker than one of its own line that runs is still refused with that line (the rule itself).

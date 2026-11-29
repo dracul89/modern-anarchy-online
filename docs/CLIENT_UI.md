@@ -9478,3 +9478,24 @@ the wear window, where the implants are, is a picture in the game's own skin, an
 pictures of both menus opened by a click (`MAO_CLICK=8,714` with the AOU skin, `MAO_THEME=original
 MAO_CLICK=85,677` with the game's own, at 960x720). Test `the_implant_designer_follows_a_written_skills_entry`.
 Not tried live: that the entry opens the window and is lit while it is open.
+
+## A nano without a strain is a line of its own (2026-11-28, the user: "getting an error trying to cast pet")
+
+The user's Engineer got "NCU error: Better nano program already running." and "Unable to execute nano program. You
+can't execute this nano on the target." for a robot's program, nine times in an evening (and on 2026-11-25 and
+27). Both lines are the client's own (`World::nano_target_refusal`, `combat::stacking_refusal`): no "Executing"
+line followed, so nothing was sent to the server. The stacking rule (NAN-041, ported 2026-11-19) reads a nano's
+strain, stat 0x4b, and takes two nanos with none of the five more lines for one line when their strains are the
+same. A template without the stat was read as strain 0, so the 4,976 nano programs without a strain (of 10,964)
+were all one line, and any of them was refused while another with a higher stacking order ran: "Slayerdroid
+Guardian" (order 58) under 779 of them.
+
+The original: `NanoItem_t`'s defaults (Gamecode FUN_10086142, set before the template's own stats) give stat 0x4b
+**the nano's own id** (`SetStat(0x4b, this[0x2a])`, the instance of its identity at +0xa4) and the order and the
+five lines 0. FUN_1004e70e reads them by `GetStat`, so a nano with no strain of its own is of a line with nothing
+but itself. `combat::NanoLine::of(id, stat)` now makes the line so. Seven templates have the stat as 0 outright:
+theirs is 0, as the template says. Tests: `casting_needs_standing_and_nano` (two strain-less nanos, the same one
+twice, a template's 0), `the_games_nanos_without_a_strain_do_not_stack_against_each_other` (over the game's
+templates: the robot under none of them, a few hundred of them under none of the rest, two of a real strain still
+refused). `mao-formats`' example `nanoline <game> <id>... | name <text>` prints a program's stacking stats. Not
+tried live yet. Which version first had it: the port of 2026-11-19.
