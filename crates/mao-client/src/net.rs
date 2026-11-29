@@ -568,6 +568,9 @@ struct World {
     playfield_stopped: Option<Instant>,
     /// A corpse whose contents just arrived and have not been auto-looted yet: its handle and the places to take.
     fresh_corpse: Option<(u32, Vec<u32>)>,
+    /// The takes into the inventory sent and not yet answered (when each was sent): each holds one of the backpack's
+    /// free places ([`World::hold_place`]).
+    places_held: Vec<Instant>,
     worn: Vec<inventory::Entry>,
     mods_dirty: bool,
     /// The identity type each entity was first heard of with (what a use message names it by).
@@ -802,6 +805,18 @@ fn template_can(template: u32) -> Option<i64> {
     can
 }
 
+/// The kinds of weapon an item template is ([`mao_formats::item::weapon_flags`]), kept once read.
+fn template_weapon_flags(template: u32) -> u32 {
+    static KEPT: std::sync::Mutex<BTreeMap<u32, u32>> = std::sync::Mutex::new(BTreeMap::new());
+    if let Some(&flags) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).get(&template) {
+        return flags;
+    }
+    let Some(db) = ITEM_DB.get() else { return 0 };
+    let flags = db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: template }).ok().flatten().map_or(0, |d| mao_formats::item::weapon_flags(&d));
+    KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert(template, flags);
+    flags
+}
+
 /// A stat of a nano program (type 0xfde85).
 /// Whether a cast of a nano with this attack time (its stat 294, hundredths of a second) shows the casting stance.
 /// The original stands a character in it only while its list of casts under way has one (FUN_1007c8af), and a cast
@@ -959,6 +974,10 @@ const DOOR_TYPE: u32 = 0xc748;
 const DOOR_FULL_UPDATE: u32 = 0x365a5071;
 /// How long a door that was used stays open.
 const DOOR_OPEN: Duration = Duration::from_secs(5);
+
+/// How long a take into the inventory holds a free place when the server does not answer it (a refusal, or an answer
+/// that comes another way): the answers seen come within a second.
+const PLACE_HELD_FOR: Duration = Duration::from_secs(3);
 /// A door's or the character's body sphere where no mesh gives one (height of its centre, radius): `VisualCATMesh_t`'s
 /// radius without a mesh, and `n3VisualDynel_t::UpdateCollision`'s start for the centre.
 const NO_MESH_SPHERE: (f32, f32) = (0.5, 1.0);
@@ -1363,7 +1382,7 @@ impl crate::requirements::Context for World {
     fn stat(&self, holder: crate::requirements::Holder, stat: u32) -> Option<i64> {
         // (the value the windows show, not the stored one: `derived::judged_one`. Until 2026-11-18 the stored value
         // was judged, without what the worn items, the perks and the attributes add.)
-        (holder == (crate::requirements::CHARACTER, self.own)).then(|| crate::derived::judged_one(&self.stats, &self.item_mods, stat))
+        (holder == (crate::requirements::CHARACTER, self.own)).then(|| self.weapons_stat(stat).unwrap_or_else(|| crate::derived::judged_one(&self.stats, &self.item_mods, stat)))
     }
     fn is_own(&self, holder: crate::requirements::Holder) -> bool {
         holder == (crate::requirements::CHARACTER, self.own)
@@ -1488,7 +1507,7 @@ struct Stripped<'a> {
 
 impl crate::requirements::Context for Stripped<'_> {
     fn stat(&self, holder: crate::requirements::Holder, stat: u32) -> Option<i64> {
-        (holder == (crate::requirements::CHARACTER, self.world.own)).then(|| crate::derived::judged_one(&self.world.stats, &self.modifiers, stat))
+        (holder == (crate::requirements::CHARACTER, self.world.own)).then(|| self.world.weapons_stat(stat).unwrap_or_else(|| crate::derived::judged_one(&self.world.stats, &self.modifiers, stat)))
     }
     fn is_own(&self, holder: crate::requirements::Holder) -> bool {
         self.world.is_own(holder)
@@ -4360,6 +4379,10 @@ impl World {
                     let room = (inventory::BACKPACK_FIRST..inventory::BACKPACK_FIRST + crate::gear::PACK_SLOTS).any(|s| !self.worn.iter().any(|e| e.slot == s));
                     if let Some(at) = self.overflow.iter().position(|e| e.slot == source.1).filter(|_| room) {
                         let entry = self.overflow.remove(at);
+                        // (the answer to a take: the place held for it is the item's now, `hold_place`)
+                        if !self.places_held.is_empty() {
+                            self.places_held.remove(0);
+                        }
                         self.add_to_backpack(entry);
                         self.overflow_changed();
                     }
@@ -5484,6 +5507,10 @@ impl World {
     /// client's list is the server's (the server had room, or it would not have moved the item): it is said in the log
     /// with the list, to find the entry that is one too many (the user's loot of 2026-11-15 went missing this way).
     fn take_in(&mut self, entry: inventory::Entry) {
+        // (the answer to a take: the place it held is the item's now, or not needed when it joined a stack)
+        if !self.places_held.is_empty() {
+            self.places_held.remove(0);
+        }
         let can = template_stat(entry.low_id, 30).unwrap_or(0);
         if can & 0x200 != 0 && can & 0x100_0000 == 0 {
             let stack = self
@@ -5502,6 +5529,43 @@ impl World {
             eprintln!("items: no free place for item {} (QL {}) the server moved in; the backpack as the client has it: {:?}", entry.low_id, entry.quality, self.worn.iter().filter(|e| e.slot >= inventory::BACKPACK_FIRST).map(|e| (e.slot, e.low_id, e.quality, e.count)).collect::<Vec<_>>());
         }
         self.add_to_backpack(entry);
+    }
+
+    /// The stats the client keeps of the weapons in hand, which the server never sends: EquippedWeapons (274) and, for
+    /// the right hand, stat 690. Gamecode FUN_1006a61a sets both at every change of a weapons-page place: 1 when the
+    /// page's place 0 holds something, with the kinds of weapon ([`template_weapon_flags`], each `WeaponItem_t`'s word at
+    /// +0x1f0) of the right hand (place 6) and, for 274, the left hand (place 8). Until 2026-11-29 the client judged
+    /// 274 as 0, and a Fixer's Cluster or Homing Permorpha Bullets (use: EquippedWeapons has 16, an SMG in hand) were
+    /// refused with `Feedback_UnableToPerformThisAction`. The original's capture (`docs/stat_compare.json`) has it set
+    /// with no server message for it.
+    fn weapons_stat(&self, stat: u32) -> Option<i64> {
+        if stat != 274 && stat != 690 {
+            return None;
+        }
+        let at = |place: u32| self.worn.iter().find(|e| e.slot == place);
+        let flags = |place: u32| at(place).map_or(0, |e| template_weapon_flags(e.low_id));
+        let mut value = u32::from(at(0).is_some()) | flags(6);
+        if stat == 274 {
+            value |= flags(8);
+        }
+        Some(i64::from(value))
+    }
+
+    /// Whether one more item may be taken into the inventory, and if so a free place held for it until the server
+    /// answers ([`World::take_in`]) or [`PLACE_HELD_FOR`] has gone by. `N3Msg_MoveItemToInventory` (Gamecode 0x10027bac)
+    /// refuses with `Feedback_InventoryFull` when no place from 0x40 on is free (FUN_1002a371(0x40) is -1), and when it
+    /// lets the take go it moves the item into the client's own inventory at once (FUN_100153b3) before telling the
+    /// server, so the next click already finds that place taken. This client moves it only on the server's answer;
+    /// until 2026-11-29 every click before that answer saw the same free place, and quick clicks (or auto loot) on a
+    /// corpse took more items than there was room for.
+    fn hold_place(&mut self) -> bool {
+        self.places_held.retain(|at| at.elapsed() < PLACE_HELD_FOR);
+        let free = (inventory::BACKPACK_FIRST..inventory::BACKPACK_FIRST + crate::gear::PACK_SLOTS).filter(|s| !self.worn.iter().any(|e| e.slot == *s)).count();
+        if free <= self.places_held.len() {
+            return false;
+        }
+        self.places_held.push(Instant::now());
+        true
     }
 
     /// Why a special attack, Reload or Search is not carried out, as the original refuses it before anything is sent:
@@ -11594,7 +11658,12 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
             // A corpse that just opened is emptied when the setting says so.
             if let Some((handle, places)) = state.fresh_corpse.take() {
                 if keys.auto_loot {
+                    // (as many as the backpack has free places for, as clicks would take them; the rest stay)
                     for place in places {
+                        if !state.hold_place() {
+                            state.game_lines.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, crate::feedback::plain("Feedback_InventoryFull")));
+                            break;
+                        }
                         let _ = connection.send(&n3::take_from_container(own, handle, place));
                     }
                 }
@@ -11619,10 +11688,14 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                 let overflow = state.loots.iter().any(|l| l.identity.0 == crate::loot::OVERFLOW && l.handle == handle);
                 // (`N3Msg_MoveItemToInventory`, Gamecode 0x10027bac: with no free place in the inventory from 0x40 on the
                 // game says `Feedback_InventoryFull` and nothing is sent, whatever the item comes out of: a corpse, a
-                // chest, the bank, the overflow. Until 2026-11-15 a corpse's item was asked for all the same.)
-                let room = (inventory::BACKPACK_FIRST..inventory::BACKPACK_FIRST + crate::gear::PACK_SLOTS).any(|s| !state.worn.iter().any(|e| e.slot == s));
+                // chest, the bank, the overflow. Until 2026-11-15 a corpse's item was asked for all the same. A place is
+                // held for the take until the server answers, as the original moves the item in at once: `hold_place`.)
+                let room = state.hold_place();
                 if !room && !places.is_empty() {
                     state.game_lines.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, crate::feedback::plain("Feedback_InventoryFull")));
+                    // (the window took the item out at the click: shown again, as it never left)
+                    state.loot_changed = true;
+                    state.bags_changed = true;
                 }
                 for place in places.into_iter().filter(|_| room) {
                     if overflow {
@@ -14759,6 +14832,31 @@ mod door_tests {
         assert_ne!(w.wear_refusal(&rifle, 6, &db, None), Some(Vec::new()));
     }
 
+    /// `MAO_GAME`: a Fixer's Cluster Bullets (158951) are used with an SMG in hand: Fixer, SMG skill above 6 and
+    /// EquippedWeapons (274) with 16, which the client works out from the weapons in hand as the original does (the
+    /// user's refusal of 2026-11-29). The Solar-Powered Submachine Gun (121571) attacks with SMG alone: 0x14; the F.D.A.
+    /// Insurgent Fly (124042), wielded with SMG and Rifle, attacks with Rifle: 0x1004, and the bullets are refused.
+    #[test]
+    fn special_bullets_are_used_with_an_smg_in_hand() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = Arc::new(mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let _ = ITEM_DB.set(db.clone());
+        let item = |slot: u32, id: u32| inventory::Entry { slot, flags: 1, count: 1, container: (0, 0), low_id: id, high_id: id, quality: 1, extra: 0 };
+        let bullets = item(0x40, 158951);
+        let mut w = World { own: 7, worn: vec![bullets.clone()], ..World::default() };
+        w.stats.extend([(0x36, 20), (60, 4), (148, 40)]);
+        assert_eq!(w.use_refusal(&bullets, &db), Some(vec![Say::Named("Feedback_UnableToPerformThisAction")]), "no SMG in hand");
+        w.worn.push(item(6, 124042));
+        assert_eq!(crate::requirements::Context::stat(&w, (crate::requirements::CHARACTER, 7), 274), Some(0x1004));
+        assert!(w.use_refusal(&bullets, &db).is_some());
+        w.worn[1] = item(6, 121571);
+        assert_eq!(crate::requirements::Context::stat(&w, (crate::requirements::CHARACTER, 7), 274), Some(0x14));
+        assert_eq!(w.use_refusal(&bullets, &db), None);
+        // (in the left hand as well)
+        w.worn[1].slot = 8;
+        assert_eq!(w.use_refusal(&bullets, &db), None);
+    }
+
     /// `MAO_GAME`: the user's Shiny Sword of 2026-11-24 (297289), whose use gives a mission once: its use action asks
     /// that MissionBits15, stat 686, lacks 0x1000. With the bit set the client refuses the use itself with the
     /// original's line, and with its second line for a character below level 2; without the bit the use goes out. A
@@ -14885,6 +14983,26 @@ mod door_tests {
         w.moves_asked.push((0x46, 6, false));
         w.add(&Message { kind: CONTAINER_ADD_ITEM, identity: (0xc350, own), data: hex("0000000068000000460000c3507b1e533800000006") }.frame(1));
         assert_eq!((places(&w), w.moves_asked.len()), (vec![(6, 0x1dae1), (0x45, 0x46147)], 0));
+    }
+
+    /// Takes into the inventory sent before the server answers each hold a free place, as the original moves the item in
+    /// at once (`N3Msg_MoveItemToInventory`): with two free places a third quick take is refused (the user's loot of
+    /// 2026-11-29 took more than there was room for); an answer gives its place to the item, and an unanswered take
+    /// lets its place go after a while.
+    #[test]
+    fn quick_takes_hold_the_backpacks_free_places() {
+        let entry = |slot: u32, low_id: u32| inventory::Entry { slot, flags: 0, count: 1, container: (0, 0), low_id, high_id: low_id, quality: 1, extra: 0 };
+        let full = inventory::BACKPACK_FIRST..inventory::BACKPACK_FIRST + crate::gear::PACK_SLOTS - 2;
+        let mut w = World { own: 7, worn: full.map(|s| entry(s, 1000 + s)).collect(), ..World::default() };
+        assert!(w.hold_place() && w.hold_place());
+        assert!(!w.hold_place(), "a third take with two free places");
+        // (one answered: the item takes a place, which its hold had kept; still nothing free)
+        w.take_in(entry(0, 5000));
+        assert!(!w.hold_place());
+        // (the other never answered: its place goes back after a while)
+        w.places_held[0] -= PLACE_HELD_FOR;
+        assert!(w.hold_place());
+        assert!(!w.hold_place());
     }
 
     /// The server's pet duel messages (the two seen live on 2026-11-10: no duel pet, and not challenged) are told to

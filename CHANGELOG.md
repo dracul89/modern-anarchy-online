@@ -6,6 +6,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Items
+
+- Fixed: a Fixer's special bullets (Cluster Bullets, Homing Permorpha Bullets) said "You're unable to perform this action; please check the requirements of the item." with a submachine gun in hand. They ask for an SMG in hand, which the game works out on your own computer from the weapons you hold (the server never sends it); this client now works it out as the original does
+- Fixed: quick clicks on a corpse's items, or auto loot, could take more items than the inventory had room for. Each item taken now holds its place until the server answers, as the original puts the item in your inventory at once; the rest say "Inventory full" and stay in the corpse
+
 ## 0.1.14 (2026-11-29)
 
 A search bar, a controller, an implant designer and a find in the inventory and the bank; the Shadowlands' vortex and

@@ -334,6 +334,66 @@ pub fn skill_lists(template: &[u8]) -> Vec<(u32, Vec<(u32, i32)>)> {
     Vec::new()
 }
 
+/// The kinds of weapon an item is, as bits (Gamecode FUN_1009cb07, which a wielded `WeaponItem_t` runs as it is set up,
+/// FUN_1009cca2, into its word at +0x1f0; the character's EquippedWeapons, stat 274, is those of the two hands,
+/// FUN_1006a61a): 2 when the item's AmmoType (420) is below 1 (a stat the template lacks reads 1234567890, so not),
+/// then by the skills it attacks with (list 12, [`skill_lists`]) at a share of at least 50 (the ranged ones) or 51 (the
+/// melee ones) percent: Bow 0xc, SMG 0x14, Grenade 0x4004, Heavy Weapons 4, Pistol 0x404, Assault Rifle 0x804, Rifle
+/// 0x1004, Shotgun 0x2004, Ranged Energy 0x10004, Multi Ranged 0x8004; 1h Blunt 0x42, 1h Edged 0x22, 2h Blunt 0x102, 2h
+/// Edged 0x82, Piercing 0x202, Melee Energy 0x4002; a skill at a smaller share adds nothing.
+pub fn weapon_flags(template: &[u8]) -> u32 {
+    let mut flags = 0u32;
+    if Item::parse(template).and_then(|i| i.stat(420)).map_or(1234567890, |v| v as i32) < 1 {
+        flags |= 2;
+    }
+    let lists = skill_lists(template);
+    let Some((_, attack)) = lists.iter().find(|(list, _)| *list == 12) else { return flags };
+    for &(skill, share) in attack {
+        if skill == 0x6f {
+            if share > 0x31 {
+                flags |= 0xc;
+            }
+            continue;
+        }
+        let (bits, least) = match skill {
+            0x72 => (0x14, 0x32),
+            0x85 => (0x4004, 0x32),
+            0x86 => (4, 0x32),
+            0x6e => (0x10004, 0x32),
+            0x6d => (0x8004, 0x32),
+            0x67 => (0x22, 0x33),
+            0x66 => (0x42, 0x33),
+            0x69 => (0x82, 0x33),
+            0x6b => (0x102, 0x33),
+            0x68 => (0x4002, 0x33),
+            0x6a => (0x202, 0x33),
+            0x70 => (0x404, 0x33),
+            0x74 => (0x804, 0x33),
+            0x71 => (0x1004, 0x33),
+            0x73 => (0x2004, 0x33),
+            _ => continue,
+        };
+        if share >= least {
+            flags |= bits;
+        }
+    }
+    flags
+}
+
+#[cfg(test)]
+#[test]
+fn weapon_flags_read_the_attack_skills() {
+    // (an SMG at 100 percent; the template has no stats, so no AmmoType, not a melee weapon)
+    let smg: Vec<u8> = [4u32, 4, 2 * 1009, 12, 2 * 1009, 0x72, 100].iter().flat_map(|w| w.to_le_bytes()).collect();
+    assert_eq!(weapon_flags(&smg), 0x14);
+    // (a pistol at 50 percent is short of its 51 and adds nothing; the SMG after it does)
+    let short: Vec<u8> = [4u32, 4, 2 * 1009, 12, 3 * 1009, 0x70, 50, 0x72, 100].iter().flat_map(|w| w.to_le_bytes()).collect();
+    assert_eq!(weapon_flags(&short), 0x14);
+    // (a bow at 40 percent adds nothing either)
+    let bow: Vec<u8> = [4u32, 4, 2 * 1009, 12, 3 * 1009, 0x6f, 40, 0x70, 60].iter().flat_map(|w| w.to_le_bytes()).collect();
+    assert_eq!(weapon_flags(&bow), 0x404);
+}
+
 #[cfg(test)]
 #[test]
 fn reads_the_skill_lists() {
