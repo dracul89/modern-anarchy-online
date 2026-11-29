@@ -6,10 +6,24 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+## 0.1.15 (2026-11-29)
+
+A Mac left with its screen asleep no longer runs out of memory; the launcher can be read in macOS's light mode; two
+fixes to items.
+
+### macOS
+
+- Fixed: the game left running while the Mac's screen was asleep or locked used more and more memory, until the Mac swapped and stopped answering (a player's twenty minutes away in ICC). The game kept every update's models waiting for a picture that macOS does not let a sleeping screen's window draw; they are now handed to the graphics card whether or not a picture is drawn
+- Fixed: with macOS set to Light appearance, the launcher's lists and dialogs, those of the game's installation among them, came up white with pale text that could hardly be read. The interface is now dark whatever the system's appearance
+
 ### Items
 
 - Fixed: a Fixer's special bullets (Cluster Bullets, Homing Permorpha Bullets) said "You're unable to perform this action; please check the requirements of the item." with a submachine gun in hand. They ask for an SMG in hand, which the game works out on your own computer from the weapons you hold (the server never sends it); this client now works it out as the original does
 - Fixed: quick clicks on a corpse's items, or auto loot, could take more items than the inventory had room for. Each item taken now holds its place until the server answers, as the original puts the item in your inventory at once; the rest say "Inventory full" and stay in the corpse
+
+### Not yet seen in a live game
+
+The two macOS fixes. The memory fix was measured outside the game, on a Mac's graphics card: 3,000 updates of 1 MB held 3 GB before it and 25 MB after.
 
 ## 0.1.14 (2026-11-29)
 
