@@ -32,6 +32,8 @@ pub const WINDOWS: &[(&str, &str)] = &[
     ("inventory_window", "inventory"),
     ("wear_window", "wear"),
     ("skill_window", "skills"),
+    // (this client's own implant designer, whose entry `menu::own_entry` puts after a written "Skills")
+    (super::menu::IMPLANT_WINDOW, "implants"),
     ("perk_window", "perks"),
     ("stat_window", "stats"),
     // (this client's own damage meter, whose entry `menu::own_entry` puts after a written "Stats")

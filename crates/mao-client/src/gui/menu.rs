@@ -138,7 +138,8 @@ fn actions(e: &Element) -> Vec<Actions> {
 }
 
 /// FUN_10071a6e: the entries of a `<Menu>` element's children. This client's own entries follow the written
-/// entries they are made from ([`own_entry`]): the mission tracker's a "Mission", the damage meter's a "Stats".
+/// entries they are made from ([`own_entry`]): the mission tracker's a "Mission", the damage meter's a "Stats", the
+/// implant designer's a "Skills".
 pub fn entries(children: &[Element]) -> Vec<Entry> {
     let mut out = Vec::new();
     for entry in children.iter().filter(|c| c.name.eq_ignore_ascii_case("menu") || c.name.eq_ignore_ascii_case("menuentry")).map(Entry::from_element) {
@@ -153,19 +154,24 @@ pub fn entries(children: &[Element]) -> Vec<Entry> {
 pub const TRACKER_WINDOW: &str = "mission_tracker_window";
 /// The value of this client's own damage meter window (`damage.rs`).
 pub const DAMAGE_WINDOW: &str = "damage_window";
+/// The value of this client's own implant designer window (`implants.rs`).
+pub const IMPLANT_WINDOW: &str = "implant_designer_window";
 
 /// This client's own menu entries: the value of the written entry each follows, its own value, the word of that
 /// entry's label that its own label stands in place of, its own label (and tip), and its tip's body.
 const OWN_ENTRIES: &[(&str, &str, &str, &str, &str)] = &[
     ("mission_window", TRACKER_WINDOW, "Mission", "Mission Tracker", "Pick one of the missions you hold: its place goes to the map, and the window says its steps and what it pays."),
     ("stat_window", DAMAGE_WINDOW, "Stats", "Damage", "The damage meter: who did how much damage in your fights, to whom and with what."),
+    ("skill_window", IMPLANT_WINDOW, "Skills", "Implant Designer", "Design a set of implants: the clusters for each place, what the set adds and asks of you, and the order to put it in."),
 ];
 
 /// This client's own menu entry after a skin's (the user, 2026-11-25: "can we add a button for mission tracker";
-/// 2026-11-26: "add a damage button to the UI"): where a skin's menu has the mission window or the stats window as a
-/// written entry (the AOU skins' "Mission" in their Team menu and "Stats" in their View menu; the game's own skin's
-/// "Stats" in its command menu), an entry of this client's own follows it, made from that entry: its label's word
-/// made the own one ("Mission Tracker", "Damage") in the same look, its actions turned to the own window's value.
+/// 2026-11-26: "add a damage button to the UI"; 2026-11-28: "add a button for implant designer"): where a skin's
+/// menu has the mission window, the stats window or the skills window as a written entry (the AOU skins' "Mission"
+/// in their Team menu, "Stats" in their View menu and "Skills" in their Char menu; the game's own skin's "Stats" in
+/// its command menu and "Skills" in its character menu), an entry of this client's own follows it, made from that
+/// entry: its label's word made the own one ("Mission Tracker", "Damage", "Implant Designer") in the same look, its
+/// actions turned to the own window's value.
 /// An entry that is a picture in a row of pictures (the game's own skin's mission window) gets none. No skin file
 /// is changed.
 pub fn own_entry(written: &Entry) -> Option<Entry> {
@@ -253,6 +259,41 @@ mod tests {
         // (the window the value means is the damage meter's)
         assert!(crate::gui::controlcenter::WINDOWS.contains(&(DAMAGE_WINDOW, "damage")));
         assert!(crate::extras::Extras::default().window("damage").is_some());
+    }
+
+    /// A written "Skills" entry is followed by this client's own for the implant designer: the AOU skins' in their
+    /// Char menu, and the game's own skin's in its character menu, whose entry also shuts other windows as it
+    /// opens (those actions stay as they are: they name other windows).
+    #[test]
+    fn the_implant_designer_follows_a_written_skills_entry() {
+        let doc = crate::gui::xml::parse(
+            r#"<Menu>
+	<MenuEntry label="&lt;font color=#FFBE96&gt;Skills&lt;/font&gt;" name="skill_window" criteria="stat:side!=3" tooltip="Skills">
+		<Actions event="on_invoke"><CloseMenu /><SetValue name="skill_window" value="dvalue:skill_window==false" /></Actions>
+	</MenuEntry>
+	<MenuEntry criteria="stat:side!=3" label="Skills" name="skill_window" tooltip="Skill Window">
+		<Actions criteria="dvalue:AutoCloseWindows" event="on_activate"><SetValue name="perk_window" value="false"/><SetValue name="wear_window" value="false"/></Actions>
+		<Actions event="on_invoke"><SetValue name="skill_window" value="dvalue:skill_window==false"/></Actions>
+	</MenuEntry>
+	<MenuEntry label="Perks" name="perk_window"/>
+</Menu>"#,
+        );
+        let list = entries(&doc[0].children);
+        assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["skill_window", IMPLANT_WINDOW, "skill_window", IMPLANT_WINDOW, "perk_window"]);
+        let own = &list[1];
+        assert_eq!((own.label.as_str(), own.tooltip.as_str(), own.mode), ("<font color=#FFBE96>Implant Designer</font>", "Implant Designer", Mode::Toggle));
+        assert!(matches!(&own.actions[0].actions[..], [Action::CloseMenu, Action::SetValue { name, value }] if name == IMPLANT_WINDOW && value == "dvalue:implant_designer_window==false"));
+        // (the skin's own entry is as it was, and the own one is shown to whom the skin's is)
+        assert!(matches!(&list[0].actions[0].actions[1], Action::SetValue { name, value } if name == "skill_window" && value == "dvalue:skill_window==false"));
+        assert_eq!(own.criteria, list[0].criteria);
+        // (the game's own skin: the windows it shuts are still the others, its own value is the designer's)
+        let own = &list[3];
+        assert_eq!(own.label, "Implant Designer");
+        assert!(matches!(&own.actions[0].actions[..], [Action::SetValue { name: a, .. }, Action::SetValue { name: b, .. }] if a == "perk_window" && b == "wear_window"));
+        assert!(matches!(&own.actions[1].actions[..], [Action::SetValue { name, value }] if name == IMPLANT_WINDOW && value == "dvalue:implant_designer_window==false"));
+        // (the window the value means is the designer's)
+        assert!(crate::gui::controlcenter::WINDOWS.contains(&(IMPLANT_WINDOW, "implants")));
+        assert!(crate::extras::Extras::default().window("implants").is_some());
     }
 
     #[test]

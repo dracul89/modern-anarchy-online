@@ -1727,3 +1727,5 @@ are about real key and button timing). One character unless said.
   number raises them.
 - [ ] **2** The design is still there after the window is closed, and after a restart; another character has its own.
 - [ ] **2** A refined implant (201 and over) asks a title level.
+- [ ] **1** The menus' "Implant Designer" under "Skills" (both skins) opens the designer and closes it again, lit
+  while it is open.

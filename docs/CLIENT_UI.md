@@ -9465,3 +9465,16 @@ character, the worn implants taken off its stats, the design kept and read back.
 Not done: the skills for putting a cluster in (not in the game's files; the cluster items are there, 1,394 of them,
 and could give a shopping list), implants put in only to climb, the ability caps, buffs from items, more than one
 design a character, a design shared as text.
+
+**Its menu entry (2026-11-28, the user: "add a button for implant designer").** As the mission tracker's and the
+damage meter's: a row of `menu::OWN_ENTRIES` puts an entry "Implant Designer" after a skin's written entry for the
+skills window, made from that entry (its label's "Skills" made "Implant Designer" in the same look, its actions
+turned to the value `implant_designer_window`, which `controlcenter::WINDOWS` names the client's `implants`
+window). Both skins write that entry as text, so both get it: the AOU skins under "Skills" in their first menu
+(`Menu_Char.xml`), the game's own skin under "Skills" in its character menu (`CharMenu.xml`, where the entry also
+shuts other windows as it opens when `AutoCloseWindows` is on: those actions name other windows and stay). It is
+shown to whom the skin shows "Skills" (the entry's criteria are kept). No skin file is changed. Why under "Skills":
+the wear window, where the implants are, is a picture in the game's own skin, and a picture gets no entry. Seen in
+pictures of both menus opened by a click (`MAO_CLICK=8,714` with the AOU skin, `MAO_THEME=original
+MAO_CLICK=85,677` with the game's own, at 960x720). Test `the_implant_designer_follows_a_written_skills_entry`.
+Not tried live: that the entry opens the window and is lit while it is open.
