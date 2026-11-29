@@ -1748,3 +1748,5 @@ are about real key and button timing). One character unless said.
 - [ ] **2** The bank's menu has "Find" too. A bag in the bank: can it be opened there? Once it was, is what it holds
   found (gold frame), also after a restart, and by `/find`?
 - [ ] **2** List mode: the rows found first, in the marks' colours.
+- [ ] **1** With the line up, and after it is put away, the inventory's and the bank's window are the size they
+  were: no wider, no taller, however long the line of what was found is.

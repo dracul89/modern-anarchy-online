@@ -9535,3 +9535,23 @@ bags' real contents, "Look into them", an item moved while the line is up, the b
 
 Not done: the same in one's own backpacks' windows and the wear window; a click on a marked bag opening it; the
 bags of the bank looked into by the client itself.
+
+**The line made the window grow (2026-11-28, the user's screenshot the same evening: "find should not affect
+inventory or bank window size").** The inventory was 5120 wide, the whole screen, with the line up. The line was a
+row of a label, a field as wide as the room less 34 for its button, and the button; the skin's button is wider
+than the guess, so the row was a few points wider than the room, a window is made as wide as what is in it, and
+the next frame's room was wider by as much: it grew every frame until the screen held it, and the size was kept
+(`layout::note_size`). The line under it and the "Look into them" button made it taller the same way.
+
+Now the line is drawn in the room the window has and asks for none (`Find::strip`): it takes the top 38 points of
+the content's room (`itemfind::split_room`), every part of it put at its own place inside that strip
+(`bar_parts`: the word, the field between it and the button, the row of what was found with "Look into them" at
+its right end, the text cut where its room ends), and the items are drawn into what is left by a child of the
+window's content, which allocates the whole room once. Where the room is not the window's to give (a rollup page,
+as tall as what is in it) or too low for both, the line is a strip of that height laid like anything else.
+Tests: `the_line_is_inside_the_room_the_window_has` (every part inside the strip from 40 to 5120 wide) and
+`a_window_keeps_its_size_with_the_line_up` (a sizable window drawn for 40 frames, the line up from the tenth: the
+same size to half a point; and the first version's row beside it, which does grow, so that the test is known to
+see it). In pictures the inventory and the bank are the same rectangle with the line and without (the bank's
+frame measured: 381,140 to 887,487 both). A window that grew before this keeps the size it was left at until it
+is dragged back: the kept size is the player's file.

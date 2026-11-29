@@ -601,9 +601,10 @@ impl ItemWindows {
             let (w, h) = multilist::grid::size(PACK_PLACES as usize, 5);
             let (tree, root, list) = (&mut view.tree, view.root, view.list);
             let shown = crate::chrome::window(ctx, palette, "Inventory", "Inventory", &mut is_open, |w2| w2.default_pos(crate::layout::pos("Inventory", egui::pos2(40.0, 70.0))).default_size(egui::vec2(w + 32.0, h.min(4.0 * multilist::grid::STEP + 12.0))).resizable(true), |ui| {
-                if self.inv_find.open {
-                    self.inv_find.bar(ui, palette, found.as_ref(), true);
-                }
+                // (the find's line in the window's own room, the items in what is left of it: the window keeps its size)
+                let rest = if self.inv_find.open { self.inv_find.strip(ui, palette, found.as_ref(), true) } else { None };
+                let mut below = rest.map(|rest| ui.new_child(egui::UiBuilder::new().max_rect(rest)));
+                let ui = below.as_mut().unwrap_or(ui);
                 let response = crate::gui::host::show(ui, tree, root, skin.as_deref(), palette);
                 if let Some(at) = pointer
                     && let Some(slot) = multilist::item_at(tree, list, response.rect.min, at)

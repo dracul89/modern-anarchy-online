@@ -770,9 +770,10 @@ impl LootWindow {
         // 2026-11-25 the name, the quality and 300 characters of the description.)
         let mut tipped: Option<(i64, (String, String))> = None;
         let shown = crate::chrome::window(ctx, palette, &name, &title, &mut open, |w| w.default_pos(crate::layout::pos(&name, at)).default_size(size).resizable(true), |ui| {
-            if self.find.open {
-                self.find.bar(ui, palette, found.as_ref(), false);
-            }
+            // (the find's line in the window's own room, the items in what is left of it: the window keeps its size)
+            let rest = if self.find.open { self.find.strip(ui, palette, found.as_ref(), false) } else { None };
+            let mut below = rest.map(|rest| ui.new_child(egui::UiBuilder::new().max_rect(rest)));
+            let ui = below.as_mut().unwrap_or(ui);
             // (the views over the whole window, laid out from the bottom so the window does not grow)
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 let response = crate::gui::host::show(ui, tree, root, skin.as_deref(), palette);
