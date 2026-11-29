@@ -86,6 +86,7 @@ mod lightning;
 mod liquid;
 mod voices;
 mod friends;
+mod gamepad;
 mod fxs;
 mod icon;
 mod knowledge;
@@ -1145,6 +1146,12 @@ fn run(args: &[String]) -> Result<(), String> {
     if let Some(result) = installcmd::run(args) {
         return result;
     }
+    // `controller [seconds]`: what the client reads of a controller, said as it changes (gamepad.rs).
+    if let [word, rest @ ..] = args {
+        if word == "controller" {
+            return gamepad::watch(rest.first().and_then(|s| s.parse().ok()).unwrap_or(20.0));
+        }
+    }
     if let [word, rest @ ..] = args {
         if word == "net" {
             return net::run(rest);
@@ -2012,6 +2019,16 @@ fn run(args: &[String]) -> Result<(), String> {
                         tools.finder.preview = Some(itemindex::sample_at(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) - 600));
                         tools.finder.look_for(&std::env::var("MAO_FIND").unwrap_or_else(|_| "pistol".to_string()));
                         *hud.extras_preview.lock().unwrap() = Some(tools);
+                    }
+                    // MAO_PAD=wheel[:<slice>] | pointer | r2 | l2 (with any preview): what the controller shows over the game.
+                    if let Ok(pad) = std::env::var("MAO_PAD") {
+                        hud.pad = match pad.split_once(':').map_or((pad.as_str(), None), |(a, b)| (a, b.parse().ok())) {
+                            ("wheel", slice) => gamepad::Shown { wheel: Some(slice), ..Default::default() },
+                            ("pointer", _) => gamepad::Shown { mode: gamepad::Mode::Pointer, ..Default::default() },
+                            ("r2", _) => gamepad::Shown { trigger: Some(true), ..Default::default() },
+                            ("l2", _) => gamepad::Shown { trigger: Some(false), ..Default::default() },
+                            _ => Default::default(),
+                        };
                     }
                     // MAO_UI_PREVIEW=search (MAO_SEARCH=<text>, MAO_SEARCH_ROW=<n>): the search bar over made-up things.
                     if preview.as_deref() == Some("search") {

@@ -752,6 +752,17 @@ struct App {
     look_target: crate::camera::LookTarget,
     /// The input is stopped (the own character is dead), as last seen: `net::INPUT_STOPPED`.
     input_stopped: bool,
+    /// The controller (`gamepad.rs`): its state from frame to frame, the reader (not made until the game is played;
+    /// none inside where the system gives no controllers), the actions it holds, the look up or down it asked for
+    /// since the last frame, whether it is turning the character, where its pointer is (kept apart from the mouse's
+    /// place, which comes in whole pixels), and when it was last read.
+    pad: crate::gamepad::Pad,
+    pad_reader: Option<Option<crate::gamepad::Reader>>,
+    pad_held: Vec<Action>,
+    pad_look: f32,
+    pad_steering: bool,
+    pad_pointer: (f64, f64),
+    pad_at: std::time::Instant,
     /// How solid the player's own body is drawn: 0 in first person without `ShowMyCharacter`, less than 1 while the
     /// camera is near its head (`own_fade`).
     own_alpha: f32,
@@ -1128,7 +1139,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: std::env::var("MAO_CAMERA_SCRIPT").ok().map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: std::env::var("MAO_CAMERA_SCRIPT").ok().map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -1260,6 +1271,383 @@ fn passes_input_stop(key: PhysicalKey, modifiers: winit::keyboard::ModifiersStat
 
 /// Where a line (from `from`, along the unit `dir`) first meets an upright cylinder standing at `feet` (Z up), as a
 /// distance along it; none when it misses or meets it behind the start.
+impl App {
+    /// The movement keys as they are held, by the keyboard and by a controller, handed to the game.
+    fn send_moves(&mut self) {
+        let held = |a: Action| self.held.contains(&a) || self.pad_held.contains(&a);
+        self.keys.forward = held(Action::Forward) || self.autorun;
+        self.keys.back = held(Action::Back);
+        self.keys.jump = held(Action::Jump);
+        self.keys.turn = held(Action::TurnRight) as i8 - held(Action::TurnLeft) as i8;
+        self.keys.strafe = held(Action::StrafeRight) as i8 - held(Action::StrafeLeft) as i8;
+        if let Some(live) = &self.live {
+            let _ = live.input.send(self.keys);
+        }
+    }
+
+    /// The controller's frame (`gamepad.rs`), while the game is played: it is read and what it asks is done the way
+    /// the keyboard and the mouse do it. Its buttons are actions of the key table ([`App::act`]); its left stick
+    /// holds the movement actions; its right stick turns the character as the right mouse button's drag does
+    /// (`steered_face`) and looks up and down with the camera (a flying vehicle's nose instead, as the mouse's); in
+    /// pointer mode it moves the mouse's pointer and presses its buttons, which go the mouse's own way through
+    /// `window_event`, to the windows and to the world alike.
+    fn pad_frame(&mut self, event_loop: &ActiveEventLoop) {
+        let now = std::time::Instant::now();
+        let dt = now.duration_since(self.pad_at).as_secs_f32().min(0.1);
+        self.pad_at = now;
+        let snapshot = if self.settings.gamepad && self.focused && !self.input_stopped { self.pad_reader.get_or_insert_with(crate::gamepad::Reader::new).as_mut().and_then(|r| r.snapshot()) } else { None };
+        let Some(snapshot) = snapshot else {
+            // (no controller, the setting off, the window not in front or the character dead: whatever it held is let go)
+            self.pad.rest();
+            self.hud.pad = self.pad.shown();
+            self.pad_look = 0.0;
+            let steering = std::mem::take(&mut self.pad_steering);
+            if steering {
+                self.keys.face = None;
+            }
+            if !self.pad_held.is_empty() || steering {
+                self.pad_held.clear();
+                self.send_moves();
+            }
+            return;
+        };
+        let out = self.pad.step(snapshot, dt);
+        // (MAO_PAD_LOG=1: what the controller asks, when it asks anything)
+        if out != crate::gamepad::Out::default() && std::env::var_os("MAO_PAD_LOG").is_some() {
+            eprintln!("controller: {out:?}");
+        }
+        let shown = self.pad.shown();
+        let mut redraw = shown != self.hud.pad;
+        self.hud.pad = shown;
+        let mut send = false;
+        if out.held != self.pad_held {
+            // (walking by hand ends the auto-run, as the keys do)
+            if out.held.iter().any(|a| matches!(a, Action::Forward | Action::Back)) {
+                self.autorun = false;
+            }
+            self.pad_held = out.held.clone();
+            send = true;
+        }
+        for action in &out.pressed {
+            if self.act(event_loop, *action, false) {
+                return;
+            }
+            send = true;
+        }
+        if out.steer != 0.0 {
+            self.keys.face = Some(steered_face(self.keys.face, self.heading, out.steer));
+            self.pad_steering = true;
+            send = true;
+        } else if std::mem::take(&mut self.pad_steering) {
+            self.keys.face = None;
+            send = true;
+        }
+        if out.pitch != 0.0 {
+            let up = if crate::prefs::on("MouseLookInverted") { -out.pitch } else { out.pitch };
+            if self.hud.flying {
+                self.keys.pitch = fly_pitch(self.keys.pitch, up);
+                send = true;
+            } else {
+                self.pad_look += up;
+            }
+            redraw = true;
+        }
+        if send {
+            self.send_moves();
+            redraw = true;
+        }
+        if let Some(name) = out.open {
+            if let Some(ui) = self.state.as_mut().and_then(|w| w.ui.as_mut()) {
+                ui.show_named(name);
+            }
+            redraw = true;
+        }
+        // Pointer mode: the pointer, the buttons and the wheel, as the mouse's.
+        let Some((id, size)) = self.state.as_ref().map(|w| (w.window.id(), w.window.inner_size())) else { return };
+        if out.pointer != [0.0, 0.0] {
+            // (from where the mouse's pointer is, unless only this moved it since: the parts of a pixel are kept)
+            if (self.pad_pointer.0 - self.last.0).abs() > 1.5 || (self.pad_pointer.1 - self.last.1).abs() > 1.5 {
+                self.pad_pointer = self.last;
+            }
+            self.pad_pointer = ((self.pad_pointer.0 + out.pointer[0] as f64).clamp(0.0, size.width.saturating_sub(1) as f64), (self.pad_pointer.1 + out.pointer[1] as f64).clamp(0.0, size.height.saturating_sub(1) as f64));
+            let position = winit::dpi::PhysicalPosition::new(self.pad_pointer.0, self.pad_pointer.1);
+            // (the system's pointer goes there too, where the system lets a program move it)
+            if let Some(w) = self.state.as_ref() {
+                let _ = w.window.set_cursor_position(position);
+            }
+            self.window_event(event_loop, id, WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position });
+        }
+        for (right, down) in &out.clicks {
+            let (state, button) = (if *down { ElementState::Pressed } else { ElementState::Released }, if *right { MouseButton::Right } else { MouseButton::Left });
+            self.window_event(event_loop, id, WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button });
+        }
+        if out.wheel != 0.0 {
+            self.window_event(event_loop, id, WindowEvent::MouseWheel { device_id: DeviceId::dummy(), delta: MouseScrollDelta::LineDelta(0.0, out.wheel), phase: winit::event::TouchPhase::Moved });
+        }
+        if redraw {
+            if let Some(w) = self.state.as_ref() {
+                w.window.request_redraw();
+            }
+        }
+    }
+
+    /// Does what a pressed key's action does (`repeat`: the key is held and repeating); a controller's buttons come
+    /// here too (`gamepad.rs`). The movement keys are only noted as held: the caller hands them on. True when the
+    /// game is to end.
+    fn act(&mut self, event_loop: &ActiveEventLoop, action: Action, repeat: bool) -> bool {
+        let Some(w) = self.state.as_mut() else { return false };
+        match action {
+        Action::AutoRun if !repeat => {
+            self.autorun = !self.autorun;
+        }
+        Action::ToggleWalk if !repeat => {
+            self.keys.walk_toggle = self.keys.walk_toggle.wrapping_add(1);
+        }
+        Action::Forward | Action::Back | Action::TurnLeft | Action::TurnRight | Action::StrafeLeft | Action::StrafeRight | Action::Jump => {
+            // (walking by hand ends the auto-run)
+            if matches!(action, Action::Forward | Action::Back) {
+                self.autorun = false;
+            }
+            self.held.insert(action);
+        }
+        Action::NoClip if !repeat => {
+            self.keys.noclip = !self.keys.noclip;
+            eprintln!("walking through props: {}", if self.keys.noclip { "on" } else { "off" });
+        }
+        Action::CycleWindowMode | Action::ToggleFullscreen if !repeat => {
+            self.settings.mode = if action == Action::CycleWindowMode {
+                self.settings.mode.next()
+            } else if self.settings.mode == WindowMode::Windowed {
+                WindowMode::Borderless
+            } else {
+                WindowMode::Windowed
+            };
+            apply_mode(&w.window, self.settings.mode, self.settings.monitor);
+            eprintln!("window mode: {} (set `mode` in {} to keep it)", self.settings.mode.name(), Settings::path().display());
+        }
+        Action::CloseWindows if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.close_with_escape();
+            }
+        }
+        Action::SelectSelf if !repeat => {
+            self.keys.select_self = self.keys.select_self.wrapping_add(1);
+        }
+        Action::TargetInfo if !repeat => {
+            self.keys.inspect = self.keys.inspect.wrapping_add(1);
+        }
+        Action::Coordinates if !repeat => {
+            if let Some([x, _, z]) = self.hud.position {
+                let place = if self.hud.location.is_empty() { String::new() } else { format!("{}, ", self.hud.location) };
+                self.hud.say(format!("{place}{x:.0}, {z:.0}"));
+            }
+        }
+        Action::CameraToggleView if !repeat => {
+            // (`ToggleCameraView`: first person and back)
+            self.steering.toggle_view();
+        }
+        Action::Quick(n) if !repeat => {
+            if let Some(&(_, _, id, name)) = crate::settings::QUICK.get(n as usize) {
+                fire_action(&crate::hotbar::Action::Special { id, name: name.to_string(), icon: None }, &mut self.keys, &mut self.hud);
+            }
+        }
+        Action::HotbarBar(n) if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                if self.settings.smart_hotbar {
+                    ui.hotbars.current = (n as usize).min(crate::hotbar::BARS - 1);
+                } else {
+                    ui.shortcut_bars.select(n as usize, self.settings.hotbars as usize);
+                    crate::shortcutbar::save(&ui.shortcut_bars);
+                }
+            }
+        }
+        Action::HotbarRow(n) if !repeat && !self.settings.smart_hotbar => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.shortcut_bars.row(n as usize);
+                crate::shortcutbar::save(&ui.shortcut_bars);
+            }
+        }
+        Action::HotbarSlot(n) if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                if self.settings.smart_hotbar {
+                    press_slot(ui, n as usize, &mut self.keys, &mut self.hud);
+                } else if let Some(action) = ui.shortcut_bars.press(n as usize) {
+                    fire_action(&action, &mut self.keys, &mut self.hud);
+                }
+            }
+        }
+        // (`COMMAND_TEXT_INPUT_START_TEXT_INPUT` on Enter, `COMMAND_START_CHAT_CMD_INPUT` on `/`: the line
+        // starts with the slash)
+        Action::ChatInput if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.chat.focus();
+            }
+        }
+        Action::ChatCommand if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.chat.type_text("/");
+            }
+        }
+        Action::UiLarger | Action::UiSmaller => {
+            self.settings.step_ui_scale(if action == Action::UiLarger { 1 } else { -1 });
+            self.settings.save();
+        }
+        Action::HelpWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.help.open = !ui.help.open;
+            }
+        }
+        Action::SearchBar if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.extras.search.toggle();
+            }
+        }
+        Action::Screenshot if !repeat => {
+            self.screenshot = true;
+        }
+        Action::PerkWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.perks.open = !ui.perks.open;
+            }
+        }
+        // (`OpenVehicleWindowMessage`: the vehicles window, when the module would make it)
+        Action::VehicleWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.vehicles.toggle(&self.hud.stats);
+            }
+        }
+        Action::TradeskillWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.tradeskill.open = !ui.tradeskill.open;
+            }
+        }
+        Action::ProgramsWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.programs.open = !ui.programs.open;
+            }
+        }
+        Action::FriendsWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.friends.open = !ui.friends.open;
+            }
+        }
+        // (the original's window keys: each toggles its window, as `/toggle` does)
+        Action::TeamWindow | Action::RaidWindow | Action::LftWindow | Action::ResearchWindow | Action::KnowledgeWindow | Action::DailyLoginWindow | Action::ItemShopWindow if !repeat => {
+            let name = match action {
+                Action::TeamWindow => "team",
+                Action::RaidWindow => "raid",
+                Action::LftWindow => "lft",
+                Action::ResearchWindow => "research",
+                Action::KnowledgeWindow => "knowledge",
+                Action::DailyLoginWindow => "dailyrewards",
+                _ => "itemshop",
+            };
+            if let Some(ui) = w.ui.as_mut() {
+                let open = !ui.window_open(name);
+                ui.set_window(name, open);
+            }
+        }
+        Action::NcuWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.ncu.open = !ui.ncu.open;
+            }
+        }
+        Action::SkillsWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.skills.open = !ui.skills.open;
+            }
+        }
+        Action::StatsWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.stats.open = !ui.stats.open;
+            }
+        }
+        Action::MapOverlay if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.automap.overlay = !ui.automap.overlay;
+            }
+        }
+        Action::ActionsWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.actions.open = !ui.actions.open;
+                if ui.actions.open {
+                    ui.actions.load_icons(&self.textures);
+                }
+            }
+        }
+        Action::MailWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.mail.open = !ui.mail.open;
+            }
+        }
+        Action::MissionWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.mission_log.open = !ui.mission_log.open;
+            }
+        }
+        Action::MapWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.automap.pf_open = !ui.automap.pf_open;
+            }
+        }
+        Action::PlanetMapWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.planet.toggle();
+            }
+        }
+        Action::WhompahWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.whompah_open = !ui.whompah_open;
+            }
+        }
+        Action::InventoryWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.gear_open = !ui.gear_open;
+            }
+        }
+        Action::WearWindow if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                let open = ui.window_open("wear");
+                ui.set_window("wear", !open);
+            }
+        }
+        Action::ToggleOptions if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                ui.toggle_options();
+            }
+        }
+        Action::Quit => {
+            event_loop.exit();
+            return true;
+        }
+        Action::NextHostileTarget | Action::PrevHostileTarget | Action::NextFriendlyTarget | Action::PrevFriendlyTarget | Action::Attack | Action::SitStand | Action::Use if !repeat => {
+            let slot = match action {
+                Action::NextHostileTarget => 0,
+                Action::PrevHostileTarget => 1,
+                Action::NextFriendlyTarget => 2,
+                Action::PrevFriendlyTarget => 3,
+                Action::Attack => 4,
+                Action::SitStand => 5,
+                _ => 6,
+            };
+            self.keys.commands[slot] = self.keys.commands[slot].wrapping_add(1);
+            if std::env::var_os("MAO_COMBAT_LOG").is_some() {
+                eprintln!("combat: key {:?} -> command {slot} now {}", action, self.keys.commands[slot]);
+            }
+        }
+        // (the rotate and zoom keys act while held: the frame reads them from `held`)
+        Action::CameraRotateLeft | Action::CameraRotateRight | Action::CameraRotateUp | Action::CameraRotateDown | Action::CameraZoomIn | Action::CameraZoomOut => {}
+        Action::CameraSavePreferred if !repeat => {
+            self.preferred = Some(w.camera);
+            eprintln!("camera saved");
+        }
+        Action::CameraReset if !repeat => self.cam_reset = true,
+        _ => {}
+        }
+        false
+    }
+}
+
 impl ApplicationHandler for App {
     /// The game's framed window keeps its place for the next start, as the original's display does when it is let go
     /// ([`keep_place`]); the offline views keep none.
@@ -1326,6 +1714,9 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.live.is_some() {
+            self.pad_frame(event_loop);
+        }
         // (the window is made hidden and shown once its first frame is presented; a hidden window is sent no redraws, so
         // that first frame is drawn from here)
         if let Some(id) = self.state.as_ref().filter(|w| w.window.is_visible() == Some(false)).map(|w| w.window.id()) {
@@ -1571,7 +1962,7 @@ impl ApplicationHandler for App {
                 // first movement; FUN_1002ce31 only sets the look's kind. Until 2026-11-21 the character was swung round
                 // here to face the camera.)
                 self.keys.face = None;
-                self.keys.forward = self.held.contains(&Action::Forward) || self.autorun;
+                self.keys.forward = self.held.contains(&Action::Forward) || self.pad_held.contains(&Action::Forward) || self.autorun;
                 if let Some(live) = &self.live {
                     let _ = live.input.send(self.keys);
                 }
@@ -1627,266 +2018,15 @@ impl ApplicationHandler for App {
                 } else {
                     // (every action the key is bound to acts, as the original's providers do: `Keymap::actions`)
                     for action in self.settings.keymap.actions(code, self.modifiers) {
-                    match action {
-                        Action::AutoRun if !event.repeat => {
-                            self.autorun = !self.autorun;
-                        }
-                        Action::ToggleWalk if !event.repeat => {
-                            self.keys.walk_toggle = self.keys.walk_toggle.wrapping_add(1);
-                        }
-                        Action::Forward | Action::Back | Action::TurnLeft | Action::TurnRight | Action::StrafeLeft | Action::StrafeRight | Action::Jump => {
-                            // (walking by hand ends the auto-run)
-                            if matches!(action, Action::Forward | Action::Back) {
-                                self.autorun = false;
-                            }
-                            self.held.insert(action);
-                        }
-                        Action::NoClip if !event.repeat => {
-                            self.keys.noclip = !self.keys.noclip;
-                            eprintln!("walking through props: {}", if self.keys.noclip { "on" } else { "off" });
-                        }
-                        Action::CycleWindowMode | Action::ToggleFullscreen if !event.repeat => {
-                            self.settings.mode = if action == Action::CycleWindowMode {
-                                self.settings.mode.next()
-                            } else if self.settings.mode == WindowMode::Windowed {
-                                WindowMode::Borderless
-                            } else {
-                                WindowMode::Windowed
-                            };
-                            apply_mode(&w.window, self.settings.mode, self.settings.monitor);
-                            eprintln!("window mode: {} (set `mode` in {} to keep it)", self.settings.mode.name(), Settings::path().display());
-                        }
-                        Action::CloseWindows if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.close_with_escape();
-                            }
-                        }
-                        Action::SelectSelf if !event.repeat => {
-                            self.keys.select_self = self.keys.select_self.wrapping_add(1);
-                        }
-                        Action::TargetInfo if !event.repeat => {
-                            self.keys.inspect = self.keys.inspect.wrapping_add(1);
-                        }
-                        Action::Coordinates if !event.repeat => {
-                            if let Some([x, _, z]) = self.hud.position {
-                                let place = if self.hud.location.is_empty() { String::new() } else { format!("{}, ", self.hud.location) };
-                                self.hud.say(format!("{place}{x:.0}, {z:.0}"));
-                            }
-                        }
-                        Action::CameraToggleView if !event.repeat => {
-                            // (`ToggleCameraView`: first person and back)
-                            self.steering.toggle_view();
-                        }
-                        Action::Quick(n) if !event.repeat => {
-                            if let Some(&(_, _, id, name)) = crate::settings::QUICK.get(n as usize) {
-                                fire_action(&crate::hotbar::Action::Special { id, name: name.to_string(), icon: None }, &mut self.keys, &mut self.hud);
-                            }
-                        }
-                        Action::HotbarBar(n) if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                if self.settings.smart_hotbar {
-                                    ui.hotbars.current = (n as usize).min(crate::hotbar::BARS - 1);
-                                } else {
-                                    ui.shortcut_bars.select(n as usize, self.settings.hotbars as usize);
-                                    crate::shortcutbar::save(&ui.shortcut_bars);
-                                }
-                            }
-                        }
-                        Action::HotbarRow(n) if !event.repeat && !self.settings.smart_hotbar => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.shortcut_bars.row(n as usize);
-                                crate::shortcutbar::save(&ui.shortcut_bars);
-                            }
-                        }
-                        Action::HotbarSlot(n) if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                if self.settings.smart_hotbar {
-                                    press_slot(ui, n as usize, &mut self.keys, &mut self.hud);
-                                } else if let Some(action) = ui.shortcut_bars.press(n as usize) {
-                                    fire_action(&action, &mut self.keys, &mut self.hud);
-                                }
-                            }
-                        }
-                        // (`COMMAND_TEXT_INPUT_START_TEXT_INPUT` on Enter, `COMMAND_START_CHAT_CMD_INPUT` on `/`: the line
-                        // starts with the slash)
-                        Action::ChatInput if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.chat.focus();
-                            }
-                        }
-                        Action::ChatCommand if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.chat.type_text("/");
-                            }
-                        }
-                        Action::UiLarger | Action::UiSmaller => {
-                            self.settings.step_ui_scale(if action == Action::UiLarger { 1 } else { -1 });
-                            self.settings.save();
-                        }
-                        Action::HelpWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.help.open = !ui.help.open;
-                            }
-                        }
-                        Action::SearchBar if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.extras.search.toggle();
-                            }
-                        }
-                        Action::Screenshot if !event.repeat => {
-                            self.screenshot = true;
-                        }
-                        Action::PerkWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.perks.open = !ui.perks.open;
-                            }
-                        }
-                        // (`OpenVehicleWindowMessage`: the vehicles window, when the module would make it)
-                        Action::VehicleWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.vehicles.toggle(&self.hud.stats);
-                            }
-                        }
-                        Action::TradeskillWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.tradeskill.open = !ui.tradeskill.open;
-                            }
-                        }
-                        Action::ProgramsWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.programs.open = !ui.programs.open;
-                            }
-                        }
-                        Action::FriendsWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.friends.open = !ui.friends.open;
-                            }
-                        }
-                        // (the original's window keys: each toggles its window, as `/toggle` does)
-                        Action::TeamWindow | Action::RaidWindow | Action::LftWindow | Action::ResearchWindow | Action::KnowledgeWindow | Action::DailyLoginWindow | Action::ItemShopWindow if !event.repeat => {
-                            let name = match action {
-                                Action::TeamWindow => "team",
-                                Action::RaidWindow => "raid",
-                                Action::LftWindow => "lft",
-                                Action::ResearchWindow => "research",
-                                Action::KnowledgeWindow => "knowledge",
-                                Action::DailyLoginWindow => "dailyrewards",
-                                _ => "itemshop",
-                            };
-                            if let Some(ui) = w.ui.as_mut() {
-                                let open = !ui.window_open(name);
-                                ui.set_window(name, open);
-                            }
-                        }
-                        Action::NcuWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.ncu.open = !ui.ncu.open;
-                            }
-                        }
-                        Action::SkillsWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.skills.open = !ui.skills.open;
-                            }
-                        }
-                        Action::StatsWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.stats.open = !ui.stats.open;
-                            }
-                        }
-                        Action::MapOverlay if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.automap.overlay = !ui.automap.overlay;
-                            }
-                        }
-                        Action::ActionsWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.actions.open = !ui.actions.open;
-                                if ui.actions.open {
-                                    ui.actions.load_icons(&self.textures);
-                                }
-                            }
-                        }
-                        Action::MailWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.mail.open = !ui.mail.open;
-                            }
-                        }
-                        Action::MissionWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.mission_log.open = !ui.mission_log.open;
-                            }
-                        }
-                        Action::MapWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.automap.pf_open = !ui.automap.pf_open;
-                            }
-                        }
-                        Action::PlanetMapWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.planet.toggle();
-                            }
-                        }
-                        Action::WhompahWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.whompah_open = !ui.whompah_open;
-                            }
-                        }
-                        Action::InventoryWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.gear_open = !ui.gear_open;
-                            }
-                        }
-                        Action::WearWindow if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                let open = ui.window_open("wear");
-                                ui.set_window("wear", !open);
-                            }
-                        }
-                        Action::ToggleOptions if !event.repeat => {
-                            if let Some(ui) = w.ui.as_mut() {
-                                ui.toggle_options();
-                            }
-                        }
-                        Action::Quit => {
-                            event_loop.exit();
+                        if self.act(event_loop, action, event.repeat) {
                             return;
                         }
-                        Action::NextHostileTarget | Action::PrevHostileTarget | Action::NextFriendlyTarget | Action::PrevFriendlyTarget | Action::Attack | Action::SitStand | Action::Use if !event.repeat => {
-                            let slot = match action {
-                                Action::NextHostileTarget => 0,
-                                Action::PrevHostileTarget => 1,
-                                Action::NextFriendlyTarget => 2,
-                                Action::PrevFriendlyTarget => 3,
-                                Action::Attack => 4,
-                                Action::SitStand => 5,
-                                _ => 6,
-                            };
-                            self.keys.commands[slot] = self.keys.commands[slot].wrapping_add(1);
-                            if std::env::var_os("MAO_COMBAT_LOG").is_some() {
-                                eprintln!("combat: key {:?} -> command {slot} now {}", event.physical_key, self.keys.commands[slot]);
-                            }
-                        }
-                        // (the rotate and zoom keys act while held: the frame reads them from `held`)
-                        Action::CameraRotateLeft | Action::CameraRotateRight | Action::CameraRotateUp | Action::CameraRotateDown | Action::CameraZoomIn | Action::CameraZoomOut => {}
-                        Action::CameraSavePreferred if !event.repeat => {
-                            self.preferred = Some(w.camera);
-                            eprintln!("camera saved");
-                        }
-                        Action::CameraReset if !event.repeat => self.cam_reset = true,
-                        _ => {}
-                    }
                     }
                 }
-                let held = |a: Action| self.held.contains(&a);
-                self.keys.forward = held(Action::Forward) || self.autorun;
-                self.keys.back = held(Action::Back);
-                self.keys.jump = held(Action::Jump);
-                self.keys.turn = held(Action::TurnRight) as i8 - held(Action::TurnLeft) as i8;
-                self.keys.strafe = held(Action::StrafeRight) as i8 - held(Action::StrafeLeft) as i8;
-                if let Some(live) = &self.live {
-                    let _ = live.input.send(self.keys);
+                self.send_moves();
+                if let Some(w) = self.state.as_ref() {
+                    w.window.request_redraw();
                 }
-                w.window.request_redraw();
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat && matches!(self.settings.keymap.action_any(event.physical_key, self.modifiers), Some(Action::CycleWindowMode | Action::ToggleFullscreen)) => {
                 let action = self.settings.keymap.action_any(event.physical_key, self.modifiers);
@@ -2411,7 +2551,7 @@ impl ApplicationHandler for App {
                         let moves = (scripted(Action::Forward), scripted(Action::Back), scripted(Action::Jump), scripted(Action::TurnRight) as i8 - scripted(Action::TurnLeft) as i8, scripted(Action::StrafeRight) as i8 - scripted(Action::StrafeLeft) as i8);
                         if moves != self.script_moves || script_pressed {
                             self.script_moves = moves;
-                            let real = |a: Action| self.held.contains(&a);
+                            let real = |a: Action| self.held.contains(&a) || self.pad_held.contains(&a);
                             self.keys.forward = real(Action::Forward) || self.autorun || moves.0;
                             self.keys.back = real(Action::Back) || moves.1;
                             self.keys.jump = real(Action::Jump) || moves.2;
@@ -2421,7 +2561,9 @@ impl ApplicationHandler for App {
                                 let _ = live.input.send(self.keys);
                             }
                         }
-                        let held = |a: Action| self.held.contains(&a) || self.script_held.iter().any(|(x, _)| *x == a);
+                        let held = |a: Action| self.held.contains(&a) || self.pad_held.contains(&a) || self.script_held.iter().any(|(x, _)| *x == a);
+                        // (the controller's look up or down goes with the mouse's)
+                        let pad_look = std::mem::take(&mut self.pad_look);
                         let inputs = crate::camera::Inputs {
                             rotate_left: held(Action::CameraRotateLeft),
                             rotate_right: held(Action::CameraRotateRight),
@@ -2429,7 +2571,7 @@ impl ApplicationHandler for App {
                             rotate_down: held(Action::CameraRotateDown),
                             zoom_in: held(Action::CameraZoomIn),
                             zoom_out: held(Action::CameraZoomOut),
-                            mouse: if self.buttons == [false; 2] { (0.0, 0.0) } else { self.mouse_look },
+                            mouse: if self.buttons == [false; 2] { (0.0, pad_look) } else { (self.mouse_look.0, self.mouse_look.1 + pad_look) },
                             wheel: std::mem::take(&mut self.wheel),
                             reset: std::mem::take(&mut self.cam_reset),
                             hold_third: !crate::prefs::on("ZoomTo1stPerson"),

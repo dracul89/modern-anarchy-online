@@ -9381,3 +9381,42 @@ watched).
 
 Not done: special attacks and perk actions, Whom-Pah destinations, the game's help pages, mission names; a place's
 own spot on the map; the gamepad.
+
+## A controller (2026-11-28, the user: "Can we do controller / steam deck now?")
+
+This client's own; the original reads no controller. `gamepad.rs`: `Reader` reads the controller last used through
+the `gilrs` library (Windows' gaming input, Linux's evdev through libudev, macOS's IOKit) into a `Snapshot` (two
+sticks, sixteen buttons; a trigger counts as held past half its way), and `Pad::step` turns a frame of it into an
+`Out`: actions held, actions pressed, a turn, a look, and in pointer mode the pointer's way, mouse buttons and the
+wheel. The module's head has the whole layout.
+
+- **The game's side** (`viewer.rs`, `App::pad_frame`, from `about_to_wait` while the game is played, the window in
+  front and the character alive): a pressed action is done by `App::act`, which is the keys' own code moved out of
+  the key event's arm for it (the arm calls it now; nothing in it changed but `event.repeat` being an argument). The
+  held movement actions go with the keyboard's (`App::send_moves`, and the frame's `real` and `held` closures). The
+  right stick across turns the character by `steered_face`, as the right mouse button's drag does
+  (`N3Msg_MouseMovement`'s way), and the facing is let go when the stick is back; up and down go to the camera with
+  the mouse's look (`Inputs::mouse`), or to a flying vehicle's nose (`fly_pitch`), turned over by
+  `MouseLookInverted`.
+- **Pointer mode**: the pointer's place is kept in parts of a pixel (`pad_pointer`, taken from the mouse's when the
+  mouse moved it), the system's pointer is put there (`set_cursor_position`; a system that refuses, as Wayland
+  does unless the pointer is locked, is passed over) and a `CursorMoved` is handed to `window_event`; the buttons
+  and the wheel are handed to it as `MouseInput` and `MouseWheel`. So a controller's click is the mouse's click to
+  the windows and to the world alike, with no code of its own.
+- **The wheel of windows** (`gamepad::WHEEL`, eight) and the lines (`gamepad::draw`, from `Hud::pad`): drawn over the
+  game by the interface; a window picked is shown by `Ui::show_named` (the search bar's too).
+- **The setting** `gamepad` (`[interface]`, on; `/setoption gamepad`), and `mao-client controller [seconds]`
+  (`gamepad::watch`), which prints what is read and what it would ask.
+- Linux builds need libudev's headers (`libudev-dev`; the workflows install it) and the program the library
+  (`libudev1`, part of systemd, on every desktop Linux and on the Deck).
+
+Tests: `gamepad::tests` (the sticks' rest and easing, the wheel's slices, playing, the triggers' other meanings, the
+wheel, pointer mode, a button held as a mode ends, the rest). Pictures by `MAO_PAD=wheel[:<slice>] | pointer | r2 |
+l2` with any preview: the wheel and the right trigger's line were looked at. **Not tried with a controller**: this
+machine has none (`mao-client controller` reads nothing here), so the library's reading, the button names on a real
+pad, every action in a live game, the turn's and the look's speeds (`TURN`, `LOOK`: guesses), pointer mode's
+clicks on the world, and a Steam Deck are all unseen. On Windows the library reads a controller only while a window
+of the program is in front, so `mao-client controller` in a console may read nothing there where the game does.
+
+Not done: buttons the player chooses, the sticks' speeds as settings, a keyboard on the screen, the launcher by
+controller, vibration, button pictures of the pad at hand (the lines say A, B, X, Y).

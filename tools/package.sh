@@ -14,8 +14,8 @@
 # With a version the archive is named for a release: ModernAnarchyOnline-<version>-<system>.tar.gz (the release
 # workflow, .github/workflows/release.yml, calls it so; see docs/RELEASING.md).
 #
-# Building needs Rust, a C linker and, on Linux, ALSA's development files and pkg-config (libasound2-dev pkg-config on
-# Debian and Ubuntu, alsa-lib-devel pkgconf on Fedora).
+# Building needs Rust, a C linker and, on Linux, ALSA's and libudev's development files and pkg-config (libasound2-dev
+# libudev-dev pkg-config on Debian and Ubuntu, alsa-lib-devel systemd-devel pkgconf on Fedora).
 set -eu
 out=${1:-dist}
 version=${2:-}

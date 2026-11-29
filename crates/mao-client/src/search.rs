@@ -162,6 +162,7 @@ pub const SETTINGS: &[(&str, &str, &str, bool)] = &[
     ("This client's corner map", "own_map", "minimap overlay round", true),
     ("This client's hotbar", "smart_hotbar", "shortcut bar original", true),
     ("Lock the shortcut bars", "lock_hotbars", "hotbar", true),
+    ("Controller", "gamepad", "pad joystick steam deck xbox playstation", true),
     ("Interface scale", "ui_scale", "size larger smaller zoom text", false),
     ("View distance", "view_distance", "far draw range", false),
     ("Character distance", "char_distance", "far draw range players", false),
@@ -180,6 +181,7 @@ pub fn switched(settings: &Settings, name: &str) -> Option<bool> {
         "own_map" => settings.own_map,
         "smart_hotbar" => settings.smart_hotbar,
         "lock_hotbars" => settings.lock_hotbars,
+        "gamepad" => settings.gamepad,
         _ => return None,
     })
 }
@@ -193,6 +195,7 @@ pub fn switch(settings: &mut Settings, name: &str) -> Option<bool> {
         "own_map" => &mut settings.own_map,
         "smart_hotbar" => &mut settings.smart_hotbar,
         "lock_hotbars" => &mut settings.lock_hotbars,
+        "gamepad" => &mut settings.gamepad,
         _ => return None,
     };
     *flag = !*flag;

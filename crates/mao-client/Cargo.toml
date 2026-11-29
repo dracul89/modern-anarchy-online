@@ -40,6 +40,8 @@ rfd = "=0.15.4"
 ureq = { version = "=2.12.1", default-features = false }
 # (what a site sends compressed is opened before its addresses are rewritten)
 flate2 = "1.1.10"
+# (controllers: an Xbox-style pad, a Steam Deck's own; `gamepad.rs`. On Linux it builds against libudev.)
+gilrs = "0.11"
 
 
 # The in-game web pages (the market terminal's: GUI.dll's BrowserWindow_c, Awesomium there): WebView2 through wry, its

@@ -1692,3 +1692,24 @@ are about real key and button timing). One character unless said.
 - [ ] **2** A command ("away" finds `/afk`), a friend (a tell starts), an emote (done at once).
 - [ ] **2** A place on the planet map: the map opens with the playfield in view at each zoom level.
 - [ ] **2** The mouse: a row under the pointer is chosen as the pointer moves, a click does it.
+
+## A controller (2026-11-28)
+
+- [ ] **1** `mao-client controller` with a pad plugged in: is it named, and does each button and stick show under
+  its right name (South is A on an Xbox pad)? On Windows, does it read anything in a console at all?
+- [ ] **1** In the game: the left stick walks and steps sideways, the right stick turns the character (the camera
+  comes round behind it) and looks up and down. Are the speeds right? Letting go of the stick, does the character
+  keep its new heading?
+- [ ] **1** A jumps, B closes windows, X attacks the target, Y uses it; the bumpers and the pad pick targets; the
+  left stick pressed runs on by itself and the right one goes to first person.
+- [ ] **1** Right trigger held: the line shows over the shortcut bar, and the pad and X, Y, B, A press slots 1 to 8.
+  Left trigger: slots 9 and 10, the target's info, walk or run, and the right stick zooms.
+- [ ] **1** View (Select) held: the wheel; pointing and letting go opens the window and pointer mode is on.
+- [ ] **1** Pointer mode: the pointer follows the left stick at a usable speed; A clicks a button in a window and
+  drags a window by its title; X opens a right-click menu; the right stick scrolls a list; A on a creature in the
+  world selects it and X uses it; B goes back to playing.
+- [ ] **2** Flying: the right stick up and down pitches the vehicle.
+- [ ] **2** The window not in front, or the controller unplugged while walking: the character stops.
+- [ ] **2** A Steam Deck (Game Mode, added as a non-Steam game): the sticks and buttons play, the trackpad is the
+  mouse, and the Deck's keyboard types into the chat and the search bar.
+- [ ] **3** A PlayStation or a Switch pad: the buttons by their places.

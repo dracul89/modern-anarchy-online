@@ -164,6 +164,8 @@ pub struct Hud {
     pub skills_preview: std::sync::Mutex<Option<crate::skills::SkillsWindow>>,
     /// The client's own tool windows as a headless preview shows them.
     pub extras_preview: std::sync::Mutex<Option<crate::extras::Extras>>,
+    /// What the controller shows over the game (`gamepad.rs`): its wheel of windows, a held trigger's slots, pointer mode.
+    pub pad: crate::gamepad::Shown,
     /// What the last frame drew (parts), shown beside the frame rate.
     pub draw_info: String,
     /// The renderer's figures for the performance overlay (`perf.rs`).
@@ -1078,23 +1080,27 @@ impl Ui {
         true
     }
 
+    /// Shows a window by name, as [`Ui::set_window`] does, but for the option panel, which is the skin's: without
+    /// one, the client's own settings window, as the options key (the search bar's and the controller's wheel's).
+    pub fn show_named(&mut self, name: &str) {
+        if name == "optionpanel" {
+            let dirs: Vec<std::path::PathBuf> = crate::skin::skin(&self.ctx).map(|s| s.dirs().into_iter().map(|d| d.to_path_buf()).collect()).unwrap_or_default();
+            if crate::gui::options::skin_has_panel(&dirs) {
+                self.option_panel.open = true;
+            } else {
+                self.options_open = true;
+            }
+        } else {
+            self.set_window(name, true);
+        }
+    }
+
     /// Does what the search bar chose (`search.rs`).
     fn search_do(&mut self, deed: crate::search::Do, settings: &mut Settings, requests: &mut Requests) {
         use crate::search::Do;
         let on_off = |on: bool| if on { "on" } else { "off" };
         match deed {
-            // (the option panel is the skin's: without one, the client's own settings window, as the options key)
-            Do::Window(name) if name == "optionpanel" => {
-                let dirs: Vec<std::path::PathBuf> = crate::skin::skin(&self.ctx).map(|s| s.dirs().into_iter().map(|d| d.to_path_buf()).collect()).unwrap_or_default();
-                if crate::gui::options::skin_has_panel(&dirs) {
-                    self.option_panel.open = true;
-                } else {
-                    self.options_open = true;
-                }
-            }
-            Do::Window(name) => {
-                self.set_window(&name, true);
-            }
+            Do::Window(name) => self.show_named(&name),
             Do::Info(url) => self.info.show_url(&url),
             Do::Cast(id) => requests.cast_id = Some(id),
             Do::UseItem(place) => requests.item_uses.push(place),
@@ -1295,6 +1301,7 @@ impl Ui {
             search_deed = extras.search.show(&ctx, palette);
             let hud_started = std::time::Instant::now();
             hud_layer(&ctx, hud, project, fps, settings.mode, palette);
+            crate::gamepad::draw(&ctx, palette, &hud.pad);
             crate::prof::lap("ui-hud", hud_started);
             if settings.perf_overlay {
                 perf.show(&ctx, &hud.gpu, palette);
@@ -2198,6 +2205,7 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
             crate::gear::set_reader(&hud.stats);
             crate::gear::count_frame(&ctx);
             hud_layer(&ctx, hud, project, 60.0, settings.mode, &palette);
+            crate::gamepad::draw(&ctx, &palette, &hud.pad);
             notification_layer(&ctx, preview_cc.as_ref().map(|cc| &cc.store), &palette);
             if preview_cc.is_none() && crate::skin::skin(&ctx).is_some() {
                 preview_cc = crate::gui::controlcenter::ControlCenter::load(&ctx);

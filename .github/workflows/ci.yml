@@ -67,7 +67,7 @@ jobs:
 
       - name: Linux build packages (ALSA's headers for the sound)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev pkg-config
 
       - name: Rust (stable)
         run: |

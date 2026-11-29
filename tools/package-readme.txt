@@ -31,7 +31,7 @@ What it needs
 - Windows: the WebView2 runtime for the launcher's news page and the in-game web pages
   (item store, daily rewards). Windows 11 has it; for Windows 10 it is Microsoft's
   "Evergreen WebView2 Runtime". Without it the client runs and those pages stay empty.
-- Linux: ALSA (libasound2) for sound. The Linux and macOS builds are built by the same
+- Linux: ALSA (libasound2) for sound, libudev (part of systemd) for controllers. The Linux and macOS builds are built by the same
   process as the Windows one but have seen little or no play: expect rough edges.
 - macOS: the program is not signed. Clear the quarantine flag once:
       xattr -dr com.apple.quarantine ModernAnarchyOnline

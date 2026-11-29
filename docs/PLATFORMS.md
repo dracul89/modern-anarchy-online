@@ -11,6 +11,7 @@ below that is about run time is what the code does, not something seen working.
 |---|---|---|
 | Rendering | wgpu: Direct3D 12 or Vulkan, as wgpu picks | wgpu: Vulkan on Linux (OpenGL ES as wgpu's fallback), Metal on macOS. No code changes. |
 | Window and input | winit | winit (X11 and Wayland on Linux: `egui-winit`'s `x11` and `wayland` features) |
+| Controllers (`gamepad.rs`) | `gilrs` on Windows' gaming input | `gilrs` on evdev through libudev (Linux) and IOKit (macOS). Not tried on either. |
 | Sound and music | rodio / cpal on WASAPI | rodio / cpal on ALSA (Linux; PulseAudio and PipeWire through their ALSA plug-ins) and CoreAudio (macOS). No code changes. |
 | In-game web pages (item store, market, customer service, daily rewards) and the launcher's news page | WebView2 through `wry`, with the game's headers passed on by `ureq` | macOS: the system's WebKit through `wry` (the launcher's page seen loading; the in-game pages, whose requests go through the `aomarket://localhost` protocol there, not yet tried in play). Linux: **not available**, the window opens with a line saying so and the page's address. `wry` is a `cfg(any(windows, target_os = "macos"))` dependency (`ureq` is on every system: the launcher downloads the dimension list with it). |
 | Screenshot key | the window as it shows on the screen (`xcap`), web page included | the scene and the HUD rendered offscreen (the fallback Windows uses when the capture fails). `xcap` is a `cfg(windows)` dependency. |
@@ -57,7 +58,7 @@ Not converted: the developer commands and environment-variable tools that take a
 
 ## Running
 
-- **Linux:** a Vulkan driver (Mesa's RADV / ANV, or NVIDIA's), `libasound2` (ALSA), and X11 or Wayland
+- **Linux:** a Vulkan driver (Mesa's RADV / ANV, or NVIDIA's), `libasound2` (ALSA), `libudev1` (part of systemd; for controllers), and X11 or Wayland
   (`libxkbcommon`; winit loads the X11 / Wayland libraries at run time). Optional: Verdana (`ttf-mscorefonts-installer`
   on Debian/Ubuntu).
 - **macOS:** 11 or newer on Apple silicon (Metal). The binary isn't signed or notarized: clear the quarantine flag
@@ -70,7 +71,8 @@ Not converted: the developer commands and environment-variable tools that take a
 ## Building and packaging
 
 On the target system: Rust (stable), a C linker, and on Linux `pkg-config` and ALSA's headers (`libasound2-dev`;
-Fedora `alsa-lib-devel`), which `alsa-sys` (under cpal) needs at build time. Then:
+Fedora `alsa-lib-devel`), which `alsa-sys` (under cpal) needs at build time, and libudev's (`libudev-dev`; Fedora
+`systemd-devel`), which the controller library needs. Then:
 
 ```sh
 tools/package.sh          # cargo build --release -p mao-client, then dist/ModernAnarchyOnline/ and a .tar.gz
