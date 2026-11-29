@@ -641,6 +641,10 @@ fn pretty(name: &str) -> String {
 impl Ui {
     pub fn new(window: &Window, gpu: &Gpu, format: wgpu::TextureFormat, settings: &Settings) -> Ui {
         let ctx = egui::Context::default();
+        // (the interface is dark whatever the system's appearance: the colours below and the launcher's (`launchwindow::readable`)
+        // are set on the dark style only, and egui follows the system's light mode by default, where its white popups and
+        // windows took the launcher's light text and could hardly be read)
+        ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Dark);
         // (a double click as Windows counts one, its default 500 ms: the original takes them from `WM_LBUTTONDBLCLK`; egui's
         // own 300 ms missed ordinary double clicks)
         ctx.options_mut(|o| o.input_options.max_double_click_delay = 0.5);

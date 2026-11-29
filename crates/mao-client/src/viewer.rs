@@ -3084,6 +3084,7 @@ impl ApplicationHandler for App {
                 // (a zoning under way: no frame, the last picture stays, as the original's 3D view is off between
                 // `TeleportStartedMessage` and the new playfield: `loading::frozen`)
                 if crate::loading::frozen() {
+                    flush_uploads(&w.gpu);
                     return;
                 }
                 let frame = match w.surface.get_current_texture() {
@@ -3093,6 +3094,7 @@ impl ApplicationHandler for App {
                     // turn, which cost graphics memory by the gigabyte. It is shown, and its next frame is drawn. A window
                     // that is truly out of sight, minimized or on another desktop, is left alone and asked again shortly.)
                     wgpu::CurrentSurfaceTexture::Occluded | wgpu::CurrentSurfaceTexture::Timeout => {
+                        flush_uploads(&w.gpu);
                         if w.window.is_visible() == Some(false) {
                             w.window.set_visible(true);
                         } else {
@@ -3101,6 +3103,7 @@ impl ApplicationHandler for App {
                         return;
                     }
                     _ => {
+                        flush_uploads(&w.gpu);
                         w.surface.configure(&w.gpu.device, &w.config);
                         return;
                     }
@@ -4317,4 +4320,14 @@ mod window_tests {
         assert!(!on_the_screens((-1, -1), (1296, 839), &[(0, 0, 2560, 1440)]));
         assert!(!on_the_screens((0, 0), (10, 10), &[]));
     }
+}
+
+/// The game's updates go on arriving while no frame is drawn (the window covered or minimized, the screen asleep or locked,
+/// a zoning under way), and each one puts the models it changed into the card's buffers with `write_buffer`. Those writes
+/// are held in staging memory until the queue is next submitted, which is otherwise done only by a drawn frame: a Mac left
+/// with its screen asleep for twenty minutes held gigabytes of them, ran out of memory and stopped answering. An empty
+/// submission hands them to the card, and the staging memory is freed once the card is through with it.
+fn flush_uploads(gpu: &mao_render::Gpu) {
+    gpu.queue.submit(std::iter::empty());
+    let _ = gpu.device.poll(wgpu::PollType::Poll);
 }
