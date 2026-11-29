@@ -1606,6 +1606,84 @@ fn draws(model: &Model) -> Vec<(usize, [f32; 16])> {
     }
 }
 
+/// The draws of the watched meshes' low-detail twins: for every drawn instance of a full mesh's first part (its head),
+/// each part of the twin with its world matrix, and the head's draw it stands in for (the head's part and world).
+///
+/// The twin is a mesh of its own (type 0xf696a, the same instance), which the original's `LODManager` puts in the full
+/// one's place whole (`Process`: `VisualMesh_t::SetMesh`, displaysystem `lodmanager.rs`): its parts keep their own
+/// frames under the statel's placement, as the full mesh's do (`draws`: the part's world, then the instance's). Until
+/// 2026-11-29 a twin's parts were drawn by the head's world matrix, the head part's own frame with it. That is the
+/// same for a mesh of one frame, as most are; the Shadowlands' great trees are not (`Nascense_wierdtrees_02`, mesh
+/// 223783: eight objects, each with its own frame, the first the blossom 93 up; its twin one object, turned another
+/// way and 78 up), and from some eighty metres on each showed as a small tree lying on its side in the air where its
+/// crown should be (the user's shot of Nascense Frontier, 2026-11-28: "some trees are floating").
+///
+/// A model without instances draws each part by its own world: its twins' parts by their heads', as before (no such
+/// model has twins).
+fn low_twin_draws(model: &Model, drawn: &[(usize, [f32; 16])]) -> Vec<(usize, [f32; 16], usize, [f32; 16])> {
+    let head_of: HashMap<usize, &std::ops::Range<usize>> = model.lod_groups.iter().filter_map(|(full, low)| low.as_ref().map(|low| (full.start, low))).collect();
+    if head_of.is_empty() {
+        return Vec::new();
+    }
+    if model.instances.is_empty() {
+        return drawn.iter().filter_map(|(i, world)| head_of.get(i).map(|low| (i, world, low))).flat_map(|(i, world, low)| (*low).clone().map(move |j| (j, *world, *i, *world))).collect();
+    }
+    // (only the heads that are drawn: a head with nothing to draw has no draw to stand in for)
+    let is_drawn: HashSet<(usize, [u32; 16])> = drawn.iter().map(|(i, world)| (*i, world.map(f32::to_bits))).collect();
+    let mut out = Vec::new();
+    for (i, place) in &model.instances {
+        let (Some(low), Some(head)) = (head_of.get(i), model.parts.get(*i)) else { continue };
+        let head_world = mao_formats::model::multiply(&head.world, place);
+        if !is_drawn.contains(&(*i, head_world.map(f32::to_bits))) {
+            continue;
+        }
+        for j in (*low).clone() {
+            if let Some(part) = model.parts.get(j) {
+                out.push((j, mao_formats::model::multiply(&part.world, place), *i, head_world));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod low_twin_tests {
+    use super::*;
+
+    /// A low-detail twin's part is drawn by its own frame under the instance's placement, not by the full mesh's first
+    /// part's: a twin whose one object is framed otherwise than the full mesh's head stands where its own frame puts it.
+    #[test]
+    fn a_low_twin_keeps_its_own_frames() {
+        let part = |world: [f32; 16]| mao_formats::model::Part { name: String::new(), world, vertices: vec![Vertex { position: [0.0; 3], normal: [0.0, 0.0, 1.0], uv: [0.0; 2], colour: Vertex::UNBAKED }; 3], indices: vec![0, 1, 2], material: Default::default() };
+        let at = |x: f32, y: f32, z: f32| Mat4::from_translation(Vec3::new(x, y, z)).to_cols_array();
+        // (the full mesh: a head 93 up and a second object; the twin: one object 78 up, turned a quarter about x)
+        let turned = (Mat4::from_translation(Vec3::new(0.0, 78.0, 0.0)) * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)).to_cols_array();
+        let mut model = Model { parts: vec![part(at(0.0, 93.0, 0.0)), part(at(0.0, 40.0, 0.0)), part(turned)], ..Default::default() };
+        model.lod_groups = vec![(0..2, Some(2..3))];
+        let (first, second) = (at(600.0, 48.0, 1200.0), at(900.0, 18.0, 1400.0));
+        model.instances = vec![(0, first), (1, first), (0, second), (1, second)];
+        let drawn = draws(&model);
+        let low = low_twin_draws(&model, &drawn);
+        assert_eq!(low.len(), 2);
+        for ((j, world, head, head_world), place) in low.iter().zip([first, second]) {
+            assert_eq!((*j, *head), (2, 0));
+            assert_eq!(*world, mao_formats::model::multiply(&turned, &place));
+            assert_eq!(*head_world, mao_formats::model::multiply(&at(0.0, 93.0, 0.0), &place));
+            // (not the head's frame: the twin stands 78 up its placement, not 93)
+            assert_ne!(*world, *head_world);
+            assert_eq!(world[13], 78.0 + place[13]);
+        }
+        // (a twin framed as the head is: the same matrix as before)
+        model.parts[2].world = at(0.0, 93.0, 0.0);
+        let low = low_twin_draws(&model, &drawn);
+        assert!(low.iter().all(|(_, world, _, head_world)| world == head_world));
+        // (a head that is not drawn has no twin drawn in its place; a mesh without a twin has none)
+        assert_eq!(low_twin_draws(&model, &drawn[2..]).len(), 1);
+        model.lod_groups = vec![(0..2, None)];
+        assert!(low_twin_draws(&model, &drawn).is_empty());
+    }
+}
+
 fn world_matrix_bounds(model: &Model, draws: &[(usize, [f32; 16])]) -> (Vec3, f32) {
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for (i, world) in draws {
@@ -2000,11 +2078,12 @@ impl Renderer {
                 low_parts.extend(low.clone());
             }
         }
-        let heads: Vec<(usize, [f32; 16])> = draw_list.iter().filter(|(i, _)| head_of.contains_key(i)).copied().collect();
-        for (i, world) in heads {
-            if let Some(low) = &model.lod_groups[head_of[&i]].1 {
-                draw_list.extend(low.clone().map(|j| (j, world)));
-            }
+        // (each low part by its own frame under the instance's placement, `low_twin_draws`; kept by its head's draw,
+        // for the head to find them below)
+        let mut low_of_head: HashMap<(usize, [u32; 16]), Vec<(usize, [u32; 16])>> = HashMap::new();
+        for (j, world, head, head_world) in low_twin_draws(model, &draw_list) {
+            draw_list.push((j, world));
+            low_of_head.entry((head, head_world.map(f32::to_bits))).or_default().push((j, world.map(f32::to_bits)));
         }
         let mut cache = self.textures.borrow_mut();
         let (mut tex_time, mut geo_time, mut tex_count) = (std::time::Duration::ZERO, std::time::Duration::ZERO, 0u32);
@@ -2139,7 +2218,7 @@ impl Renderer {
             eprintln!("[profile] upload {:?}: textures {tex_count} in {tex_time:?}, geometry+textures {geo_time:?}, {} parts", upload_started.elapsed(), parts.len());
         }
         // The watched meshes: each instance's head takes the mesh's world sphere, the count of the instance's parts that
-        // follow it, and the draws of its low-detail parts (by the same world matrix).
+        // follow it, and the draws of its low-detail parts (each by its own world matrix, `low_twin_draws`).
         if !model.lod_groups.is_empty() {
             let mut low_by_world: HashMap<(usize, [u32; 16]), Vec<usize>> = HashMap::new();
             for (k, p) in parts.iter().enumerate() {
@@ -2177,7 +2256,10 @@ impl Renderer {
                     }
                 }
                 let members = parts[h + 1..].iter().take_while(|p| full.contains(&p.source) && p.uniform.model == world && !p.low_only).count();
-                let low_draws: Vec<usize> = low.iter().flat_map(|r| r.clone()).filter_map(|j| low_by_world.get(&(j, world.map(f32::to_bits)))).flatten().copied().collect();
+                let _ = low;
+                let mut low_draws: Vec<usize> = low_of_head.get(&(parts[h].source, world.map(f32::to_bits))).into_iter().flatten().filter_map(|key| low_by_world.get(key)).flatten().copied().collect();
+                low_draws.sort_unstable();
+                low_draws.dedup();
                 parts[h].lod = Some(Lod { center: (wlo + whi) * 0.5, radius: ((whi - wlo).length() * 0.5).max(0.01), members, low: low_draws, far: std::cell::Cell::new(false) });
             }
         }

@@ -6,6 +6,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Trees seen from afar
+
+- Fixed: trees seen from some eighty metres on stood out of place: crowns hanging in the air without their trunks, trunks sunk into the ground, and in the Shadowlands a great tree shown as a small one lying on its side in the sky. Past that distance the game draws a simpler copy of a thing, and this client put that copy where the first piece of the full one belongs, not where the copy itself belongs. Most of Rubi-Ka's trees are among them (207 kinds of things, some 349,000 of them placed across the world); near by nothing changes.
+
 ### Bags taken out of the bank
 
 - Fixed: a bag taken out of the bank opened a container window by itself, and once that bag was opened from the inventory its window could not be closed: the close button did nothing. The server sends what such a bag holds just before the bag arrives, and the client kept that list as some other container's; the bag was then there twice. The list is now the bag's own, no window comes for it until the bag is used, and what it holds is known to the item finder and to "Find" at once.

@@ -1757,3 +1757,8 @@ are about real key and button timing). One character unless said.
   inventory, its window opens; its close button and a second use both close it, and it stays closed.
 - [ ] **1** Right after such a bag came into the inventory, "Find" in the inventory already knows what it holds
   (a gold frame, no question mark).
+
+## Trees seen from afar (2026-11-29)
+
+- Rubi-Ka, a wooded place (West Athens, Athen Shire): the trees a hundred metres and more off stand on their trunks; none is a crown in the air or a trunk in the ground. Walking towards one, it does not jump as it becomes the full tree (some eighty metres off).
+- Nascense Frontier at 773, 1335, looking south-west and up: the great tree on the cliff (163 m off) stands upright.

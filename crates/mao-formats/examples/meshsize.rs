@@ -7,7 +7,7 @@ fn main() {
     let db = ResourceDatabase::open_game(std::path::Path::new(&args[0])).unwrap();
     for id in &args[1..] {
         let instance: u32 = id.parse().unwrap();
-        let object = db.get(Id { kind: 0xf6951, instance }).unwrap().expect("no such mesh");
+        let object = db.get(Id { kind: std::env::var("MAO_KIND").ok().and_then(|k| u32::from_str_radix(&k, 16).ok()).unwrap_or(0xf6951), instance }).unwrap().expect("no such mesh");
         let mesh = mao_formats::mesh::parse(&object).unwrap();
         // (MAO_PLACED=1: as a statel instead)
         let model = if std::env::var_os("MAO_PLACED").is_some() { mao_formats::model::build_placed(&mesh).unwrap() } else { mao_formats::model::build_dynel(&mesh).unwrap() };

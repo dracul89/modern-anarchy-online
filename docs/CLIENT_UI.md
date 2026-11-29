@@ -9577,3 +9577,17 @@ opened, the two views of the one window differed in the second, and each opened 
 Whether the original opens a bag's window when the bag comes out of the bank was not looked up: here it does not,
 where until now a container window came. Test `a_bag_taken_out_of_the_bank_is_no_other_s_container`. Not tried
 live; the log's messages are cut to 28 bytes, so the game was not replayed.
+
+## A low-detail twin keeps its own frames (2026-11-29, the user: "some trees are floating")
+
+The user's shot of Nascense Frontier (2026-11-28 22:56, the character at 773.7, 28.0, 1335.2) has a tree lying on its side in the air: a white crown at the left, a trunk, and a root ball hanging free at the right. Reproduced outside the game at the same camera (`MAO_CAMERA=773.7,1335.2,29.6,2,0.44,-0.3 mao-client <game> map 4310 --image out.png`); with `MAO_NO_LOD=1` the tree stands upright, so it is the low-detail copy that is wrong. The tree is the statel `Nascense_wierdtrees_02` (mesh 223783) at 630.3, 47.9, 1261.0, 163 m off and 122 m tall.
+
+The original's `LODManager` (`Process`, displaysystem `lodmanager.rs`) puts a mesh's low-detail twin (type 0xf696a, the same instance) in its place whole, by `VisualMesh_t::SetMesh`, once the squared distance less the squared radius is over 6000: the twin is a mesh of its own, with its own frames, under the same placement. This client drew the twin's parts by the world matrix of the full mesh's first part, that part's own frame with it (`mao_render`'s upload: "by the same world matrix"). For a mesh of one frame that is the same matrix. The weird tree's full mesh is eight objects each with its own frame (the first, the blossom, a quarter turn about x and 93 up); its twin is one object, `simple_Wierd_tree02`, turned otherwise and 78 up (`MAO_KIND=f696a cargo run -p mao-formats --example meshframes -- <game> 223783`). So the twin lay on its side, 15 too high.
+
+Now each part of a twin is drawn by its own frame and the statel's placement (`low_twin_draws`), as the full mesh's parts are; each head finds its twin's draws by its own draw (`low_of_head`).
+
+How many: `cargo run -p mao-formats --example lowtwins -- <game>` lists them. Of the 664 meshes that have a twin, 207 have a twin framed otherwise than the full mesh's first part, and 348,910 statels place those: most of Rubi-Ka's trees (`shrubs_treetype_medium` 27,154 statels, `jungle_tree_thin` 21,326 shifted 6, `jungle_talltree_25m` 17,672 shifted 18.8, `jungle_talltree_30m` 14,098 shifted 22.9 and turned, the spooky trees shifted 11 to 14). From afar those were crowns in the air over no trunk, or trunks in the ground. Pictures before and after, outside the game: West Athens from 170 m (the far trees' crowns hover in a row above the hill before; after, each stands on its trunk) and the Nascense shot's place.
+
+Test: `low_twin_tests::a_low_twin_keeps_its_own_frames` (a twin framed otherwise than its head stands by its own frame under each instance's placement; one framed as the head has the matrix it had; a head not drawn has no twin drawn). Not tried live.
+
+Tools: `MAO_KIND=<type in hex>` reads another type than 0xf6951 in the examples `meshframes` and `meshsize`.
