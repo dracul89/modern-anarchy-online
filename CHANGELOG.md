@@ -6,6 +6,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+## 0.1.14 (2026-11-29)
+
+A search bar, a controller, an implant designer and a find in the inventory and the bank; the Shadowlands' vortex and
+the trees seen from afar drawn as they should be.
+
 ### The Shadowlands' vortex
 
 - Fixed: the vortex over Nascense and the other Shadowlands playfields swung round the light as it turned, and its side showed as wide pale sheets with straight edges across the sky. It now turns about its own middle and stays behind the light, its open side towards the player
@@ -76,7 +81,7 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ### Not yet seen in a live game
 
-Seen in a live game: the "Damage" menu entry, one's own fight kept apart from other players' and creatures' fights going on beside it, "My fights only", the fights and the window's choices back after the game was left and started again, the last fight marked with how long ago it was, Reset. By test and by pictures of made-up fights only: the list that narrows the rows to one other and the click on a name, pets, healing, two fights becoming one, a second character's own fights. The "Damage" menu entry was pressed in a live game with an AOU skin; with the game's own skin it was seen in a picture of the menu only. The search bar was not tried in a live game at all: its list, its ranking and its keys are tested, and its look was seen in pictures of made-up things and of this machine's option pages. The controller was not tried at all, in a live game or with a controller in hand (this machine has none): how its sticks and buttons become actions is tested, and the wheel and its lines were seen in pictures. The implant designer was not tried in a live game: its numbers are held against the game's own working out of an implant at nine qualities by a test, the ladder is tested on made-up implants, and its three tabs were seen in pictures on a set made of the game's clusters with made-up stats. Taking the worn implants off a real character's stats was never watched.
+Seen in a live game: the "Damage" menu entry, one's own fight kept apart from other players' and creatures' fights going on beside it, "My fights only", the fights and the window's choices back after the game was left and started again, the last fight marked with how long ago it was, Reset. By test and by pictures of made-up fights only: the list that narrows the rows to one other and the click on a name, pets, healing, two fights becoming one, a second character's own fights. The "Damage" menu entry was pressed in a live game with an AOU skin; with the game's own skin it was seen in a picture of the menu only. The search bar was not tried in a live game at all: its list, its ranking and its keys are tested, and its look was seen in pictures of made-up things and of this machine's option pages. The controller was not tried at all, in a live game or with a controller in hand (this machine has none): how its sticks and buttons become actions is tested, and the wheel and its lines were seen in pictures. The implant designer was not tried in a live game: its numbers are held against the game's own working out of an implant at nine qualities by a test, the ladder is tested on made-up implants, and its three tabs were seen in pictures on a set made of the game's clusters with made-up stats. Taking the worn implants off a real character's stats was never watched. Seen in a live game: the Shadowlands' vortex over Nascense, and the find in the inventory and the bank. Not yet seen in a live game: the trees seen from afar (pictures made outside the game, in West Athens and Nascense Frontier), a bag taken out of the bank closing again (by test), the pets' programs that were refused (by test), Rubi-Ka's and Jobe's skies and moons after the change the vortex brought (pictures made outside the game).
 
 ## 0.1.13 (2026-11-25)
 
