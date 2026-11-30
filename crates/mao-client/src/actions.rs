@@ -148,7 +148,7 @@ pub fn set_lock(stat: u32, seconds: f32) {
 }
 
 /// What is left of an action's lock and its whole length, in seconds: a special attack's by its skill, a perk action's
-/// by the perk lock its use started (`set_perk_locks`).
+/// by the perk lock its use started (`set_perks`).
 pub fn lock_left(id: u32) -> Option<(f32, f32)> {
     match number_of(id).filter(|n| ATTACKS.contains(n)) {
         Some(skill) => skill_lock_left(skill),
@@ -156,23 +156,46 @@ pub fn lock_left(id: u32) -> Option<(f32, f32)> {
     }
 }
 
-/// The perk actions' locks as the network thread last told them, by the perks' templates: when each is free again and
-/// how long it runs in all.
-static PERK_LOCKS: std::sync::Mutex<Vec<(u32, std::time::Instant, f32)>> = std::sync::Mutex::new(Vec::new());
+/// The character's perk actions as the network thread last told them: each perk's template, its name, and when its
+/// lock is free again with how long it runs in all.
+static PERKS: std::sync::Mutex<Vec<(u32, String, Option<(std::time::Instant, f32)>)>> = std::sync::Mutex::new(Vec::new());
 
 /// The perk actions as the network thread describes them, each with its lock's end (`PerkAction::free_at`): what the
 /// shortcut bars and the hotbars show a perk's slot faded by, with the time left over it, as the Actions window shows
-/// the perk. (Until 2026-11-30 only the special attacks' locks were asked for, and a perk on a bar showed no timer.)
-pub fn set_perk_locks(perks: &[PerkAction]) {
-    let mut locks = PERK_LOCKS.lock().unwrap_or_else(|e| e.into_inner());
-    *locks = perks.iter().filter_map(|p| p.free_at.map(|(until, total)| (p.template, until, total))).collect();
+/// the perk (until 2026-11-30 only the special attacks' locks were asked for, and a perk on a bar showed no timer), and
+/// what the perk menu lists (`perk_menu`).
+pub fn set_perks(perks: &[PerkAction]) {
+    let mut kept = PERKS.lock().unwrap_or_else(|e| e.into_inner());
+    *kept = perks.iter().map(|p| (p.template, p.name.clone(), p.free_at)).collect();
+}
+
+/// A perk action's name, by its template.
+pub fn perk_name(template: u32) -> Option<String> {
+    PERKS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|p| p.0 == template).map(|p| p.1.clone())
 }
 
 /// What is left of a perk action's lock and its whole length, in seconds, by the perk's template.
 fn perk_lock_left(template: u32) -> Option<(f32, f32)> {
-    let locks = PERK_LOCKS.lock().unwrap_or_else(|e| e.into_inner());
-    let &(_, until, total) = locks.iter().find(|l| l.0 == template)?;
+    let kept = PERKS.lock().unwrap_or_else(|e| e.into_inner());
+    left_of(&kept, template)
+}
+
+fn left_of(kept: &[(u32, String, Option<(std::time::Instant, f32)>)], template: u32) -> Option<(f32, f32)> {
+    let (until, total) = kept.iter().find(|l| l.0 == template)?.2?;
     Some((until.saturating_duration_since(std::time::Instant::now()).as_secs_f32(), total)).filter(|l| l.0 > 0.0)
+}
+
+/// The perk menu's entries (GUI.dll fills a menu whose `special_action_category` is `AM_CATEGORY_PERKS` with the
+/// character's perk actions, as the AOU skins' `Menu_Perk.xml` asks): each perk action's template and its name, with
+/// the time left when its lock runs ("Quick Bash (12 s)"), in the order the server lists them.
+pub fn perk_menu() -> Vec<(u32, String)> {
+    let kept = PERKS.lock().unwrap_or_else(|e| e.into_inner());
+    kept.iter()
+        .map(|(template, name, _)| match left_of(&kept, *template) {
+            Some((left, _)) => (*template, format!("{name} ({} s)", left.ceil() as u32)),
+            None => (*template, name.clone()),
+        })
+        .collect()
 }
 
 /// What is left of a skill's lock and its whole length, in seconds: any skill the server has locked (First Aid and
@@ -730,11 +753,11 @@ mod tests {
     fn a_perk_on_a_bar_shows_its_lock() {
         let perk = |template: u32, free_at: Option<(std::time::Instant, f32)>| PerkAction { template, name: String::new(), description: String::new(), icon: None, lock: Some(201), free_at };
         let soon = std::time::Instant::now() + std::time::Duration::from_secs(25);
-        set_perk_locks(&[perk(0x374d7, Some((soon, 25.0))), perk(0x374d8, None)]);
+        set_perks(&[perk(0x374d7, Some((soon, 25.0))), perk(0x374d8, None)]);
         let (left, total) = lock_left(0x374d7).unwrap();
         assert!(left > 24.0 && left <= 25.0 && total == 25.0);
         assert_eq!(lock_left(0x374d8), None);
-        set_perk_locks(&[perk(0x374d7, None)]);
+        set_perks(&[perk(0x374d7, None)]);
         assert_eq!(lock_left(0x374d7), None);
     }
 

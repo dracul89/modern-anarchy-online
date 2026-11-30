@@ -182,6 +182,8 @@ pub struct Output {
     pub macros: Vec<(String, String)>,
     /// The values changed this frame that are numbers, with what they are now.
     pub changed: Vec<(String, f64)>,
+    /// Perk actions used from the perk menu, by their templates.
+    pub perks: Vec<u32>,
 }
 
 /// The preferences the option "all effects" (`ToggleAllEffects`) sets to its own value when it changes (GUI.dll
@@ -352,6 +354,7 @@ impl ControlCenter {
                         }
                     }
                     Action::CloseMenu => self.popups.clear(),
+                    Action::UsePerk(template) => out.perks.push(*template),
                     // (FUN_10065798: run when invoked; a drag makes a macro of the line)
                     Action::RunChatScript(c, name) if event == "on_begin_drag" => out.macros.extend(super::menu::drag_macro(c, name)),
                     Action::RunChatScript(c, _) => out.commands.push(c.clone()),
@@ -408,12 +411,12 @@ impl ControlCenter {
         }
         self.store.take_changed();
         let store = &self.store;
-        self.tree.apply_criteria(&|c| store.criteria(c, stats, &|_| None));
+        self.tree.apply_criteria(&|c| store.criteria(c, stats, &perk_count));
         // (the entries whose criteria hold, which size their rows)
         let mut resized = false;
         for n in &mut self.tree.nodes {
             if let Some(m) = n.control.as_any_mut().downcast_mut::<CCMenuView>() {
-                let shown: Vec<bool> = m.entries.iter().map(|e| store.criteria(&e.criteria, stats, &|_| None)).collect();
+                let shown: Vec<bool> = m.entries.iter().map(|e| store.criteria(&e.criteria, stats, &|n| counted(n, e))).collect();
                 resized |= shown != m.shown;
                 m.shown = shown;
             }
@@ -494,14 +497,20 @@ impl ControlCenter {
         let mut depth = 0;
         while depth < self.popups.len() {
             let p = &self.popups[depth];
-            let entries: Vec<Entry> = p.entries.iter().filter(|e| self.store.criteria(&e.criteria, stats, &|_| None)).cloned().collect();
+            let entries: Vec<Entry> = p.entries.iter().filter(|e| self.store.criteria(&e.criteria, stats, &|n| counted(n, e))).cloned().collect();
             let height = skin.as_ref().and_then(|s| s.get("GFX_GUI_CONTROLCENTER_BUTTON01_MIDDLE")).map_or(20.0, |s| s.size.y);
-            // (a menu's entries are text buttons, its widest label's width)
-            let width = entries.iter().map(|e| button_size(&measure, None, &Entry { icon: String::new(), ..e.clone() }).x).fold(60.0, f32::max);
+            // (a menu's entries are text buttons, its widest label's width; a perk menu's have the perk's icon at their
+            // left, a square of the row's height)
+            let pictured = if entries.iter().any(|e| e.perk().is_some()) { height } else { 0.0 };
+            let width = entries.iter().map(|e| button_size(&measure, None, &Entry { icon: String::new(), ..e.clone() }).x + pictured).fold(60.0, f32::max);
             let total = height * entries.len() as f32;
             // (a menu from a button opens above it; one from a menu entry beside it)
             let at = if p.beside { egui::pos2(p.anchor.right(), (p.anchor.bottom() - total).max(screen.top())) } else { egui::pos2(p.anchor.left(), (p.anchor.top() - total).max(screen.top())) };
             egui::Area::new(egui::Id::unique(("cc-popup", depth))).fixed_pos(at).order(egui::Order::Foreground).show(ctx, |ui| {
+                // (the menu's area takes its whole room: its entries are drawn and hit by their own rects, which leave
+                // the area of no size, and egui then counts the pointer as over nothing. A press on an entry also went
+                // to the world, whose mouse look took the pointer as soon as it moved: a perk could not be dragged out.)
+                ui.expand_to_include_rect(egui::Rect::from_min_size(at, egui::vec2(width, total)));
                 ui.painter().rect_filled(egui::Rect::from_min_size(at, egui::vec2(width, total)), 0.0, egui::Color32::from_black_alpha(170));
                 for (i, e) in entries.iter().enumerate() {
                     let r = egui::Rect::from_min_size(at + egui::vec2(0.0, i as f32 * height), egui::vec2(width, height));
@@ -526,8 +535,13 @@ impl ControlCenter {
         if let Some((entry, rect, beside, depth)) = clicked {
             self.invoke(&entry, rect, beside, depth, stats, &mut out);
         }
-        // (an entry that begins a drag runs its `on_begin_drag` actions, the entry's list +0x1d0)
+        // (an entry that begins a drag runs its `on_begin_drag` actions, the entry's list +0x1d0; a perk menu's entry is
+        // taken up as the perk action, as one is from the Actions window, to be put on a shortcut bar or a hotbar)
         if let Some(entry) = dragged {
+            if let Some(template) = entry.perk() {
+                let name = crate::actions::perk_name(template).unwrap_or_else(|| entry.label.clone());
+                egui::DragAndDrop::set_payload(ctx, crate::hotbar::Action::Special { id: template, name, icon: None });
+            }
             self.run(&entry, "on_begin_drag", stats, &mut out);
         }
 
@@ -631,6 +645,16 @@ impl ControlCenter {
         if !env.skin.is_some_and(|s| s.three_slice(painter, strip, r, egui::Color32::WHITE)) {
             painter.rect_filled(r.shrink(1.0), 2.0, if response.hovered() { egui::Color32::from_gray(70) } else { egui::Color32::from_gray(40) });
         }
+        // (a perk menu's entry: the perk's icon in a square at the left, as its shortcut shows it; the label in the rest)
+        let mut r = r;
+        if let Some(template) = e.perk() {
+            let square = egui::Rect::from_min_size(r.min, egui::vec2(r.height(), r.height())).shrink(1.0);
+            let action = crate::hotbar::Action::Special { id: template, name: String::new(), icon: None };
+            if let Some((texture, _)) = crate::shortcutbar::icon_id(&action).and_then(|id| super::pictures::picture(ui.ctx(), &format!("rdb://{id}"))) {
+                painter.image(texture, square, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+            }
+            r.min.x += r.height();
+        }
         let mut label = TextView::new(&e.label);
         label.colour = Colour::WHITE;
         label.font = FontId::NORMAL;
@@ -646,6 +670,18 @@ impl ControlCenter {
 fn tip(ui: &egui::Ui, env: &Env, response: &egui::Response, e: &Entry) {
     let source = response.id.with("tip");
     super::tooltip::hover(ui.ctx(), env, source, response.hovered().then_some(response.id), &e.tooltip, &e.tooltip_body);
+}
+
+
+/// `active_item_count` in an entry's criteria: the actions the game fills the entry's menu with (`menu::active_item_count`).
+fn counted(name: &str, entry: &Entry) -> Option<Variant> {
+    (name == "active_item_count").then(|| Variant::from(super::menu::active_item_count(entry)))
+}
+
+/// `active_item_count` in the control center's own views: the one that asks it is the AOU skins' perk button
+/// (`<CCMenu criteria="active_item_count>0" script="CCPerkMenu.xml">`), whose menu holds the perk actions.
+fn perk_count(name: &str) -> Option<Variant> {
+    (name == "active_item_count").then(|| Variant::from(crate::actions::perk_menu().len() as i32))
 }
 
 #[cfg(test)]
@@ -773,7 +809,7 @@ mod tests {
                 }
             }
             let stats = BTreeMap::from([(54u32, 50i64), (389, 0xff)]);
-            tree.apply_criteria(&|c| store.criteria(c, &stats, &|_| None));
+            tree.apply_criteria(&|c| store.criteria(c, &stats, &perk_count));
             crate::gui::host::fit(&mut tree, root, egui::vec2(1280.0, 800.0));
             let menus: Vec<(String, bool, usize, egui::Rect)> = (0..tree.nodes.len())
                 .filter_map(|i| tree.get(i).control.as_any().downcast_ref::<CCMenuView>().map(|m| (m.script.clone(), tree.is_visible(i), m.entries.len(), crate::gui::host::screen_rect(&tree, i, egui::pos2(0.0, 0.0)))))

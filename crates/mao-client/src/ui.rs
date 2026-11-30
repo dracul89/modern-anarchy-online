@@ -1370,6 +1370,11 @@ impl Ui {
                         requests.chat.push(line);
                     }
                 }
+                // (a perk action picked in the perk menu: used as the Actions window uses one)
+                if let Some(&template) = out.perks.last() {
+                    let name = crate::actions::perk_menu().into_iter().find(|p| p.0 == template).map(|p| p.1).unwrap_or_default();
+                    requests.action = Some(hotbar::Action::Special { id: template, name, icon: None });
+                }
                 // (a menu entry's chat script dragged: a macro made, saved and carried as `/macro` does, GUI.dll
                 // FUN_10065798 raising the shortcut bar's FUN_100d8c4a)
                 for (name, command) in out.macros {

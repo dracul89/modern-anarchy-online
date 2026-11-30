@@ -22,6 +22,8 @@ use super::xml::Element;
 pub enum Action {
     SetValue { name: String, value: String },
     CloseMenu,
+    /// A perk action used, by its template: an entry of the perk menu (`perk_entries`).
+    UsePerk(u32),
     /// The line, and the `macro_name` a drag's macro is called by (empty without one).
     RunChatScript(String, String),
 }
@@ -56,6 +58,10 @@ pub enum Mode {
 pub enum Sub {
     Script(String),
     Inline(Vec<Element>),
+    /// The character's perk actions (`perk_entries`): a `<Menu>` whose `special_action_category` is
+    /// `AM_CATEGORY_PERKS`, written empty for the game to fill (the game's own skin's "Perk Actions" in its command
+    /// menu, the AOU skins' in their Other menu and their control center's perk button, `Menu_Perk.xml`).
+    Perks,
 }
 
 #[derive(Clone, Debug)]
@@ -91,6 +97,7 @@ impl Entry {
         };
         let sub = e.name.eq_ignore_ascii_case("menu").then(|| match e.attribute("sub_script") {
             Some(s) => Sub::Script(s.to_string()),
+            None if is_perk_menu(e) => Sub::Perks,
             None => Sub::Inline(e.children.clone()),
         });
         Entry {
@@ -105,6 +112,14 @@ impl Entry {
             actions,
             sub,
         }
+    }
+
+    /// The perk action a perk menu's entry uses (`perk_entries`), by its template.
+    pub fn perk(&self) -> Option<u32> {
+        self.actions.iter().flat_map(|a| &a.actions).find_map(|a| match a {
+            Action::UsePerk(template) => Some(*template),
+            _ => None,
+        })
     }
 
     /// The actions for an event (lowercase), with each block's criteria.
@@ -195,11 +210,35 @@ pub fn own_entry(written: &Entry) -> Option<Entry> {
     Some(own)
 }
 
-/// A script (`ActionMenu/<file>` of the first skin folder that has it): its root `<Menu>`'s entries.
+/// A script (`ActionMenu/<file>` of the first skin folder that has it): its root `<Menu>`'s entries. A menu whose
+/// `special_action_category` is `AM_CATEGORY_PERKS` (the AOU skins' `Menu_Perk.xml`, opened by their control
+/// center's perk button, `CCPerkMenu.xml`) is written empty: the original fills it with the character's perk actions,
+/// and so does this client (`perk_entries`). Until 2026-11-30 it opened empty.
 pub fn load_script(dirs: &[std::path::PathBuf], file: &str) -> Vec<Entry> {
     let Some(text) = dirs.iter().find_map(|d| mao_formats::files::read(d.join("ActionMenu").join(file)).ok()) else { return Vec::new() };
     let doc = super::xml::parse(&String::from_utf8_lossy(&text));
-    doc.iter().find(|e| e.name.eq_ignore_ascii_case("menu")).map(|m| entries(&m.children)).unwrap_or_default()
+    let Some(menu) = doc.iter().find(|e| e.name.eq_ignore_ascii_case("menu")) else { return Vec::new() };
+    if is_perk_menu(menu) {
+        return perk_entries(&crate::actions::perk_menu());
+    }
+    entries(&menu.children)
+}
+
+/// A `<Menu>` the game fills with the character's perk actions: its `special_action_category` is `AM_CATEGORY_PERKS`.
+/// (The other categories, `AM_CATEGORY_ATTACK` and `AM_CATEGORY_NORMAL`, are not filled yet: their menus count no
+/// items and stay hidden, `active_item_count`.)
+fn is_perk_menu(e: &Element) -> bool {
+    e.attribute("special_action_category").is_some_and(|c| c.eq_ignore_ascii_case("AM_CATEGORY_PERKS"))
+}
+
+/// `active_item_count`, which the skins' action menus are shown by (`criteria="active_item_count>0"`): how many
+/// actions the game fills the entry's menu with. A perk menu counts the character's perk actions; any other entry
+/// counts none.
+pub fn active_item_count(entry: &Entry) -> i32 {
+    match entry.sub {
+        Some(Sub::Perks) => crate::actions::perk_menu().len() as i32,
+        _ => 0,
+    }
 }
 
 /// A `<Menu>` entry's own entries.
@@ -207,12 +246,68 @@ pub fn sub_entries(dirs: &[std::path::PathBuf], sub: &Sub) -> Vec<Entry> {
     match sub {
         Sub::Script(file) => load_script(dirs, file),
         Sub::Inline(children) => entries(children),
+        Sub::Perks => perk_entries(&crate::actions::perk_menu()),
     }
+}
+
+/// The perk menu's entries: a perk action each (its template and its name, with the time left while its lock runs),
+/// which a click uses and closes the menu; one line saying so when the character has none.
+pub fn perk_entries(perks: &[(u32, String)]) -> Vec<Entry> {
+    let entry = |label: &str, actions: Vec<Actions>| Entry {
+        name: String::new(),
+        label: label.to_string(),
+        icon: String::new(),
+        tooltip: String::new(),
+        tooltip_body: String::new(),
+        criteria: String::new(),
+        invoke: String::new(),
+        mode: Mode::None,
+        actions,
+        sub: None,
+    };
+    if perks.is_empty() {
+        return vec![entry("No perk actions", Vec::new())];
+    }
+    perks
+        .iter()
+        .map(|(template, name)| entry(name, vec![Actions { events: vec!["on_invoke".to_string()], criteria: String::new(), actions: vec![Action::CloseMenu, Action::UsePerk(*template)] }]))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A menu written for the game to fill with the perk actions (the game's own skin's "Perk Actions" in its command
+    /// menu) lists them, each used by a click that also closes the menu, and says so when there are none; it counts
+    /// them for its `active_item_count`, and a menu of another category counts none.
+    #[test]
+    fn the_perk_actions_menu_lists_the_perk_actions() {
+        let doc = crate::gui::xml::parse(
+            r#"<Menu>
+	<Menu criteria="active_item_count&gt;0" label="Attack Actions" special_action_category="AM_CATEGORY_ATTACK" tooltip=""></Menu>
+	<Menu criteria="active_item_count&gt;0" label="Perk Actions" special_action_category="AM_CATEGORY_PERKS" tooltip="Perk Attacks"></Menu>
+</Menu>"#,
+        );
+        let list = entries(&doc[0].children);
+        assert!(matches!(list[1].sub, Some(Sub::Perks)) && !matches!(list[0].sub, Some(Sub::Perks)));
+        assert_eq!(active_item_count(&list[0]), 0);
+        let perks = perk_entries(&[(0x374d7, "Quick Bash (12 s)".to_string()), (0x374d8, "Bring the Pain".to_string())]);
+        assert_eq!(perks.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), ["Quick Bash (12 s)", "Bring the Pain"]);
+        assert!(matches!(&perks[1].actions[0].actions[..], [Action::CloseMenu, Action::UsePerk(0x374d8)]));
+        assert_eq!((perks[0].perk(), list[1].perk()), (Some(0x374d7), None));
+        let none = perk_entries(&[]);
+        assert!(none.len() == 1 && none[0].actions.is_empty());
+    }
+
+    /// The AOU skins' perk menu (`Menu_Perk.xml`, written empty with `special_action_category="AM_CATEGORY_PERKS"`) is
+    /// filled with the perk actions.
+    #[test]
+    fn the_aou_perk_menu_lists_the_perk_actions() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/gui/AOU_Slim_CNI");
+        let shown = load_script(&[dir], "Menu_Perk.xml");
+        assert!(!shown.is_empty() && shown.iter().all(|e| e.sub.is_none()));
+    }
 
     /// A written "Mission" entry is followed by this client's own for the mission tracker, which turns the tracker's
     /// value as the skin's entry turns the mission window's; a picture of an entry and any other entry get none.
