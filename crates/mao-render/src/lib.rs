@@ -374,8 +374,8 @@ fn record_of(part: &GpuPart, character: bool) -> PartUniform {
     let mut u = part.uniform;
     if character {
         let base = Mat4::from_cols_array(&u.model);
-        u.model = (Mat4::from_translation(part.shift) * base).to_cols_array();
-        u.previous_model = (Mat4::from_translation(part.before.get()) * base).to_cols_array();
+        u.model = (part.moved() * base).to_cols_array();
+        u.previous_model = (part.before.get() * base).to_cols_array();
         u.motion = [1.0, 0.0, 0.0, 0.0];
     }
     u
@@ -446,8 +446,10 @@ struct GpuPart {
     radius: f32,
     /// What the shader reads of the part, as it was uploaded (`record_of` makes the frame's record of it).
     uniform: PartUniform,
-    /// How far the part is moved from where it was uploaded.
+    /// How far the part is moved from where it was uploaded, and how it is turned before that (about a point: a
+    /// follower turned with the character between updates, [`Scene::move_follow_turned`]).
     shift: Vec3,
+    turn: Mat4,
     /// The model part this draw came from, and its texture (what a reused part must match: see `Renderer::reupload`).
     source: usize,
     texture: Option<(u32, u32)>,
@@ -457,11 +459,11 @@ struct GpuPart {
     faces: u8,
     /// On the first part of a watched mesh's instance: the mesh's sphere and what the decision covers.
     lod: Option<Lod>,
-    /// A character's part (the overlay or a follower) under temporal anti-aliasing: its shift when last drawn and whether it
-    /// had moved then (none until its motion is first written: see `Renderer::draw`).
-    drawn: std::cell::Cell<Option<(Vec3, bool)>>,
-    /// A character's part: its shift when the last frame was drawn (the same as now without the anti-aliasing).
-    before: std::cell::Cell<Vec3>,
+    /// A character's part (the overlay or a follower) under temporal anti-aliasing: its move ([`GpuPart::moved`]) when last
+    /// drawn and whether it had moved then (none until its motion is first written: see `Renderer::draw`).
+    drawn: std::cell::Cell<Option<(Mat4, bool)>>,
+    /// A character's part: its move when the last frame was drawn (the same as now without the anti-aliasing).
+    before: std::cell::Cell<Mat4>,
 }
 
 /// The original's `LODManager` (displaysystem `lodmanager.rs`, its globals at 0x100ae1a4) on one instance of a statel mesh:
@@ -474,6 +476,13 @@ struct Lod {
     members: usize,
     low: Vec<usize>,
     far: std::cell::Cell<bool>,
+}
+
+impl GpuPart {
+    /// What the part's move does to it: its turn, then its shift.
+    fn moved(&self) -> Mat4 {
+        Mat4::from_translation(self.shift) * self.turn
+    }
 }
 
 /// How far the player may go from where the shadow map was last drawn before it is drawn again (m), and how much the sun may
@@ -850,10 +859,18 @@ impl Scene {
     }
 
     /// Moves the followers by `delta` (world, Z up) from where they were uploaded.
-    pub fn move_follow(&mut self, _gpu: &Gpu, delta: Vec3) {
-        // (the frame that draws them makes their records from the shift: `record_of`)
+    pub fn move_follow(&mut self, gpu: &Gpu, delta: Vec3) {
+        self.move_follow_turned(gpu, delta, Vec3::ZERO, 0.0);
+    }
+
+    /// Turns the followers by `angle` radians about the vertical through `pivot` (world, Z up; positive turns +X towards
+    /// +Y), then moves them by `delta`, from where they were uploaded: the character turned and moved on between updates.
+    pub fn move_follow_turned(&mut self, _gpu: &Gpu, delta: Vec3, pivot: Vec3, angle: f32) {
+        let turn = if angle == 0.0 { Mat4::IDENTITY } else { Mat4::from_translation(pivot) * Mat4::from_rotation_z(angle) * Mat4::from_translation(-pivot) };
+        // (the frame that draws them makes their records from the move: `record_of`)
         for part in &mut self.follow {
             part.shift = delta;
+            part.turn = turn;
         }
     }
 
@@ -2046,7 +2063,7 @@ impl Renderer {
                 center,
                 radius,
                 uniform,
-                shift: Vec3::ZERO,
+                shift: Vec3::ZERO, turn: Mat4::IDENTITY,
                 source: index,
                 texture: key,
                 low_only: false,
@@ -2199,7 +2216,7 @@ impl Renderer {
                     let material = &model.parts[index].material;
                     let mut uniform = PartUniform { model: world, colour: [d[0], d[1], d[2], 1.0], flags: [view.is_some() as u32 as f32, (material.ignore_alpha as u32 + material.alpha_lights as u32) as f32, no_fog(material), 0.0], previous_model: world, motion: [0.0; 4], tint: NO_TINT, blend: blend_of(material) };
                     blend_by_texture(&mut uniform, material, see_through);
-                    Some(GpuPart { vertices: vb.clone(), vertex_id: *vertex_id, base_vertex: packed.base_vertex, indices: ib.clone(), index_id: *index_id, first_index: packed.first_index, index_count: packed.count, geometry: packed.id, characters: false, bind: packed.bind.clone(), center, radius, uniform, shift: Vec3::ZERO, source: index, texture: model.parts[index].material.textures.first().copied(), low_only: low_parts.contains(&index), faces: faces_of(material.two_sided, &m), lod: None, drawn: Default::default(), before: Default::default() })
+                    Some(GpuPart { vertices: vb.clone(), vertex_id: *vertex_id, base_vertex: packed.base_vertex, indices: ib.clone(), index_id: *index_id, first_index: packed.first_index, index_count: packed.count, geometry: packed.id, characters: false, bind: packed.bind.clone(), center, radius, uniform, shift: Vec3::ZERO, turn: Mat4::IDENTITY, source: index, texture: model.parts[index].material.textures.first().copied(), low_only: low_parts.contains(&index), faces: faces_of(material.two_sided, &m), lod: None, drawn: Default::default(), before: Default::default() })
                 })
                 .collect()
         };
@@ -2536,9 +2553,9 @@ impl Renderer {
             // with where they were the last frame, and all of them are marked as animating of themselves (their vertices
             // are uploaded anew as they move, which the matrices don't show).
             for part in scene.overlay.iter().chain(&scene.follow) {
-                let last = part.drawn.get();
-                part.before.set(last.map_or(part.shift, |(s, _)| s));
-                part.drawn.set(Some((part.shift, last.is_some_and(|(s, _)| s != part.shift))));
+                let (last, now) = (part.drawn.get(), part.moved());
+                part.before.set(last.map_or(now, |(s, _)| s));
+                part.drawn.set(Some((now, last.is_some_and(|(s, _)| s != now))));
             }
         } else {
             if let Some(t) = self.taa.as_mut() {
@@ -2546,7 +2563,7 @@ impl Renderer {
             }
             for part in scene.overlay.iter().chain(&scene.follow) {
                 part.drawn.set(None);
-                part.before.set(part.shift);
+                part.before.set(part.moved());
             }
         }
         // The frame's draws. The shadow map's, when it is drawn anew: anything that can throw a shadow into the box, within

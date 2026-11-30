@@ -1775,3 +1775,8 @@ are about real key and button timing). One character unless said.
 - [ ] **1** A Fixer with a submachine gun in either hand uses Cluster Bullets or Homing Permorpha Bullets: they are used, with no "unable to perform this action" line. With no SMG in hand (or a rifle) the line comes as in the original.
 - [ ] **1** Two free places in the inventory, a corpse with five items: click all five quickly. Two come in, the others say "Inventory full" and stay in the corpse.
 - [ ] **2** The same with auto loot on (`/setoption auto_loot on`): a corpse with more items than free places fills the free places and says "Inventory full" once.
+
+## Turning between the world's updates (2026-11-30)
+
+- [ ] **1** At 144 fps (or the highest the screen takes), hold the right button and turn with the mouse, standing and running: the character and the camera turn smoothly, with no steps, and the running character does not jump sideways or back.
+- [ ] **2** The same with the turn keys, standing and running; then stunned (or dead) with the right button held: the character does not turn on screen.

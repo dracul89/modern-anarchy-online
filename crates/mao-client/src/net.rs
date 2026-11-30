@@ -9581,6 +9581,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
         let profile = std::env::var_os("MAO_PROFILE").is_some();
         let mut fake_done = false;
         let mut last_own = (start, Instant::now());
+        let mut last_own_heading = (0.0f32, Instant::now());
         // (where we told the server we were, the last few seconds: a report of ours echoed back is one of these)
         let mut told: std::collections::VecDeque<([f32; 3], Instant)> = std::collections::VecDeque::new();
         // (flying, the vehicle's elevation goes into the reports' rotation)
@@ -12862,6 +12863,15 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     [(position[0] - last_own.0[0]) / dt, 0.0, (position[2] - last_own.0[2]) / dt]
                 };
                 last_own = (position, last_tick);
+                // (and how fast the turn keys turn it, for the window to turn the body and the camera on between updates as
+                // it moves them on; the mouse's steering it reads itself, `Update::own_steerable`)
+                let own_turn = if keys.turn == 0 || keys.face.is_some() {
+                    0.0
+                } else {
+                    let dt = last_tick.duration_since(last_own_heading.1).as_secs_f32().max(0.001);
+                    ((heading - last_own_heading.0 + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI) / dt
+                };
+                last_own_heading = (heading, last_tick);
                 if profile && built.elapsed() > Duration::from_millis(4) {
                     eprintln!("[profile] overlay_model {:?} ({} parts, {} instances)", built.elapsed(), model.parts.len(), model.instances.len());
                 }
@@ -12988,6 +12998,8 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     model,
                     own_model,
                     own_velocity,
+                    own_turn,
+                    own_steerable: !(state.own_dead || state.playfield_stopped.is_some() || state.own_stunned()),
                     own_time: Some(last_tick),
                     casters,
                     character_parts,

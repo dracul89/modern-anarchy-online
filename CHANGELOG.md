@@ -11,6 +11,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - Fixed: a perk on a shortcut bar or a hotbar showed no recharge after it was used. Its slot now fades and counts down the seconds left, as weapon special attacks and the Actions window already did
 - New: the skins' "Perk Actions" menus work: the game's own skin's in its Command menu, and the AOU skins' in their Other menu and their control center's perk button. Each lists your perk actions with their icons and the seconds left on one that is recharging; a click uses a perk, and a perk dragged out of the menu goes onto a shortcut bar or a hotbar. They were empty and hidden before
 
+### Turning
+
+- Fixed: turning with the mouse (or the turn keys) looked laggy at high frame rates, and the character's facing jumped as you moved. Your character and the camera turned only when the game's picture of the world was rebuilt, thirty times a second; they now turn at every frame, and the running character is carried on the way it now faces
+
 ## 0.1.15 (2026-11-29)
 
 A Mac left with its screen asleep no longer runs out of memory; the launcher can be read in macOS's light mode; two

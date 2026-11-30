@@ -146,6 +146,11 @@ pub struct Update {
     /// (units a second, server coordinates) for the prediction.
     pub own_model: Model,
     pub own_velocity: [f32; 3],
+    /// How fast the turn keys turn the character (radians a second, the way the heading grows), for the same prediction.
+    pub own_turn: f32,
+    /// Whether the mouse's steering turns the character now (not dead, stunned or in a stopped playfield): while it
+    /// does, the window draws the body and the camera at the heading the mouse has steered to, between updates.
+    pub own_steerable: bool,
     /// When the character was at `own`: the network thread's step that put it there (none: as the update arrives).
     pub own_time: Option<std::time::Instant>,
     /// The characters' meshes, for their blob shadows (`blobshadow.rs`).
@@ -765,6 +770,13 @@ struct App {
     own_base: [f32; 3],
     own_velocity: [f32; 3],
     own_at: std::time::Instant,
+    /// The update's turn of the keys and whether the mouse steers the character now (`Update::own_turn`,
+    /// `Update::own_steerable`), and how far the frame turns the body on from the update's heading (`own_turned`).
+    own_turn: f32,
+    own_steerable: bool,
+    follow_turn: f32,
+    /// The heading the mouse's steering has the character at, while it steers.
+    steered_to: Option<f32>,
     ground: Option<(std::sync::Arc<mao_formats::terrain::Terrain>, f32)>,
     zones: Option<std::sync::Arc<mao_formats::zones::Zones>>,
     collision: Option<std::sync::Arc<mao_formats::collision::Collision>>,
@@ -1161,7 +1173,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: std::env::var("MAO_CAMERA_SCRIPT").ok().map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: std::env::var("MAO_CAMERA_SCRIPT").ok().map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -1262,6 +1274,26 @@ fn ground_on_line(from: mao_render::glam::Vec3, along: mao_render::glam::Vec3, h
 /// taken twice and the offset grew with every drag (the tester's "can't turn sharply, character continues to drift").
 fn steered_face(face: Option<f32>, heading: f32, across: f32) -> f32 {
     face.unwrap_or(heading) + across
+}
+
+/// How far the frame turns the player's own body (and the camera behind it) on from the heading the last update drew it
+/// at, `ahead` seconds after that update (radians, the way the heading grows): to the heading the mouse has steered to
+/// (`face`) while the character takes the steering, else on at the turn keys' rate. The network thread sends its picture
+/// of the world thirty times a second; until 2026-11-30 the body and the camera turned only with it, in steps a mouse's
+/// steering made plain at a high frame rate, and the position, carried on along the update's motion, went off the new way
+/// with every update (a player's "very laggy as soon as I move, the character's orientation moves as well" at 144 fps).
+fn own_turned(heading: f32, face: Option<f32>, steerable: bool, turn: f32, ahead: f32) -> f32 {
+    match face {
+        Some(face) if steerable => (face - heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI,
+        _ => turn * ahead,
+    }
+}
+
+/// The update's motion (x, _, z of the server's frame) turned by `by` radians as the heading turns: a forward motion along
+/// the heading stays along the turned heading (`net::vehicle_step` walks along `(sin, cos)` of the heading).
+fn turned_motion(v: [f32; 3], by: f32) -> [f32; 3] {
+    let (s, c) = by.sin_cos();
+    [v[0] * c + v[2] * s, v[1], v[2] * c - v[0] * s]
 }
 
 fn heading_from_yaw(yaw: f32) -> f32 {
@@ -2471,6 +2503,7 @@ impl ApplicationHandler for App {
                         if let Some(p) = update.own {
                             self.own_base = p;
                             self.own_velocity = update.own_velocity;
+                            (self.own_turn, self.own_steerable) = (update.own_turn, update.own_steerable);
                             // (from when the character was there, not from when the update is read, a frame or two later:
                             // see `Update::own_time`)
                             self.own_at = update.own_time.unwrap_or_else(std::time::Instant::now);
@@ -2487,9 +2520,22 @@ impl ApplicationHandler for App {
                     if self.hud.position.is_some() {
                         let ahead = self.own_at.elapsed().as_secs_f32().min(0.12);
                         let [x, y, z] = self.own_base;
-                        let [vx, _, vz] = self.own_velocity;
+                        // (turned on as the mouse or the keys turn it since: `own_turned`; the body about its feet)
+                        // (the mouse's steering let go: the character stays at the heading it was steered to, which the
+                        // network thread has taken, rather than going back to the last update's for a moment)
+                        match self.keys.face {
+                            Some(face) => self.steered_to = Some(face),
+                            None => {
+                                if let Some(face) = self.steered_to.take().filter(|_| self.own_steerable) {
+                                    self.heading = face;
+                                }
+                            }
+                        }
+                        // (the keys' turn only while a turn key is still held here: let go, it stops at the update's heading)
+                        self.follow_turn = own_turned(self.heading, self.keys.face, self.own_steerable, if self.keys.turn != 0 { self.own_turn } else { 0.0 }, ahead);
+                        let [vx, _, vz] = turned_motion(self.own_velocity, self.follow_turn);
                         let (px, pz) = (x + vx * ahead, z + vz * ahead);
-                        w.scene.move_follow(&w.gpu, mao_render::glam::Vec3::new(vx * ahead, vz * ahead, 0.0));
+                        w.scene.move_follow_turned(&w.gpu, mao_render::glam::Vec3::new(vx * ahead, vz * ahead, 0.0), mao_render::glam::Vec3::new(x, z, y), -self.follow_turn);
                         self.follow_shift = [vx * ahead, vz * ahead, 0.0];
                         // (and its name tag with it: `nametag::Tag::own`)
                         for t in self.hud.nameplates.iter_mut().filter(|t| t.own) {
@@ -2615,8 +2661,11 @@ impl ApplicationHandler for App {
                         static PER_FRAME: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
                         let per_frame = *PER_FRAME.get_or_init(|| std::env::var_os("MAO_CAMERA_PER_FRAME").is_some());
                         let local = self.look_target.update(if per_frame { 1.0 } else { dt * crate::camera::ORIGINAL_FPS }, attractor.map(|a| crate::camera::rotate_y(a, -self.heading)), self.steering.is_first_person(), no_bob);
+                        // (the attractor stands as the update posed the body, at `self.heading`; the body is drawn turned on
+                        // by `follow_turn`, and the camera goes with it)
+                        let shown_heading = self.heading + self.follow_turn;
                         let look = {
-                            let t = crate::camera::rotate_y(local, self.heading);
+                            let t = crate::camera::rotate_y(local, shown_heading);
                             [px + t[0], y + t[1], pz + t[2]]
                         };
                         let ground = self.ground.clone();
@@ -2672,7 +2721,7 @@ impl ApplicationHandler for App {
                                 best.map(|(_, at)| at)
                             });
                         }
-                        let (eye, at) = self.steering.update(dt, look, self.heading, speed, inputs, &mut surface);
+                        let (eye, at) = self.steering.update(dt, look, shown_heading, speed, inputs, &mut surface);
                         // (the own body: not drawn in first person unless `ShowMyCharacter` is on, N3.dll's
                         // `n3VisualDynel_t::Run` 0x10019927; else faded as the camera nears its head, `own_fade`)
                         self.own_alpha = if self.steering.is_first_person() && !crate::prefs::get("ShowMyCharacter").is_some_and(|v| v != 0.0) {
@@ -2722,7 +2771,8 @@ impl ApplicationHandler for App {
                     self.wind_at = std::time::Instant::now();
                     crate::effects::set_wind(self.wind.now(), self.wind.smooth());
                     let ahead = self.own_at.elapsed().as_secs_f32().min(0.12);
-                    let own_feet = [self.own_base[0] + self.own_velocity[0] * ahead, self.own_base[2] + self.own_velocity[2] * ahead, self.own_base[1]];
+                    let own_motion = turned_motion(self.own_velocity, self.follow_turn);
+                    let own_feet = [self.own_base[0] + own_motion[0] * ahead, self.own_base[2] + own_motion[2] * ahead, self.own_base[1]];
                     let mut sparks = Vec::new();
                     let mut shells = Vec::new();
                     // (the lightning's flashes and bolts, with the environment's textures 0 and 7 as their sheets)
@@ -2776,7 +2826,7 @@ impl ApplicationHandler for App {
                     };
                     for (id, own, at, heading, body, auras) in &self.auras {
                         let feet = if *own && self.hud.position.is_some() { own_feet } else { *at };
-                        let heading = if *own { self.heading } else { *heading };
+                        let heading = if *own { self.heading + self.follow_turn } else { *heading };
                         // (moving forward: over a tenth of a second at least, faster than 0.5 a second along the facing, as
                         // FUN_10112580 asks the vehicle for a speed above 0 forwards)
                         let motion = {
@@ -3916,6 +3966,30 @@ mod camera_tests {
         // (a first movement starts from the character's heading; the next ones from where the steering has it)
         assert_eq!(steered_face(None, 1.0, 0.25), 1.25);
         assert_eq!(steered_face(Some(2.0), 1.0, -0.5), 1.5);
+    }
+
+    /// Between updates the own body is drawn turned on to the heading the mouse steered to (or on at the turn keys'
+    /// rate): turned about its feet in the renderer's frame (x, z, y of the server's) the way the network thread's
+    /// rotation for that heading turns it, and its motion along the turned heading.
+    #[test]
+    fn the_body_turns_on_between_updates_as_the_heading_does() {
+        use mao_render::glam::{Mat4, Quat, Vec3};
+        let (heading, by) = (0.7f32, 0.3f32);
+        // (a point of the body, from its feet, as the rotation the network thread gives a heading turns it)
+        let posed = |h: f32| {
+            let r = mao_net::n3::pitched_rotation(h, 0.0);
+            let g = Quat::from_xyzw(r[0], r[1], r[2], r[3]) * Vec3::new(0.3, 1.2, 0.8);
+            Vec3::new(g.x, g.z, g.y)
+        };
+        let turned = Mat4::from_rotation_z(-by).transform_point3(posed(heading));
+        assert!((turned - posed(heading + by)).length() < 1e-5, "{turned:?} {:?}", posed(heading + by));
+        // (forward is along (sin, cos) of the heading, `net::vehicle_step`)
+        let v = turned_motion([2.0 * heading.sin(), 0.0, 2.0 * heading.cos()], by);
+        assert!((v[0] - 2.0 * (heading + by).sin()).abs() < 1e-5 && (v[2] - 2.0 * (heading + by).cos()).abs() < 1e-5, "{v:?}");
+        // (the mouse's heading the short way round; not taken while the character cannot be steered; else the keys' rate)
+        assert!((own_turned(3.0, Some(-3.0), true, 0.0, 0.05) - (std::f32::consts::TAU - 6.0)).abs() < 1e-5);
+        assert!((own_turned(1.0, Some(2.0), false, 0.5, 0.1) - 0.05).abs() < 1e-6);
+        assert!((own_turned(1.0, None, true, 2.0, 0.1) - 0.2).abs() < 1e-6);
     }
 
     /// `VehicleForwardUpdate`'s rule: the mouse pitches a flyer up to just short of straight up or down and never over; a
