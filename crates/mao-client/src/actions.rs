@@ -147,9 +147,32 @@ pub fn set_lock(stat: u32, seconds: f32) {
     }
 }
 
-/// What is left of an action's lock and its whole length, in seconds: a special attack's by its skill.
+/// What is left of an action's lock and its whole length, in seconds: a special attack's by its skill, a perk action's
+/// by the perk lock its use started (`set_perk_locks`).
 pub fn lock_left(id: u32) -> Option<(f32, f32)> {
-    skill_lock_left(number_of(id).filter(|n| ATTACKS.contains(n))?)
+    match number_of(id).filter(|n| ATTACKS.contains(n)) {
+        Some(skill) => skill_lock_left(skill),
+        None => perk_lock_left(id),
+    }
+}
+
+/// The perk actions' locks as the network thread last told them, by the perks' templates: when each is free again and
+/// how long it runs in all.
+static PERK_LOCKS: std::sync::Mutex<Vec<(u32, std::time::Instant, f32)>> = std::sync::Mutex::new(Vec::new());
+
+/// The perk actions as the network thread describes them, each with its lock's end (`PerkAction::free_at`): what the
+/// shortcut bars and the hotbars show a perk's slot faded by, with the time left over it, as the Actions window shows
+/// the perk. (Until 2026-11-30 only the special attacks' locks were asked for, and a perk on a bar showed no timer.)
+pub fn set_perk_locks(perks: &[PerkAction]) {
+    let mut locks = PERK_LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    *locks = perks.iter().filter_map(|p| p.free_at.map(|(until, total)| (p.template, until, total))).collect();
+}
+
+/// What is left of a perk action's lock and its whole length, in seconds, by the perk's template.
+fn perk_lock_left(template: u32) -> Option<(f32, f32)> {
+    let locks = PERK_LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    let &(_, until, total) = locks.iter().find(|l| l.0 == template)?;
+    Some((until.saturating_duration_since(std::time::Instant::now()).as_secs_f32(), total)).filter(|l| l.0 > 0.0)
 }
 
 /// What is left of a skill's lock and its whole length, in seconds: any skill the server has locked (First Aid and
@@ -699,6 +722,20 @@ mod tests {
         // (backstab, which goes beside a weapon's sneak attack: its own template)
         let more = describe_specials(&db, &textures, &[SNEAK_ATTACK, BACKSTAB]);
         assert_eq!(more.iter().map(|s| (s.template, s.name.as_str())).collect::<Vec<_>>(), [(0x1f83a, "Sneak Attack"), (0x32ba3, "Backstab")]);
+    }
+
+    /// A perk action's lock, as the network thread tells it with the perk list, is what a bar's slot holding the perk
+    /// asks for; a perk that is free has none, and a new list replaces the old.
+    #[test]
+    fn a_perk_on_a_bar_shows_its_lock() {
+        let perk = |template: u32, free_at: Option<(std::time::Instant, f32)>| PerkAction { template, name: String::new(), description: String::new(), icon: None, lock: Some(201), free_at };
+        let soon = std::time::Instant::now() + std::time::Duration::from_secs(25);
+        set_perk_locks(&[perk(0x374d7, Some((soon, 25.0))), perk(0x374d8, None)]);
+        let (left, total) = lock_left(0x374d7).unwrap();
+        assert!(left > 24.0 && left <= 25.0 && total == 25.0);
+        assert_eq!(lock_left(0x374d8), None);
+        set_perk_locks(&[perk(0x374d7, None)]);
+        assert_eq!(lock_left(0x374d7), None);
     }
 
     /// `MAO_GAME`: the perk action the 2026-10-31 capture lists as `0x374d7`, number `0x2850`, code `QUBS`, is Quick Bash, whose

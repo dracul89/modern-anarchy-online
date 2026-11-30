@@ -2263,6 +2263,7 @@ impl ApplicationHandler for App {
                             self.hud.programs = programs;
                         }
                         if let Some(perks) = u.perk_actions.take() {
+                            crate::actions::set_perk_locks(&perks);
                             self.hud.perk_actions = perks;
                         }
                         for (what, flag, name) in u.duel.drain(..) {
