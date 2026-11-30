@@ -6,6 +6,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+## 0.1.16 (2026-11-30)
+
+Turning with the mouse is smooth at high frame rates; perks on shortcut bars show their recharge, and the skins'
+Perk Actions menus work.
+
 ### Perks
 
 - Fixed: a perk on a shortcut bar or a hotbar showed no recharge after it was used. Its slot now fades and counts down the seconds left, as weapon special attacks and the Actions window already did
@@ -14,6 +19,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 ### Turning
 
 - Fixed: turning with the mouse (or the turn keys) looked laggy at high frame rates, and the character's facing jumped as you moved. Your character and the camera turned only when the game's picture of the world was rebuilt, thirty times a second; they now turn at every frame, and the running character is carried on the way it now faces
+
+### Not yet seen in a live game
+
+The turning fix. It was checked by tests of the drawn body and camera against the heading, not by a player at 144
+frames a second.
 
 ## 0.1.15 (2026-11-29)
 
