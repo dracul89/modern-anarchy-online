@@ -698,6 +698,35 @@ mod tests {
         assert!((p[1] - (y * 0.99 + 0.018)).abs() < 1e-5, "{p:?}");
     }
 
+    /// `UseNoBobCamera` on a running character: the head's bob (here 6 cm up and down, twice a second, at 144 frames a
+    /// second) moves the look target without it and leaves it still with it; a bigger move (sitting down: the head 0.7
+    /// lower) is followed with it on too, and the chase stops within 0.01 of the head.
+    #[test]
+    fn no_bob_holds_the_look_target_through_the_heads_bob() {
+        let fps = 144.0;
+        let run = |no_bob: bool| {
+            let mut t = LookTarget::default();
+            t.update(1.0, Some([0.0, 1.6, 0.0]), true, false);
+            let (mut low, mut high) = (f32::MAX, f32::MIN);
+            for i in 0..(3.0 * fps) as usize {
+                let y = 1.6 + 0.06 * (i as f32 / fps * 2.0 * std::f32::consts::TAU).sin();
+                let p = t.update(ORIGINAL_FPS / fps, Some([0.0, y, 0.0]), false, no_bob);
+                if i as f32 >= fps {
+                    (low, high) = (low.min(p[1]), high.max(p[1]));
+                }
+            }
+            (t, high - low)
+        };
+        let (_, swing) = run(false);
+        assert!(swing > 0.03, "without no-bob the look target bobs: {swing}");
+        let (mut t, swing) = run(true);
+        assert_eq!(swing, 0.0, "with no-bob it is still");
+        for _ in 0..(10.0 * fps) as usize {
+            t.update(ORIGINAL_FPS / fps, Some([0.0, 0.9, 0.0]), false, true);
+        }
+        assert!((t.local[1] - 0.9).abs() <= 0.0101 && !t.chasing, "{:?}", t.local);
+    }
+
     /// The look target's smoothing does not depend on the frame rate: after the same time it is at the same place at 60,
     /// 120 and 240 frames a second, and a head that bobs moves it as little at 240 as at 60.
     #[test]
