@@ -102,6 +102,7 @@ mod loginviews;
 mod look;
 mod layout;
 mod charprefs;
+mod prefsimport;
 mod loot;
 mod houses;
 mod places;
@@ -1147,6 +1148,12 @@ fn run(args: &[String]) -> Result<(), String> {
     // `install <folder>`, `patch <folder>`: the game's files from Funcom's servers (installcmd.rs).
     if let Some(result) = installcmd::run(args) {
         return result;
+    }
+    // `prefs-import [folder]`: the original client's preferences brought over (prefsimport.rs).
+    if let [word, rest @ ..] = args {
+        if word == "prefs-import" {
+            return prefsimport::run(rest);
+        }
     }
     // `controller [seconds]`: what the client reads of a controller, said as it changes (gamepad.rs).
     if let [word, rest @ ..] = args {

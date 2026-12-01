@@ -431,6 +431,11 @@ struct Dialog {
     picture: String,
     /// The game folder's field as it was last checked, and what the check said.
     checked: Option<(String, Result<String, String>)>,
+    /// The folder to import the original client's preferences from (`prefsimport.rs`), and what the last import said.
+    import_from: String,
+    imported: Option<Result<String, String>>,
+    /// An import under way (on a thread of its own: thousands of small files, some seconds).
+    importing: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
 }
 
 enum Closed {
@@ -463,7 +468,77 @@ impl Dialog {
                 _ => String::new(),
             },
             checked: None,
+            import_from: crate::prefsimport::default_source().map(|p| p.display().to_string()).unwrap_or_default(),
+            imported: None,
+            importing: None,
         }
+    }
+
+    /// The original client's preferences: where from, Browse, Import (done at once, not by OK), and what it did.
+    fn original_prefs(&mut self, ui: &mut egui::Ui) {
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.strong("The original client's preferences");
+            ui.label("Window places, chat windows, keys, scripts and settings from the original client's folder on this computer, or Browse to a copy. The old files here go to a backup folder.");
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.import_from).desired_width(270.0).hint_text("the original's Prefs folder, or a folder above it"));
+                if ui.button("Browse").clicked() {
+                    let mut picker = rfd::FileDialog::new().set_title("The original client's preferences");
+                    if Path::new(self.import_from.trim()).is_dir() {
+                        picker = picker.set_directory(self.import_from.trim());
+                    }
+                    if let Some(folder) = picker.pick_folder() {
+                        self.import_from = folder.display().to_string();
+                        self.imported = None;
+                    }
+                }
+                if ui.add_enabled(!self.import_from.trim().is_empty() && self.importing.is_none(), egui::Button::new("Import")).clicked() {
+                    let sure = rfd::MessageDialog::new()
+                        .set_level(rfd::MessageLevel::Warning)
+                        .set_title("Modern Anarchy Online: Import")
+                        .set_description(format!("Import the original client's preferences from {}?\n\nThe characters found there take the original's window places and settings; this client's earlier files are kept in a backup folder.", self.import_from.trim()))
+                        .set_buttons(rfd::MessageButtons::YesNo)
+                        .show();
+                    if sure == rfd::MessageDialogResult::Yes {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let (from, settings) = (PathBuf::from(self.import_from.trim()), Settings::path());
+                        std::thread::spawn(move || {
+                            let _ = tx.send(crate::prefsimport::import(&from, &settings).map(|report| report.text()));
+                        });
+                        self.importing = Some(rx);
+                        self.imported = None;
+                    }
+                }
+            });
+            if let Some(rx) = &self.importing {
+                match rx.try_recv() {
+                    Ok(result) => {
+                        self.imported = Some(result);
+                        self.importing = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.imported = Some(Err("The import stopped without a word".to_string()));
+                        self.importing = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Importing...");
+                        });
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                    }
+                }
+            }
+            match &self.imported {
+                Some(Ok(text)) => {
+                    ui.colored_label(egui::Color32::from_rgb(120, 200, 120), text);
+                }
+                Some(Err(why)) => {
+                    ui.colored_label(egui::Color32::from_rgb(230, 120, 90), why);
+                }
+                None => {}
+            }
+        });
     }
 
     /// The text fields into the copies (a field that is no number keeps what was there).
@@ -702,6 +777,7 @@ impl Dialog {
                 }
             });
         });
+        self.original_prefs(ui);
         ui.group(|ui| {
             ui.set_width(ui.available_width());
             ui.strong("Folders");

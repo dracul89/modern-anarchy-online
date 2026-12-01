@@ -135,7 +135,12 @@ pub fn seed_in(settings: &Path, character: u32, files: &[&str]) -> Vec<String> {
         return Vec::new();
     }
     let mut copied = Vec::new();
+    // (a character imported from the original's preferences takes its window places from there: `prefsimport.rs`)
+    let imported = own.join(crate::prefsimport::MARK).is_file();
     for name in files {
+        if imported && crate::prefsimport::TAKEN_OVER.contains(name) {
+            continue;
+        }
         let (shared, mine) = (settings.with_file_name(name), own.join(name));
         if !mine.exists() && shared.is_file() && std::fs::copy(&shared, &mine).is_ok() {
             copied.push(name.to_string());

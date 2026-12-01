@@ -1780,3 +1780,9 @@ are about real key and button timing). One character unless said.
 
 - [ ] **1** At 144 fps (or the highest the screen takes), hold the right button and turn with the mouse, standing and running: the character and the camera turn smoothly, with no steps, and the running character does not jump sideways or back.
 - [ ] **2** The same with the turn keys, standing and running; then stunned (or dead) with the right button held: the character does not turn on screen.
+
+## Importing the original client's preferences (2026-11-30)
+
+- [ ] Launcher, Settings, GUI page: Import with the original's folder filled in asks first, shows Importing... and then what it took (66 characters and 91 account settings on the developer's computer, about 30 s)
+- [ ] A character imported plays with the original's window places, docks, rollup area and chat windows, and its option settings (hotbars, NCU target windows, ...)
+- [ ] Browse to a Prefs folder copied from another computer: the import finds it, and the windows come from the copy with the original's own folder renamed away

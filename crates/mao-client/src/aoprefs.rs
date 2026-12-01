@@ -62,19 +62,31 @@ const NAMES: &[(&str, &str)] = &[
     ("CompassWindowConfig", "compass"),
 ];
 
-/// The `Prefs` folders of the original's installs: `MAO_AO_PREFS`, else each `%LOCALAPPDATA%/Funcom/Anarchy
-/// Online/*/Anarchy Online/Prefs`.
+/// The `Prefs` folders of the original's installs: `MAO_AO_PREFS`, else those imported beside the settings
+/// (`prefsimport.rs`), then each `%LOCALAPPDATA%/Funcom/Anarchy Online/*/Anarchy Online/Prefs`.
 fn prefs_roots() -> Option<Vec<PathBuf>> {
     Some(match std::env::var("MAO_AO_PREFS") {
         Ok(dir) => vec![PathBuf::from(dir)],
         Err(_) => {
-            let local = std::env::var("LOCALAPPDATA").ok()?;
-            let base = Path::new(&local).join("Funcom/Anarchy Online");
-            let mut hashes: Vec<PathBuf> = std::fs::read_dir(&base).ok()?.flatten().map(|e| e.path()).collect();
-            hashes.sort();
-            hashes.into_iter().map(|h| h.join("Anarchy Online/Prefs")).collect()
+            let mut roots = imported_roots();
+            if let Some(local) = std::env::var_os("LOCALAPPDATA")
+                && let Ok(entries) = std::fs::read_dir(Path::new(&local).join("Funcom/Anarchy Online"))
+            {
+                let mut hashes: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+                hashes.sort();
+                roots.extend(hashes.into_iter().map(|h| h.join("Anarchy Online/Prefs")));
+            }
+            if roots.is_empty() {
+                return None;
+            }
+            roots
         }
     })
+}
+
+/// The `Prefs` folders imported beside the settings (none in the tests and the previews).
+fn imported_roots() -> Vec<PathBuf> {
+    if crate::charprefs::detached() { Vec::new() } else { crate::prefsimport::imported_roots(&crate::settings::Settings::path()) }
 }
 
 /// The Prefs folder and the character's own `derived/Char<id>` folder in it, when the original has played the
@@ -129,8 +141,11 @@ pub fn character_prefs(character: u32) -> Option<PathBuf> {
     let roots: Vec<PathBuf> = match std::env::var("MAO_AO_PREFS") {
         Ok(dir) => vec![PathBuf::from(dir)],
         Err(_) => {
-            let local = std::env::var("LOCALAPPDATA").ok()?;
-            folders(&Path::new(&local).join("Funcom/Anarchy Online")).iter().flat_map(|hash| folders(hash)).map(|install| install.join("Prefs")).collect()
+            let mut roots = imported_roots();
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                roots.extend(folders(&Path::new(&local).join("Funcom/Anarchy Online")).iter().flat_map(|hash| folders(hash)).map(|install| install.join("Prefs")));
+            }
+            roots
         }
     };
     character_prefs_in(&roots, character)

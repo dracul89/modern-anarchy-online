@@ -6,6 +6,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Settings
+
+- New: Import on the launcher's settings (GUI page), and `mao-client prefs-import [folder]`, bring your preferences over from the original client: its folder on this computer, or one you pick (another computer's, a backup, an install's Prefs folder). Window places, docks, the rollup area, chat windows, keys and scripts are read from the copy kept beside the settings, so they stay when the original is gone; the option settings of the account and of each character are taken over. Each character found takes the original's window places again; the files of this client's that are replaced go to a backup folder beside the settings
+
 ## 0.1.16 (2026-11-30)
 
 Turning with the mouse is smooth at high frame rates; perks on shortcut bars show their recharge, and the skins'
