@@ -6,6 +6,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+## 0.1.17 (2026-12-02)
+
+Your settings travel: keep them in a cloud drive's folder for every computer, back them up and restore them, bring
+them over from the original client, and window places that fit any screen size.
+
 ### Settings
 
 - New: Import on the launcher's settings (Files page), and `mao-client prefs-import [folder]`, bring your preferences over from the original client: its folder on this computer, or one you pick (another computer's, a backup, an install's Prefs folder). Window places, docks, the rollup area, chat windows, keys and scripts are read from the copy kept beside the settings, so they stay when the original is gone; the option settings of the account and of each character are taken over. Each character found takes the original's window places again; the files of this client's that are replaced go to a backup folder beside the settings
@@ -13,6 +18,15 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - New: backups. Back up... saves every setting (not the display's) as one .zip file you can keep or carry anywhere, and Restore... puts one back (the settings it replaces are backed up first). A backup is also made by itself at each game start when something changed, and before a restore, an import or a move; the newest 10 of each are kept, listed under The automatic backups. From the command line: `mao-client backup [file]`, `mao-client restore <file>`
 - Window places fit any screen: each window, the shortcut bars, the hotbars and the corner map are kept by the screen edge they are nearest (or the middle), so a layout made on a wide monitor comes up right on a laptop, and the windows go with the edges when the game's window is resized or the interface size changes. Places saved before keep their old points until the window is next moved
 
+### Security
+
+- The library the in-game web pages keep their cookies with is updated (cookie 0.18.3) for a published advisory: private cookie nonces could repeat in processes that fork
+
+### Not yet seen in a live game
+
+All of the settings changes. The import, the moves, the backups and restores were tried from the command line on
+copies of real settings, two pretend computers sharing one folder, and the Files page was pictured; nobody has yet
+clicked them in the launcher, used a real OneDrive folder, or played a layout on a smaller screen.
 
 ## 0.1.16 (2026-11-30)
 
