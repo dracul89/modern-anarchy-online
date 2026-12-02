@@ -216,7 +216,7 @@ pub fn ago(seen: u64, now: u64) -> String {
 
 /// The folder of the characters' files: `items` beside the settings.
 pub fn folder() -> PathBuf {
-    crate::settings::Settings::path().parent().map_or_else(|| PathBuf::from("items"), |d| d.join("items"))
+    crate::settings::Settings::local_path().parent().map_or_else(|| PathBuf::from("items"), |d| d.join("items"))
 }
 
 /// A character's file: its name and the dimension's port, so that two dimensions' characters of one name have two.

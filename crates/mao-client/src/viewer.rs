@@ -1080,7 +1080,7 @@ pub(crate) fn keep_on_screen(window: &Window) {
 /// The file of the framed window's kept place, beside the settings: the original's `DisplayXPos` / `DisplayYPos`
 /// distributed values (MainPrefs.xml / LoginPrefs.xml, -1 and -1 by default), one `name = value` line each.
 fn place_file() -> std::path::PathBuf {
-    Settings::path().with_file_name("display.ini")
+    Settings::local_file("display.ini")
 }
 
 /// The kept place's text: `DisplayXPos` and `DisplayYPos`.
@@ -3302,7 +3302,7 @@ impl ApplicationHandler for App {
                         let (day, time) = crate::chatlog::stamp(now);
                         format!("{}-{}", day.trim_end_matches(".txt"), time.replace(':', ""))
                     });
-                    let dir = Settings::path().with_file_name("screenshots");
+                    let dir = Settings::local_file("screenshots");
                     let path = dir.join(format!("{name}.png"));
                     let saved = std::fs::create_dir_all(&dir).is_ok() && image::save_buffer(&path, &pixels, width, height, image::ColorType::Rgba8).is_ok();
                     // (the picture's notes, `shotnotes`: where it was taken and what the server said of the characters' looks)
@@ -3405,7 +3405,7 @@ impl ApplicationHandler for App {
                             }
                             if w.page.is_none() {
                                 if let Some(request) = ui.browser.request.clone() {
-                                    let data = crate::settings::Settings::path().parent().map_or_else(|| std::path::PathBuf::from("Browser"), |d| d.join("Browser"));
+                                    let data = crate::settings::Settings::local_path().parent().map_or_else(|| std::path::PathBuf::from("Browser"), |d| d.join("Browser"));
                                     match crate::browser::Page::open(&w.window, &request, bounds, data, ui.browser.event_sink()) {
                                         Ok(page) => w.page = Some(page),
                                         Err(e) => {

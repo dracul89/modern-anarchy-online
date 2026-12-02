@@ -140,7 +140,7 @@ pub struct Hotbars {
     pub current: usize,
     /// Where the bar sits (the middle of its bottom edge, in points; `None` = bottom centre) and whether it is
     /// laid out vertically.
-    pub pos: Option<[f32; 2]>,
+    pub pos: Option<crate::layout::Spot>,
     pub vertical: bool,
     /// Presses waiting for something to become ready: (bar, slot).
     queued: VecDeque<(usize, usize)>,
@@ -233,9 +233,9 @@ impl Hotbars {
 /// One line per slot: `bar.slot = item 123 6.0 icon 456 Health Stim | attack 2.0`.
 pub fn to_text(bars: &Hotbars) -> String {
     let mut out = String::from("; Hotbars: bar.slot = action | action ...   (an action: `item <id> <cooldown> <icon or -> <name>` or `attack <cooldown>`)\n");
-    if let Some([x, y]) = bars.pos {
-        out += &format!("layout = {x:.0} {y:.0} {}
-", if bars.vertical { "vertical" } else { "horizontal" });
+    if let Some(spot) = bars.pos {
+        out += &format!("layout = {} {}
+", spot.text(), if bars.vertical { "vertical" } else { "horizontal" });
     } else if bars.vertical {
         out += "layout = - - vertical
 ";
@@ -270,10 +270,11 @@ pub fn from_text(text: &str) -> Hotbars {
         let line = line.trim();
         let Some((place, list)) = line.split_once('=') else { continue };
         if place.trim() == "layout" {
-            let words: Vec<&str> = list.split_whitespace().collect();
-            if let [x, y, how] = words.as_slice() {
-                bars.pos = x.parse().ok().zip(y.parse().ok()).map(|(x, y)| [x, y]);
-                bars.vertical = *how == "vertical";
+            // (`x y [edges] how`: the middle of the bar's foot, kept by the screen's edges, `layout::Spot`)
+            let mut words: Vec<&str> = list.split_whitespace().collect();
+            if let Some(how) = words.pop() {
+                bars.pos = crate::layout::Spot::take(&mut words);
+                bars.vertical = how == "vertical";
             }
             continue;
         }
@@ -435,10 +436,13 @@ mod tests {
     #[test]
     fn the_layout_is_kept() {
         let mut b = Hotbars::default();
-        b.pos = Some([400.0, 300.0]);
+        b.pos = Some(crate::layout::Spot { at: [-20.0, -62.0], edges: Some([crate::layout::Edge::Middle, crate::layout::Edge::End]) });
         b.vertical = true;
         let back = from_text(&to_text(&b));
-        assert_eq!((back.pos, back.vertical), (Some([400.0, 300.0]), true));
+        assert_eq!((back.pos, back.vertical), (b.pos, true));
         assert_eq!(from_text(&to_text(&Hotbars::default())).pos, None);
+        // (a file from before: the screen's points as they were)
+        let old = from_text("layout = 400 300 horizontal\n");
+        assert_eq!((old.pos, old.vertical), (Some(crate::layout::Spot::absolute([400.0, 300.0])), false));
     }
 }

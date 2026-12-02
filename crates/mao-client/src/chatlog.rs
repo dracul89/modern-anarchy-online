@@ -43,7 +43,7 @@ pub fn append(line: &Line) {
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let (file, time) = stamp(now);
-    let dir = crate::settings::Settings::path().with_file_name("chat");
+    let dir = crate::settings::Settings::local_file("chat");
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }

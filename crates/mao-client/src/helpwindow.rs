@@ -89,7 +89,7 @@ pub fn settings_text() -> String {
 
 /// Where the sites' pages are kept: `help` beside the settings (`MAO_HELP_DIR` puts it elsewhere, for trying things).
 pub fn help_dir() -> PathBuf {
-    std::env::var_os("MAO_HELP_DIR").map(PathBuf::from).unwrap_or_else(|| crate::settings::Settings::path().parent().map_or_else(|| PathBuf::from("help"), |d| d.join("help")))
+    std::env::var_os("MAO_HELP_DIR").map(PathBuf::from).unwrap_or_else(|| crate::settings::Settings::local_path().parent().map_or_else(|| PathBuf::from("help"), |d| d.join("help")))
 }
 
 /// What the answering thread sends: the answer as far as it is written, then how it ended.

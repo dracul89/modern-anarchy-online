@@ -2590,7 +2590,7 @@ fn shortcut_layer(ctx: &egui::Context, bars: &mut crate::shortcutbar::ShortcutBa
         // (no place kept: where the original's own file for the character has the bar (`Containers/ShortcutBar_<n>.xml`'s
         // `WindowFrame`, `aoprefs.rs`), else stacked up from the bottom left)
         let first = crate::layout::saved(&format!("ShortcutBar_{b}")).unwrap_or(egui::pos2(screen.left(), screen.bottom() - 250.0 - b as f32 * 40.0));
-        let at = bars.bars[b].pos.map_or(first, |p| egui::pos2(p[0], p[1]));
+        let at = bars.bars[b].pos.map_or(first, |p| p.pos(screen));
         let at = egui::pos2(at.x.clamp(screen.left(), (screen.right() - size.x).max(screen.left())), at.y.clamp(screen.top(), (screen.bottom() - size.y).max(screen.top())));
         egui::Area::new(egui::Id::unique(("shortcutbar", b))).fixed_pos(at).order(egui::Order::Middle).show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -2641,7 +2641,7 @@ fn shortcut_layer(ctx: &egui::Context, bars: &mut crate::shortcutbar::ShortcutBa
             // 2026-11-25 a double click turned it and a locked bar could not be moved.)
             if strip_response.dragged() {
                 let moved = at + strip_response.drag_delta();
-                bars.bars[b].pos = Some([moved.x, moved.y]);
+                bars.bars[b].pos = Some(crate::layout::Spot::on(moved, egui::Rect::from_min_size(moved, size), screen));
             }
             if strip_response.drag_stopped() {
                 requests.shortcuts_changed = true;
@@ -2809,7 +2809,7 @@ fn hotbar_layer(ctx: &egui::Context, bars: &mut Hotbars, gear: &mut GearWindow, 
     let bar = bars.current;
     // Drag it by its frame or the grip; the button beside the bar numbers turns it between horizontal and vertical.
     let screen = ctx.content_rect();
-    let pos = bars.pos.map_or(egui::pos2(screen.center().x, screen.bottom() - 62.0), |p| egui::pos2(p[0], p[1]));
+    let pos = bars.pos.map_or(egui::pos2(screen.center().x, screen.bottom() - 62.0), |p| p.pos(screen));
     let pos = egui::pos2(pos.x.clamp(screen.left() + 20.0, screen.right() - 20.0), pos.y.clamp(screen.top() + 60.0, screen.bottom()));
     let vertical = bars.vertical;
     let mut rotate = false;
@@ -3019,12 +3019,12 @@ fn hotbar_layer(ctx: &egui::Context, bars: &mut Hotbars, gear: &mut GearWindow, 
     // Where the bar was dropped (or turned) is kept.
     let rect = area.response.rect;
     if area.response.dragged() || area.response.drag_stopped() {
-        bars.pos = Some([rect.center().x, rect.bottom()]);
+        bars.pos = Some(crate::layout::Spot::on(egui::pos2(rect.center().x, rect.bottom()), rect, ctx.content_rect()));
         requests.hotbars_changed = area.response.drag_stopped();
     }
     if rotate {
         bars.vertical = !bars.vertical;
-        bars.pos = Some(bars.pos.unwrap_or([rect.center().x, rect.bottom()]));
+        bars.pos = Some(bars.pos.unwrap_or_else(|| crate::layout::Spot::on(egui::pos2(rect.center().x, rect.bottom()), rect, ctx.content_rect())));
         requests.hotbars_changed = true;
     }
     // While something is being dragged, say what to do with it (not for an inventory item in hand: a bar slot is

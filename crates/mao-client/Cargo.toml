@@ -40,6 +40,9 @@ rfd = "=0.15.4"
 ureq = { version = "=2.12.1", default-features = false }
 # (what a site sends compressed is opened before its addresses are rewritten)
 flate2 = "1.1.10"
+# (the settings' backups: `settingsfolder.rs`. The version the help assistant's model crates bring, with deflate
+# through the flate2 above.)
+zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2"] }
 # (controllers: an Xbox-style pad, a Steam Deck's own; `gamepad.rs`. On Linux it builds against libudev.)
 gilrs = "0.11"
 

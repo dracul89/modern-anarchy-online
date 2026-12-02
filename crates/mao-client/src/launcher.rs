@@ -380,7 +380,7 @@ impl Launcher {
         // (the game's own lines go to `game-log.txt` beside the settings, the run before kept as `game-log.previous.txt`:
         // what the game says of a playfield, an error or, with `[debug] log_messages`, the server's messages. Nothing of
         // the account is in it: the name and password are in the process's environment only.)
-        let log = crate::settings::Settings::path().with_file_name("game-log.txt");
+        let log = crate::settings::Settings::local_file("game-log.txt");
         let _ = std::fs::rename(&log, log.with_file_name("game-log.previous.txt"));
         if let Ok(file) = std::fs::File::create(&log)
             && let Ok(second) = file.try_clone()
@@ -390,6 +390,13 @@ impl Launcher {
         if crate::settings::Settings::load().log_messages {
             command.env("MAO_TRACE", "1");
         }
+        // (the settings as the game finds them, in the automatic backups: none when nothing changed since the last,
+        // `settingsfolder.rs`; on a thread of its own, as the game starts)
+        std::thread::spawn(|| {
+            if let Err(e) = crate::settingsfolder::auto_backup("start", true) {
+                eprintln!("no backup of the settings at the game's start: {e}");
+            }
+        });
         let child = command.spawn().map_err(|e| e.to_string())?;
         Ok(Entering { child, marker, ticket, loading: false, since: std::time::Instant::now() })
     }

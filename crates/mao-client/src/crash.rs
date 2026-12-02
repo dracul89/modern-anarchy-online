@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 fn dir() -> PathBuf {
-    let settings = crate::settings::Settings::path();
+    let settings = crate::settings::Settings::local_path();
     settings.parent().map(|p| p.to_path_buf()).filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| PathBuf::from("."))
 }
 

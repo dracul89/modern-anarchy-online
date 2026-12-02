@@ -274,6 +274,10 @@ fn stamp() -> String {
 
 /// Imports the original's preferences from `source` into the settings beside `settings` (`mao.ini`'s path).
 pub fn import(source: &Path, settings: &Path) -> Result<Report, String> {
+    // (the settings as they were, in the automatic backups too: `settingsfolder.rs`)
+    if let Err(e) = crate::settingsfolder::auto_backup("before-import", false) {
+        return Err(format!("No backup of the settings could be made first: {e}"));
+    }
     import_at(source, settings, &stamp())
 }
 

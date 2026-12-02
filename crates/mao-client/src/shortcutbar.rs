@@ -23,7 +23,7 @@ pub struct Bar {
     /// Upright (`bar_orientation` not 0).
     pub vertical: bool,
     /// Where the bar's top left is, in points (none: its first place).
-    pub pos: Option<[f32; 2]>,
+    pub pos: Option<crate::layout::Spot>,
 }
 
 impl Default for Bar {
@@ -132,7 +132,7 @@ fn parse_action(text: &str) -> Option<Action> {
 pub fn to_text(bars: &ShortcutBars) -> String {
     let mut out = format!("; Shortcut bars: bar <n> = page orientation x y; <bar>.<page>.<slot> = item|special|nano <id> <icon> <name>, social|macro <id> <name>\nprimary = {}\n", bars.primary + 1);
     for (n, b) in bars.bars.iter().enumerate() {
-        let pos = b.pos.map_or("- -".to_string(), |[x, y]| format!("{x:.0} {y:.0}"));
+        let pos = b.pos.map_or("- -".to_string(), |s| s.text());
         out += &format!("bar {} = {} {} {pos}\n", n + 1, b.page + 1, if b.vertical { "vertical" } else { "horizontal" });
         for (k, cell) in b.cells.iter().enumerate() {
             if let Some(action) = cell {
@@ -155,7 +155,8 @@ pub fn from_text(text: &str) -> ShortcutBars {
             let b = &mut bars.bars[n - 1];
             b.page = words.first().and_then(|p| p.parse::<usize>().ok()).filter(|p| (1..=PAGES).contains(p)).map_or(0, |p| p - 1);
             b.vertical = words.get(1) == Some(&"vertical");
-            b.pos = words.get(2).and_then(|x| x.parse().ok()).zip(words.get(3).and_then(|y| y.parse().ok())).map(|(x, y)| [x, y]);
+            // (`x y [edges]`: the bar's top left, kept by the screen's edges, `layout::Spot`)
+            b.pos = crate::layout::Spot::take(&mut words.get(2..).unwrap_or_default().to_vec());
         } else {
             let parts: Vec<usize> = key.split('.').filter_map(|p| p.trim().parse().ok()).collect();
             if let [bar, page, slot] = parts[..]
@@ -319,7 +320,8 @@ mod tests {
         let mut bars = ShortcutBars::first_run(Some(2));
         bars.primary = 1;
         bars.bars[1].vertical = true;
-        bars.bars[1].pos = Some([12.0, 300.0]);
+        bars.bars[1].pos = Some(crate::layout::Spot { at: [12.0, -300.0], edges: Some([crate::layout::Edge::Start, crate::layout::Edge::End]) });
+        bars.bars[2].pos = Some(crate::layout::Spot::absolute([40.0, 700.0]));
         bars.bars[1].page = 4;
         bars.bars[1].cells[47] = Some(Action::Nano { id: 75000, name: "Heal".into(), icon: None });
         bars.bars[2].cells[0] = Some(Action::Item { id: 291043, name: "Health and Nano Stim".into(), icon: Some(17) });

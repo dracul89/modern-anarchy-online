@@ -291,8 +291,9 @@ pub struct AutoMap {
     pub zoom: f32,
     /// Where the overlay is panned to from the character (world units).
     pan: [f32; 2],
-    /// Where the corner map's top left is (kept in `automap.ini`); `None` is the top right of the window.
-    pub mini_at: Option<[f32; 2]>,
+    /// Where the corner map's top left is (kept in `automap.ini` by the screen's edges, `layout::Spot`); `None` is the
+    /// top right of the window.
+    pub mini_at: Option<crate::layout::Spot>,
     /// The corner map's diameter in points (kept with its place; dragged at its lower right, or Ctrl and the wheel).
     pub mini_size: f32,
     /// The playfield's ground from above (the original's playfield map): the picture waiting to be a texture, the
@@ -355,10 +356,10 @@ fn position_path() -> std::path::PathBuf {
     crate::charprefs::file("automap.ini")
 }
 
-fn load_position() -> Option<[f32; 2]> {
+/// The corner map's place: the file's first line, `x y [edges]`.
+fn load_position() -> Option<crate::layout::Spot> {
     let text = std::fs::read_to_string(position_path()).ok()?;
-    let v: Vec<f32> = text.lines().next()?.split_whitespace().filter_map(|t| t.parse().ok()).collect();
-    (v.len() >= 2).then(|| [v[0], v[1]])
+    crate::layout::Spot::take(&mut text.lines().next()?.split_whitespace().collect())
 }
 
 /// The corner map's diameter as saved (`Size <n>`, a line of the map's file), else 220.
@@ -372,12 +373,12 @@ fn load_land_control() -> bool {
 }
 
 /// The corner map's place and the land-control button, saved together.
-fn save_prefs(at: Option<[f32; 2]>, land_control: bool, size: f32) {
+fn save_prefs(at: Option<crate::layout::Spot>, land_control: bool, size: f32) {
     let path = position_path();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let place = at.map(|at| format!("{:.0} {:.0}\n", at[0], at[1])).unwrap_or_default();
+    let place = at.map(|at| format!("{}\n", at.text())).unwrap_or_default();
     let _ = std::fs::write(path, format!("{place}RenderLandControlData {}\nSize {size:.0}\n", land_control as u8));
 }
 
@@ -906,7 +907,7 @@ impl AutoMap {
             // the handle at its lower right, or Ctrl and the wheel).
             let size = self.mini_size.clamp(120.0, 600.0);
             // (left of the rollup column when windows are docked there)
-            let at = self.mini_at.map_or(egui::pos2(screen.right() - size - 12.0 - crate::rollup::column_width(), 44.0), |p| egui::pos2(p[0], p[1]));
+            let at = self.mini_at.map_or(egui::pos2(screen.right() - size - 12.0 - crate::rollup::column_width(), 44.0), |p| p.pos(screen));
             let at = egui::pos2(at.x.clamp(screen.left(), (screen.right() - size).max(screen.left())), at.y.clamp(screen.top(), (screen.bottom() - size).max(screen.top())));
             let mut resized = false;
             let area = egui::Area::new(egui::Id::unique("automap-mini")).order(egui::Order::Background).current_pos(at).movable(true).show(ctx, |ui| {
@@ -954,10 +955,10 @@ impl AutoMap {
                 grip.on_hover_text("Drag to size the map (Ctrl and the wheel too)");
             });
             if area.response.dragged() || area.response.drag_stopped() {
-                let min = area.response.rect.min;
-                self.mini_at = Some([min.x, min.y]);
+                let rect = area.response.rect;
+                self.mini_at = Some(crate::layout::Spot::on(rect.min, rect, screen));
                 if area.response.drag_stopped() {
-                    save_prefs(Some([min.x, min.y]), self.land_control, self.mini_size);
+                    save_prefs(self.mini_at, self.land_control, self.mini_size);
                 }
             }
             if resized {

@@ -103,6 +103,7 @@ mod look;
 mod layout;
 mod charprefs;
 mod prefsimport;
+mod settingsfolder;
 mod loot;
 mod houses;
 mod places;
@@ -1153,6 +1154,11 @@ fn run(args: &[String]) -> Result<(), String> {
     if let [word, rest @ ..] = args {
         if word == "prefs-import" {
             return prefsimport::run(rest);
+        }
+        // `settings-folder [folder | --home]`, `backup [file]`, `restore <file>`: the settings moved to a folder of
+        // the player's choosing, and their backups (settingsfolder.rs).
+        if ["settings-folder", "backup", "restore"].contains(&word.as_str()) {
+            return settingsfolder::run(word, rest);
         }
     }
     // `controller [seconds]`: what the client reads of a controller, said as it changes (gamepad.rs).

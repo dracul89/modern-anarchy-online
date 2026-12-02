@@ -87,7 +87,7 @@ pub fn page_address(game: &Path) -> Option<String> {
 
 /// Where the copy of the list is kept: beside the settings.
 pub fn cache_path() -> PathBuf {
-    crate::settings::Settings::path().with_file_name("dimensions.txt")
+    crate::settings::Settings::local_file("dimensions.txt")
 }
 
 /// Downloads the list's text (plain HTTP, as the original asks for it) within `timeout`.
@@ -145,7 +145,7 @@ pub fn page_number(text: &str) -> u32 {
 
 impl Prefs {
     pub fn path() -> PathBuf {
-        crate::settings::Settings::path().with_file_name("launcher.ini")
+        crate::settings::Settings::local_file("launcher.ini")
     }
 
     pub fn from_text(text: &str) -> Prefs {

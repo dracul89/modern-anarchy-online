@@ -436,6 +436,10 @@ struct Dialog {
     imported: Option<Result<String, String>>,
     /// An import under way (on a thread of its own: thousands of small files, some seconds).
     importing: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
+    /// A move of the settings' folder, a backup or a restore under way (`settingsfolder.rs`, on a thread of its own),
+    /// whether the settings shown here are read again when it is done (they changed under them), and what it said.
+    folder_task: Option<(std::sync::mpsc::Receiver<Result<String, String>>, bool)>,
+    folder_said: Option<Result<String, String>>,
 }
 
 enum Closed {
@@ -471,7 +475,184 @@ impl Dialog {
             import_from: crate::prefsimport::default_source().map(|p| p.display().to_string()).unwrap_or_default(),
             imported: None,
             importing: None,
+            folder_task: None,
+            folder_said: None,
         }
+    }
+
+    /// Runs a move, backup or restore on a thread of its own (`reload`: the settings shown are read again after it).
+    fn folder_job(&mut self, reload: bool, job: impl FnOnce() -> Result<String, String> + Send + 'static) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+        });
+        self.folder_task = Some((rx, reload));
+        self.folder_said = None;
+    }
+
+    /// Where the settings are kept (moved to a cloud drive's folder, or back), and their backups: made, restored, and
+    /// the automatic ones (`settingsfolder.rs`). Done at once, not by OK.
+    fn settings_folder(&mut self, ui: &mut egui::Ui) {
+        use crate::settingsfolder as sf;
+        let busy = self.folder_task.is_some();
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.strong("Where the settings are kept");
+            ui.label("Move them to a folder a cloud drive keeps (OneDrive, Dropbox, iCloud Drive) to have the same windows, bars, keys and chat on every computer that uses it. Each computer keeps its own display and graphics settings.");
+            ui.horizontal(|ui| {
+                let here = sf::current_dir();
+                let mut shown = here.display().to_string();
+                ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(300.0));
+                if ui.button("Open").clicked() {
+                    open_outside(&shown);
+                }
+            });
+            if let Some(problem) = sf::problem() {
+                ui.colored_label(egui::Color32::from_rgb(230, 120, 90), problem);
+            }
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!busy, egui::Button::new("Move to a folder...")).clicked()
+                    && let Some(folder) = rfd::FileDialog::new().set_title("The folder to keep the settings in").pick_folder()
+                {
+                    let arrival = if sf::holds_settings(&folder) {
+                        let (theirs, mine) = ("Use the settings there".to_string(), "Put this computer's there".to_string());
+                        match rfd::MessageDialog::new()
+                            .set_level(rfd::MessageLevel::Warning)
+                            .set_title("Modern Anarchy Online: Settings folder")
+                            .set_description(format!("{} holds settings already (another computer's?).\n\nUse the settings there, or put this computer's there in their place (theirs are backed up first)?", folder.display()))
+                            .set_buttons(rfd::MessageButtons::YesNoCancelCustom(theirs.clone(), mine.clone(), "Cancel".to_string()))
+                            .show()
+                        {
+                            rfd::MessageDialogResult::Custom(c) if c == theirs => Some(sf::Arrival::Take),
+                            rfd::MessageDialogResult::Custom(c) if c == mine => Some(sf::Arrival::Bring),
+                            rfd::MessageDialogResult::Yes => Some(sf::Arrival::Take),
+                            rfd::MessageDialogResult::No => Some(sf::Arrival::Bring),
+                            _ => None,
+                        }
+                    } else {
+                        let sure = rfd::MessageDialog::new()
+                            .set_title("Modern Anarchy Online: Settings folder")
+                            .set_description(format!("Keep the settings in {} from now on?\n\nThey are copied there (and a backup of them made first); this computer's display and graphics settings stay here.", folder.display()))
+                            .set_buttons(rfd::MessageButtons::YesNo)
+                            .show();
+                        (sure == rfd::MessageDialogResult::Yes).then_some(sf::Arrival::Bring)
+                    };
+                    if let Some(arrival) = arrival {
+                        self.folder_job(arrival == sf::Arrival::Take, move || sf::move_to(&folder, arrival));
+                    }
+                }
+                if sf::pointer().is_some() && ui.add_enabled(!busy, egui::Button::new("Back to this computer")).clicked() {
+                    let sure = rfd::MessageDialog::new()
+                        .set_title("Modern Anarchy Online: Settings folder")
+                        .set_description(format!("Keep the settings in this computer's own folder ({}) again?\n\nThe settings in the folder they are in now are copied back; that folder is left as it is.", sf::local_dir().display()))
+                        .set_buttons(rfd::MessageButtons::YesNo)
+                        .show();
+                    if sure == rfd::MessageDialogResult::Yes {
+                        self.folder_job(false, || sf::move_home(true));
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.strong("Backups");
+            ui.label(format!("A backup is one .zip file of every setting above (not the display's). One is made by itself at each game start when something changed, and before a restore, an import or a move; the newest {} of each are kept.", sf::KEEP));
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!busy, egui::Button::new("Back up...")).clicked() {
+                    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+                    let name = format!("mao-settings-{:04}-{:02}-{:02}.zip", now.year(), u8::from(now.month()), now.day());
+                    if let Some(file) = rfd::FileDialog::new().set_title("Back up the settings").add_filter("Backup", &["zip"]).set_file_name(&name).save_file() {
+                        self.folder_job(false, move || sf::backup_to(&file));
+                    }
+                }
+                if ui.add_enabled(!busy, egui::Button::new("Restore...")).clicked()
+                    && let Some(file) = rfd::FileDialog::new().set_title("Restore the settings from a backup").add_filter("Backup", &["zip"]).set_directory(sf::backups_dir()).pick_file()
+                {
+                    self.ask_restore(file);
+                }
+                if ui.button("Open the backups").clicked() {
+                    let dir = sf::backups_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    open_outside(&dir.display().to_string());
+                }
+            });
+            let made = sf::auto_backups();
+            if !made.is_empty() {
+                egui::CollapsingHeader::new(format!("The automatic backups ({})", made.len())).id_salt("auto-backups").show(ui, |ui| {
+                    egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                        for (file, kind) in made {
+                            ui.horizontal(|ui| {
+                                let name = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                                let when = name.split('_').take(2).collect::<Vec<_>>().join(" ");
+                                let why = match kind.as_str() {
+                                    "start" => "a game's start",
+                                    "before-restore" => "before a restore",
+                                    "before-import" => "before an import",
+                                    "before-move" => "before a move",
+                                    "replaced" => "a folder's settings replaced",
+                                    other => other,
+                                };
+                                ui.add_sized([190.0, 18.0], egui::Label::new(format!("{when}, {why}")));
+                                if ui.add_enabled(!busy, egui::Button::new("Restore")).clicked() {
+                                    self.ask_restore(file.clone());
+                                }
+                            });
+                        }
+                    });
+                });
+            }
+            if let Some((rx, reload)) = &self.folder_task {
+                match rx.try_recv() {
+                    Ok(result) => {
+                        if *reload && result.is_ok() {
+                            self.reload_settings();
+                        }
+                        self.folder_said = Some(result);
+                        self.folder_task = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.folder_said = Some(Err("It stopped without a word".to_string()));
+                        self.folder_task = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Working...");
+                        });
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                    }
+                }
+            }
+            match &self.folder_said {
+                Some(Ok(text)) => {
+                    ui.colored_label(egui::Color32::from_rgb(120, 200, 120), text);
+                }
+                Some(Err(why)) => {
+                    ui.colored_label(egui::Color32::from_rgb(230, 120, 90), why);
+                }
+                None => {}
+            }
+        });
+    }
+
+    /// Asks before a restore, then runs it.
+    fn ask_restore(&mut self, file: PathBuf) {
+        let sure = rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Warning)
+            .set_title("Modern Anarchy Online: Restore")
+            .set_description(format!("Restore the settings from {}?\n\nThe settings now are replaced (a backup of them is made first); this computer's display and graphics settings stay as they are.", file.display()))
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show();
+        if sure == rfd::MessageDialogResult::Yes {
+            self.folder_job(true, move || crate::settingsfolder::restore(&file));
+        }
+    }
+
+    /// The settings read again (a restore or another folder's changed them): what OK writes is what is there now.
+    fn reload_settings(&mut self) {
+        let settings = Settings::load();
+        self.width = settings.width.to_string();
+        self.height = settings.height.to_string();
+        self.themes = crate::theme::available(&settings.aou_mod);
+        self.settings = settings;
     }
 
     /// The original client's preferences: where from, Browse, Import (done at once, not by OK), and what it did.
@@ -777,16 +958,20 @@ impl Dialog {
                 }
             });
         });
+    }
+
+    /// The settings' files: where they are kept, their backups, the original's imported, this computer's folders.
+    fn files(&mut self, ui: &mut egui::Ui) {
+        self.settings_folder(ui);
         self.original_prefs(ui);
         ui.group(|ui| {
             ui.set_width(ui.available_width());
             ui.strong("Folders");
-            let base = Settings::path();
-            for (name, folder) in [("Settings", base.parent().map(Path::to_path_buf).unwrap_or_default()), ("Screenshots", base.with_file_name("screenshots")), ("Chat logs", base.with_file_name("chat"))] {
+            for (name, folder) in [("This computer", crate::settingsfolder::local_dir()), ("Screenshots", Settings::local_file("screenshots")), ("Chat logs", Settings::local_file("chat"))] {
                 ui.horizontal(|ui| {
-                    ui.add_sized([80.0, 18.0], egui::Label::new(name));
+                    ui.add_sized([92.0, 18.0], egui::Label::new(name));
                     let mut shown = folder.display().to_string();
-                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(230.0));
+                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(218.0));
                     if ui.button("Open").clicked() {
                         let _ = std::fs::create_dir_all(&folder);
                         open_outside(&folder.display().to_string());
@@ -822,7 +1007,7 @@ impl Dialog {
         let mut closed = None;
         egui::Window::new("Settings").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).fixed_size(egui::vec2(440.0, 520.0)).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                for (i, name) in ["Visual", "GUI", "Connection"].into_iter().enumerate() {
+                for (i, name) in ["Visual", "GUI", "Connection", "Files"].into_iter().enumerate() {
                     if ui.selectable_label(self.tab == i, name).clicked() {
                         self.tab = i;
                     }
@@ -832,7 +1017,8 @@ impl Dialog {
             egui::ScrollArea::vertical().max_height(440.0).show(ui, |ui| match self.tab {
                 0 => self.visual(ui),
                 1 => self.gui(ui),
-                _ => self.connection(ui),
+                2 => self.connection(ui),
+                _ => self.files(ui),
             });
             ui.separator();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1241,7 +1427,7 @@ pub fn limit_name(fps: u32, none: &str) -> String {
 #[cfg(any(windows, target_os = "macos"))]
 /// `loaded`: the page sets this when it has loaded (for a caller that made it out of sight, to move it in then).
 pub(crate) fn open_page(window: &Window, address: &str, bounds: wry::Rect, loaded: Option<Arc<std::sync::atomic::AtomicBool>>) -> Option<(wry::WebView, wry::WebContext)> {
-    let data = Settings::path().parent().map_or_else(|| PathBuf::from("Browser"), |d| d.join("Browser"));
+    let data = Settings::local_path().parent().map_or_else(|| PathBuf::from("Browser"), |d| d.join("Browser"));
     let mut context = wry::WebContext::new(Some(data));
     let mut builder = wry::WebViewBuilder::new_with_web_context(&mut context);
     if let Some(loaded) = loaded {
@@ -1578,10 +1764,10 @@ pub fn run(named: Option<&str>) -> Result<(), String> {
         launch.patching = true;
         launch.patch_failed = Some(patch_failed_text("Windows was not given the permission it asked for (the patcher changes the game's files, so it runs as an administrator).","Rubi-Ka", "18.8.63", &launch.local_version, game));
     }
-    // (MAO_LAUNCH_SETTINGS=<page 0-2>: the settings open at that page, for pictures)
+    // (MAO_LAUNCH_SETTINGS=<page 0-3>: the settings open at that page, for pictures)
     if let Some(tab) = std::env::var("MAO_LAUNCH_SETTINGS").ok().and_then(|v| v.parse::<usize>().ok()) {
         let mut dialog = Dialog::new(&launch.settings, &launch.prefs, Screens::default());
-        dialog.tab = tab.min(2);
+        dialog.tab = tab.min(3);
         launch.dialog = Some(dialog);
     }
     let event_loop = EventLoop::new().map_err(|e| format!("The launcher's window could not be opened: {e}"))?;

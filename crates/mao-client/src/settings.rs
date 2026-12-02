@@ -1044,7 +1044,19 @@ impl Settings {
                 shared.apply_character(&text);
             }
         }
-        if let Err(e) = std::fs::write(&path, shared.to_text()) {
+        let text = shared.to_text();
+        // (settings moved to another folder: this computer's own settings stay in this computer's folder, the rest go there)
+        let text = if crate::settingsfolder::moved_to().is_some() && !cfg!(test) {
+            let (rest, device) = Settings::split_device(&text);
+            let own = Settings::local_file(crate::settingsfolder::DEVICE_FILE);
+            if let Err(e) = std::fs::write(&own, format!("; this computer's own settings (the rest are in {})\n{device}", path.display())) {
+                eprintln!("can't save this computer's settings to {}: {e}", own.display());
+            }
+            rest
+        } else {
+            text
+        };
+        if let Err(e) = std::fs::write(&path, text) {
             eprintln!("can't save the settings to {}: {e}", path.display());
         }
     }
@@ -1142,9 +1154,20 @@ remember_pet_names = {}
         keys && CHARACTER_SETTINGS.iter().all(|name| has(name))
     }
 
-    /// Where the file is: `MAO_SETTINGS`, else `mao.ini` here if it exists, else
-    /// in the user's config folder.
+    /// Where the file is: in the folder the settings were moved to ([`crate::settingsfolder`]: a cloud folder, kept
+    /// in this computer's own folder's `settings-folder.txt`) when there is one and it is there, else
+    /// [`Settings::local_path`].
     pub fn path() -> PathBuf {
+        match crate::settingsfolder::moved_to() {
+            Some(dir) => dir.join("mao.ini"),
+            None => Settings::local_path(),
+        }
+    }
+
+    /// This computer's own settings file, whatever folder the settings were moved to: `MAO_SETTINGS`, else `mao.ini`
+    /// here if it exists, else in the user's config folder. Beside it are the files that belong to this computer
+    /// ([`Settings::local_file`]).
+    pub fn local_path() -> PathBuf {
         if let Ok(p) = std::env::var("MAO_SETTINGS") {
             return PathBuf::from(p);
         }
@@ -1156,12 +1179,57 @@ remember_pet_names = {}
         base.map(|b| b.join("ModernAnarchyOnline").join("mao.ini")).unwrap_or(here)
     }
 
+    /// A file of this computer's own beside [`Settings::local_path`] (the logs, the caches, the web pages' data, the
+    /// display's settings when the rest were moved: [`crate::settingsfolder::LOCAL`]).
+    pub fn local_file(name: &str) -> PathBuf {
+        Settings::local_path().with_file_name(name)
+    }
+
+    /// The settings text with the settings of this computer's (its display, graphics device and game folder:
+    /// [`crate::settingsfolder::is_device_setting`]) taken out, and those settings by themselves.
+    pub fn split_device(text: &str) -> (String, String) {
+        let (mut shared, mut device, mut section) = (String::new(), String::new(), String::new());
+        // (a comment goes with the setting under it)
+        let mut pending = String::new();
+        for raw in text.lines() {
+            let line = raw.trim();
+            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                section = name.trim().to_ascii_lowercase();
+                shared += &std::mem::take(&mut pending);
+                continue;
+            }
+            if line.is_empty() || line.starts_with(';') {
+                pending += raw;
+                pending.push('\n');
+                continue;
+            }
+            let key = line.split_once('=').map_or("", |(k, _)| k).trim().to_ascii_lowercase();
+            let out = if crate::settingsfolder::is_device_setting(&section, &key) { &mut device } else { &mut shared };
+            let header = format!("[{section}]\n");
+            if !section.is_empty() && !out.contains(&header) {
+                *out += &header;
+            }
+            *out += &std::mem::take(&mut pending);
+            *out += raw;
+            out.push('\n');
+        }
+        if !pending.trim().is_empty() {
+            shared += &pending;
+        }
+        (shared, device)
+    }
+
     /// The settings from the file (written with the defaults if there is none),
     /// then the command line's `--window-mode`, `--width` and `--height`.
     pub fn load() -> Settings {
         let path = Settings::path();
+        // (settings moved to another folder: this computer's own display, graphics device and game folder over them)
+        let device = crate::settingsfolder::moved_to().and_then(|_| std::fs::read_to_string(Settings::local_file(crate::settingsfolder::DEVICE_FILE)).ok());
         let mut settings = match std::fs::read_to_string(&path) {
-            Ok(text) => Settings::from_text(&text),
+            Ok(text) => Settings::from_text(&match &device {
+                Some(own) => format!("{text}\n{own}"),
+                None => text,
+            }),
             Err(_) => {
                 let defaults = Settings::default();
                 if let Some(dir) = path.parent() {

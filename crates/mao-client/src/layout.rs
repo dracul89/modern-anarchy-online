@@ -16,6 +16,16 @@
 //! original keeps in a window's config are in `tabs.ini` beside it (`name tab`, by the config's name): the perk window's
 //! `PerkWindowConfig` `SelectedTab` (FUN_10064a67), the wear and inspect windows' `WearViewConfig` / `InspectViewConfig`
 //! `selected_tab` (FUN_100e1ce0). The research window keeps only its place (`ResearchConfig`, FUN_100f5461).
+//!
+//! A place is kept so that it fits any screen ([`Spot`]: the players' wish of 2026-12-02, to carry their layout from
+//! one computer to another): its x as a distance from the left edge, the middle or the right edge, whichever the
+//! window's middle was nearest (in thirds of the screen), and its y from the top, the middle or the bottom alike
+//! (`Skills 12 -340 LB`: 12 from the left, 340 above the bottom). A window by the right edge stays by it on a
+//! narrower screen, a bar at the bottom stays at the bottom; when the game's window changes its size the windows
+//! go with its edges at once. A place of a file written before (`name x y`) is the screen's points as they were,
+//! and is kept so from the next time the window moves. (The original keeps its frames in its display's pixels; its
+//! frames are scaled to this window, `aoprefs.rs`.) The shortcut bars, the smart hotbars and the corner map keep
+//! their places the same way (`shortcutbars.ini`, `hotbar.ini`, `automap.ini`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -33,8 +43,133 @@ pub fn kept(name: &str) -> bool {
     !FIXED.contains(&name) && !crate::chrome::DIALOGS.contains(&name)
 }
 
+/// Which side of the screen a place is measured from, across or down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    /// The left or the top.
+    Start,
+    Middle,
+    /// The right or the bottom.
+    End,
+}
+
+impl Edge {
+    /// The edge nearest a window's middle at `centre` on a side `length` long: in its first third the start, in its
+    /// last the end, else the middle.
+    fn nearest(centre: f32, length: f32) -> Edge {
+        if centre < length / 3.0 {
+            Edge::Start
+        } else if centre > length * 2.0 / 3.0 {
+            Edge::End
+        } else {
+            Edge::Middle
+        }
+    }
+
+    fn origin(self, start: f32, length: f32) -> f32 {
+        match self {
+            Edge::Start => start,
+            Edge::Middle => start + length / 2.0,
+            Edge::End => start + length,
+        }
+    }
+}
+
+/// A place on the screen kept so that it fits another screen: a distance from the edges (or the middle) the window
+/// was nearest, across and down. Without the edges: a place kept before, the screen's points as they were.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub at: [f32; 2],
+    pub edges: Option<[Edge; 2]>,
+}
+
+impl Spot {
+    /// A place in the screen's points as they are (the files' places from before: `name x y`).
+    pub fn absolute(at: [f32; 2]) -> Spot {
+        Spot { at, edges: None }
+    }
+
+    /// The `point` of a window (its top left, or for a bar the middle of its foot) that covers `rect` on `screen`,
+    /// measured from the edges nearest the window's middle.
+    pub fn on(point: egui::Pos2, rect: egui::Rect, screen: egui::Rect) -> Spot {
+        let edges = [Edge::nearest(rect.center().x - screen.left(), screen.width()), Edge::nearest(rect.center().y - screen.top(), screen.height())];
+        Spot { at: [point.x - edges[0].origin(screen.left(), screen.width()), point.y - edges[1].origin(screen.top(), screen.height())], edges: Some(edges) }
+    }
+
+    /// The place on `screen`.
+    pub fn pos(&self, screen: egui::Rect) -> egui::Pos2 {
+        match self.edges {
+            None => egui::pos2(self.at[0], self.at[1]),
+            Some([x, y]) => egui::pos2(self.at[0] + x.origin(screen.left(), screen.width()), self.at[1] + y.origin(screen.top(), screen.height())),
+        }
+    }
+
+    /// `x y` and the edges (`LT`, `RB`, `CC` ...), as the files keep it.
+    pub fn text(&self) -> String {
+        let (x, y) = (self.at[0].round(), self.at[1].round());
+        match self.edges {
+            None => format!("{x} {y}"),
+            Some([a, b]) => format!("{x} {y} {}{}", ["L", "C", "R"][a as usize], ["T", "C", "B"][b as usize]),
+        }
+    }
+
+    /// The edges' word (`RB`), if it is one.
+    fn edges_of(word: &str) -> Option<[Edge; 2]> {
+        let mut letters = word.chars();
+        let x = match letters.next()? {
+            'L' => Edge::Start,
+            'C' => Edge::Middle,
+            'R' => Edge::End,
+            _ => return None,
+        };
+        let y = match letters.next()? {
+            'T' => Edge::Start,
+            'C' => Edge::Middle,
+            'B' => Edge::End,
+            _ => return None,
+        };
+        letters.next().is_none().then_some([x, y])
+    }
+
+    /// A place from the end of a line's words (`x y` or `x y RB`), taking them off.
+    pub fn take(words: &mut Vec<&str>) -> Option<Spot> {
+        let edges = words.last().and_then(|w| Spot::edges_of(w));
+        let keep = words.len();
+        if edges.is_some() {
+            words.pop();
+        }
+        let parsed = (|| {
+            let y: f32 = words.pop()?.parse().ok()?;
+            let x: f32 = words.pop()?.parse().ok()?;
+            (x.is_finite() && y.is_finite()).then_some([x, y])
+        })();
+        match parsed {
+            Some(at) => Some(Spot { at, edges }),
+            None => {
+                words.truncate(keep.min(words.len()));
+                None
+            }
+        }
+    }
+}
+
+/// The lines of a layout file: `name x y [edges]` (the name may hold spaces).
+pub fn parse_spots(text: &str) -> BTreeMap<String, Spot> {
+    text.lines()
+        .filter_map(|line| {
+            let mut words: Vec<&str> = line.split_whitespace().collect();
+            let spot = Spot::take(&mut words)?;
+            (!words.is_empty()).then(|| (words.join(" "), spot))
+        })
+        .collect()
+}
+
+pub fn render_spots(spots: &BTreeMap<String, Spot>) -> String {
+    spots.iter().map(|(name, s)| format!("{name} {}\n", s.text())).collect()
+}
+
 struct Layout {
-    spots: BTreeMap<String, [f32; 2]>,
+    spots: BTreeMap<String, Spot>,
     /// `sizes.ini`: the sizes of the windows the player can size, and which of the windows shown are such.
     sizes: BTreeMap<String, [f32; 2]>,
     sizable: BTreeSet<String>,
@@ -51,6 +186,9 @@ struct Layout {
     /// The windows that asked for a place while the screen's size was not yet known (egui's first frames report a
     /// 10000-point screen): moved to the original's frame once it is.
     pending: BTreeSet<String>,
+    /// The windows with a place kept by the screen's edges that asked for it before the screen's size was known: moved
+    /// to it once it is.
+    waiting: BTreeSet<String>,
     /// The windows shown since the client started (their places are noted each frame).
     shown: BTreeSet<String>,
     loaded: bool,
@@ -63,7 +201,7 @@ struct Layout {
     lists_dirty: bool,
 }
 
-static LAYOUT: Mutex<Layout> = Mutex::new(Layout { spots: BTreeMap::new(), sizes: BTreeMap::new(), sizable: BTreeSet::new(), sizes_dirty: false, original: None, character: None, screen: [0.0; 2], auto: BTreeSet::new(), relocate: BTreeSet::new(), pending: BTreeSet::new(), shown: BTreeSet::new(), loaded: false, dirty: false, written: None, tabs: None, lists: None, lists_dirty: false });
+static LAYOUT: Mutex<Layout> = Mutex::new(Layout { spots: BTreeMap::new(), sizes: BTreeMap::new(), sizable: BTreeSet::new(), sizes_dirty: false, original: None, character: None, screen: [0.0; 2], auto: BTreeSet::new(), relocate: BTreeSet::new(), pending: BTreeSet::new(), waiting: BTreeSet::new(), shown: BTreeSet::new(), loaded: false, dirty: false, written: None, tabs: None, lists: None, lists_dirty: false });
 
 fn path() -> std::path::PathBuf {
     crate::charprefs::file("layout.ini")
@@ -106,8 +244,14 @@ pub fn saved(name: &str) -> Option<egui::Pos2> {
     }
     let mut layout = LAYOUT.lock().unwrap();
     load(&mut layout);
-    if let Some(p) = layout.spots.get(name) {
-        return Some(egui::pos2(p[0], p[1]));
+    if let Some(spot) = layout.spots.get(name).copied() {
+        if spot.edges.is_some() && !screen_known(&layout) {
+            if !name.is_empty() {
+                layout.waiting.insert(name.to_string());
+            }
+            return None;
+        }
+        return Some(on_screen(spot.pos(screen_rect(&layout)), &layout));
     }
     if !name.is_empty() && !screen_known(&layout) {
         layout.pending.insert(name.to_string());
@@ -123,21 +267,36 @@ pub fn spot(name: &str) -> Option<egui::Pos2> {
     }
     let mut layout = LAYOUT.lock().unwrap();
     load(&mut layout);
-    layout.spots.get(name).map(|p| egui::pos2(p[0], p[1]))
+    let spot = layout.spots.get(name).copied()?;
+    (spot.edges.is_none() || screen_known(&layout)).then(|| on_screen(spot.pos(screen_rect(&layout)), &layout))
+}
+
+/// The screen as the places are measured on it (its size in points, from the top left).
+fn screen_rect(layout: &Layout) -> egui::Rect {
+    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(layout.screen[0], layout.screen[1]))
+}
+
+/// A window's top left kept where some of the window shows (a place from a larger screen).
+fn on_screen(at: egui::Pos2, layout: &Layout) -> egui::Pos2 {
+    if !screen_known(layout) {
+        return at;
+    }
+    let [w, h] = layout.screen;
+    egui::pos2(at.x.clamp(0.0, (w - 60.0).max(0.0)), at.y.clamp(0.0, (h - 30.0).max(0.0)))
 }
 
 /// Reads the files, once.
 fn load(layout: &mut Layout) {
     if !layout.loaded {
         layout.loaded = true;
-        layout.spots = std::fs::read_to_string(path()).map(|t| parse(&t)).unwrap_or_default();
+        layout.spots = std::fs::read_to_string(path()).map(|t| parse_spots(&t)).unwrap_or_default();
         // (the four bars of the control center were lying bars under the screen's top until 2026-11-11 and are the
         // original's upright ones since: a place kept for the old ones is dropped once, so that they stand in the wings)
         if !layout.spots.contains_key(UPRIGHT_BARS) {
             for name in ["CCHealthBarConfig", "CCNanoBarConfig", "CCXPBarConfig", "CCAlienXPBarConfig"] {
                 layout.spots.remove(name);
             }
-            layout.spots.insert(UPRIGHT_BARS.to_string(), [1.0, 0.0]);
+            layout.spots.insert(UPRIGHT_BARS.to_string(), Spot::absolute([1.0, 0.0]));
         }
         layout.sizes = std::fs::read_to_string(path().with_file_name("sizes.ini")).map(|t| parse(&t)).unwrap_or_default();
     }
@@ -259,7 +418,8 @@ pub fn place(name: &str, at: egui::Pos2) {
     }
     let mut layout = LAYOUT.lock().unwrap();
     load(&mut layout);
-    layout.spots.insert(name.to_string(), [at.x, at.y]);
+    let spot = if screen_known(&layout) { Spot::on(at, egui::Rect::from_min_size(at, egui::vec2(1.0, 1.0)), screen_rect(&layout)) } else { Spot::absolute([at.x, at.y]) };
+    layout.spots.insert(name.to_string(), spot);
     layout.relocate.insert(name.to_string());
 }
 
@@ -394,30 +554,41 @@ pub fn remember(ctx: &egui::Context) {
     // (the saved places first, so the file written keeps the windows not shown this time)
     let _ = saved("");
     let mut layout = LAYOUT.lock().unwrap();
-    let screen = ctx.content_rect().size();
-    layout.screen = [screen.x, screen.y];
+    let size = ctx.content_rect().size();
+    let before = screen_known(&layout).then_some(layout.screen);
+    layout.screen = [size.x, size.y];
     if !screen_known(&layout) {
         return;
     }
-    // (the windows placed before the screen had its size are moved to their starting places now)
+    // (the windows placed before the screen had its size are moved to their starting places now, and those with a
+    // place kept by the edges to it)
     let pending = std::mem::take(&mut layout.pending);
     for name in pending {
         layout.spots.remove(&name);
         layout.relocate.insert(name);
     }
+    let waiting = std::mem::take(&mut layout.waiting);
+    layout.relocate.extend(waiting);
     let names: Vec<String> = NAMES.iter().map(|n| n.to_string()).chain(layout.shown.iter().cloned()).collect();
+    // (the game's window took another size, or the interface another scale: the windows go with the edges they are
+    // kept by, before what the screen did to them is noted)
+    if before.is_some_and(|b| (b[0] - size.x).abs() > 1.0 || (b[1] - size.y).abs() > 1.0) {
+        let moving: Vec<String> = names.iter().filter(|n| layout.spots.get(*n).is_some_and(|s| s.edges.is_some())).cloned().collect();
+        layout.relocate.extend(moving);
+    }
+    let screen = screen_rect(&layout);
     for name in names {
         // (a window about to be moved to its starting place is noted once it is there)
         if layout.relocate.contains(&name) {
             continue;
         }
         if let Some(rect) = ctx.memory(|m| m.area_rect(egui::Id::unique(name.as_str()))) {
-            let now = [rect.min.x, rect.min.y];
-            if layout.spots.get(&name).is_none_or(|old| (old[0] - now[0]).abs() > 1.0 || (old[1] - now[1]).abs() > 1.0) {
+            let old = layout.spots.get(&name).map(|s| s.pos(screen));
+            if old.is_none_or(|old| (old.x - rect.min.x).abs() > 1.0 || (old.y - rect.min.y).abs() > 1.0) {
                 if layout.character.is_none() && !layout.spots.contains_key(&name) {
                     layout.auto.insert(name.clone());
                 }
-                layout.spots.insert(name, now);
+                layout.spots.insert(name, Spot::on(rect.min, rect, screen));
                 layout.dirty = true;
             }
         }
@@ -432,7 +603,7 @@ pub fn remember(ctx: &egui::Context) {
 fn write(layout: &mut Layout) {
     if layout.dirty {
         layout.dirty = false;
-        let _ = std::fs::write(path(), render(&layout.spots));
+        let _ = std::fs::write(path(), render_spots(&layout.spots));
     }
     if layout.sizes_dirty {
         layout.sizes_dirty = false;
@@ -526,6 +697,39 @@ mod tests {
         assert_eq!(parse_tabs(&text), tabs);
         // (a name with no number, a negative number, or more words is left out)
         assert!(parse_tabs("PerkWindowConfig\nWearViewConfig -1\nInspect View 3\n").is_empty());
+    }
+
+    /// A place kept on a wide desktop fits a laptop's screen: a window by the right edge stays as far from it, one at the
+    /// bottom as far from the bottom, one in the middle as far from the middle; the files' words come back as written,
+    /// and a place from before (no edges) is the points it was.
+    #[test]
+    fn places_fit_another_screen() {
+        let desktop = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(5120.0, 1440.0));
+        let laptop = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1366.0, 768.0));
+        let window = |x: f32, y: f32, w: f32, h: f32| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h));
+        // (the chat by the bottom right, the skills at the top left, the inventory in the middle)
+        let chat = window(4600.0, 1100.0, 500.0, 320.0);
+        let spot = Spot::on(chat.min, chat, desktop);
+        assert_eq!(spot.edges, Some([Edge::End, Edge::End]));
+        assert_eq!(spot.pos(laptop), egui::pos2(1366.0 - 520.0, 768.0 - 340.0));
+        let skills = window(12.0, 40.0, 300.0, 400.0);
+        assert_eq!(Spot::on(skills.min, skills, desktop).pos(laptop), skills.min);
+        let inventory = window(2400.0, 500.0, 320.0, 400.0);
+        let spot = Spot::on(inventory.min, inventory, desktop);
+        assert_eq!(spot.edges, Some([Edge::Middle, Edge::Middle]));
+        assert_eq!(spot.pos(laptop), egui::pos2(683.0 - 160.0, 384.0 - 220.0));
+        // (back on the desktop it is where it was)
+        assert_eq!(spot.pos(desktop), inventory.min);
+        // (the files: `x y edges`, and `x y` from before)
+        let mut spots = BTreeMap::new();
+        spots.insert("Chat".to_string(), Spot::on(chat.min, chat, desktop));
+        spots.insert("Nano programs".to_string(), Spot::absolute([220.0, 90.0]));
+        let text = render_spots(&spots);
+        assert_eq!(text, "Chat -520 -340 RB\nNano programs 220 90\n");
+        assert_eq!(parse_spots(&text), spots);
+        assert_eq!(parse_spots("Skills 10 20\nMap CC 1 1 CC\njunk\nx y RB\n").len(), 2);
+        assert_eq!(parse_spots("Map CC 1 1 CC\n")["Map CC"], Spot { at: [1.0, 1.0], edges: Some([Edge::Middle, Edge::Middle]) });
+        assert_eq!(Spot::absolute([30.0, 40.0]).pos(laptop), egui::pos2(30.0, 40.0));
     }
 
     #[test]

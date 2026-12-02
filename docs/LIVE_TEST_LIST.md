@@ -1783,6 +1783,17 @@ are about real key and button timing). One character unless said.
 
 ## Importing the original client's preferences (2026-11-30)
 
-- [ ] Launcher, Settings, GUI page: Import with the original's folder filled in asks first, shows Importing... and then what it took (66 characters and 91 account settings on the developer's computer, about 30 s)
+- [ ] Launcher, Settings, Files page: Import with the original's folder filled in asks first, shows Importing... and then what it took (66 characters and 91 account settings on the developer's computer, about 30 s)
 - [ ] A character imported plays with the original's window places, docks, rollup area and chat windows, and its option settings (hotbars, NCU target windows, ...)
 - [ ] Browse to a Prefs folder copied from another computer: the import finds it, and the windows come from the copy with the original's own folder renamed away
+
+## The settings folder, backups and places that fit any screen (2026-12-02)
+
+- [ ] Files page: Move to a folder... (a OneDrive folder) asks, moves, and the game plays with every window, bar and key as before; device.ini beside the old mao.ini holds the display settings
+- [ ] A second computer: Move to a folder... on the same OneDrive folder offers Use the settings there; the game there has the first computer's windows and chat, at its own screen size
+- [ ] A layout made on the 5120x1440 monitor, played on a 1920x1080 or a laptop screen: the windows by the right edge and the bottom stay by them, none off the screen
+- [ ] Resizing the game's window, and changing the interface size: the windows, the shortcut bars and the corner map keep to their edges
+- [ ] Back up... then Restore... from that file (in the launcher, no game running): the windows come back as backed up, the display settings stay this computer's
+- [ ] An automatic backup appears in the list after a game start, none again after a start with nothing changed
+- [ ] Restore while a game runs is refused with the reason
+- [ ] The cloud folder away (OneDrive signed out): the Files page says so, and the game uses this computer's own settings
