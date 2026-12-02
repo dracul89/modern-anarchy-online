@@ -63,6 +63,11 @@ impl Macros {
         self.map.len()
     }
 
+    /// Every macro, by its number.
+    pub fn iter(&self) -> impl Iterator<Item = (i32, &Macro)> {
+        self.map.iter().map(|(id, m)| (*id, m))
+    }
+
     /// `Save`'s bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = (self.map.len() as i32).to_be_bytes().to_vec();

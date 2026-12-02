@@ -660,7 +660,7 @@ impl Dialog {
         ui.group(|ui| {
             ui.set_width(ui.available_width());
             ui.strong("The original client's preferences");
-            ui.label("Window places, chat windows, keys, scripts and settings from the original client's folder on this computer, or Browse to a copy. The old files here go to a backup folder.");
+            ui.label("Window places, shortcut bars, macros, chat windows, keys, scripts, ignore lists and settings from the original client's folder on this computer, or Browse to a copy. The old files here go to a backup folder.");
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.import_from).desired_width(270.0).hint_text("the original's Prefs folder, or a folder above it"));
                 if ui.button("Browse").clicked() {

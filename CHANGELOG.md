@@ -6,6 +6,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Settings
+
+- The import of the original client's preferences now takes over much more: each character's shortcut bars with their actions, perks, nano programs and macros; the macros of every character (merged into one list, the same macro once); the account's camera, effects and world settings and each character's (the original's Login.cfg and Char.cfg: no-bob camera, buffs and tracers effects, view distance, names over heads, fading your character ...); the chat font, the chat filter's rules and the sound switch; the ignore lists; the tips switched off; the planet map's zoom; where the items stand in your inventory. Fixed keys changed in the original (camera, targets, chat) are used too. Not taken: the bank's and backpacks' item places, and shortcuts to an item carried or worn (the original keeps those by their slot)
+
 ## 0.1.17 (2026-12-02)
 
 Your settings travel: keep them in a cloud drive's folder for every computer, back them up and restore them, bring

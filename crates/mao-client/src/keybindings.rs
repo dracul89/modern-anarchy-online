@@ -271,14 +271,61 @@ fn read(path: &Path) -> Option<String> {
     std::fs::read(path).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The fixed keys (GUI.dll's built-in table, the option window's "Fixed keys") as the account's `Login.cfg` keeps them
+/// (`KEY_... <input>`, the input as a bind's: [`binding`]), each with the original's default (every `Login.cfg` on
+/// the developer's computer, 36 of them, has these) and this client's action. The commands this client has none for
+/// (the control center's toggle, the debug line with Shift) and the key releases are not here.
+pub const FIXED: &[(&str, u32, Action)] = &[
+    ("KEY_COMMAND_CAMERA_RESET", 75, Action::CameraReset),
+    ("KEY_COMMAND_CAMERA_SET_PREFERRED_POS", 77, Action::CameraSavePreferred),
+    ("KEY_COMMAND_CHAT_HISTORY_PAGE_DOWN", 31, Action::ChatPageDown),
+    ("KEY_COMMAND_CHAT_HISTORY_PAGE_UP", 30, Action::ChatPageUp),
+    ("KEY_COMMAND_DEBUG_POSTOCHAT", 47, Action::Coordinates),
+    ("KEY_COMMAND_ROTATE_CAMERA_DOWN", 78, Action::CameraRotateDown),
+    ("KEY_COMMAND_ROTATE_CAMERA_LEFT", 74, Action::CameraRotateLeft),
+    ("KEY_COMMAND_ROTATE_CAMERA_RIGHT", 76, Action::CameraRotateRight),
+    ("KEY_COMMAND_ROTATE_CAMERA_UP", 72, Action::CameraRotateUp),
+    ("KEY_COMMAND_START_CHAT_CMD_INPUT", 118, Action::ChatCommand),
+    ("KEY_COMMAND_START_CHAT_INPUT", 24, Action::ChatInput),
+    ("KEY_COMMAND_START_CHAT_REPLY_INPUT", 131171, Action::ChatReply),
+    ("KEY_COMMAND_ZOOM_CAMERA_IN", 69, Action::CameraZoomIn),
+    ("KEY_COMMAND_ZOOM_CAMERA_OUT", 68, Action::CameraZoomOut),
+    ("KEY_NEXT_FRIENDLY_TARGET", 262159, Action::NextFriendlyTarget),
+    ("KEY_NEXT_HOSTILE_TARGET", 15, Action::NextHostileTarget),
+    ("KEY_OPEN_PERK_WINDOW", 131169, Action::PerkWindow),
+    ("KEY_OPEN_VEHICLE_WINDOW", 131175, Action::VehicleWindow),
+    ("KEY_PREV_FRIENDLY_TARGET", 393231, Action::PrevFriendlyTarget),
+    ("KEY_PREV_HOSTILE_TARGET", 131087, Action::PrevHostileTarget),
+];
+
+/// The fixed keys an account changed in the original (a `Login.cfg` line whose key is not the default), each action
+/// with its one key, as the original has one for each command.
+pub fn fixed_changed(text: &str) -> Vec<(Action, Vec<Binding>)> {
+    text.lines()
+        .filter_map(|line| {
+            let (name, value) = line.trim().split_once(char::is_whitespace)?;
+            let input: u32 = value.trim().parse().ok()?;
+            let &(_, default, action) = FIXED.iter().find(|f| f.0 == name)?;
+            (input != default).then_some(())?;
+            Some((action, vec![binding(input)?]))
+        })
+        .collect()
+}
+
 /// Lays the keys the character rebound in the original over the keymap (see the module's head): the game's shipped
-/// `CharPrefs.xml` for what the default is, the character's `Prefs.xml` (`aoprefs::character_prefs`) for its own.
-/// Nothing without either. What was taken over is said in the log.
+/// `CharPrefs.xml` for what the default is, the character's `Prefs.xml` (`aoprefs::character_prefs`) for its own; and
+/// the fixed keys its account changed (its `Login.cfg`, beside the character's folder: [`fixed_changed`]). Nothing
+/// without the character's file. What was taken over is said in the log.
 pub fn apply(keymap: &mut Keymap, character: u32, game: &Path) {
-    let Some(shipped) = read(&game.join("cd_image/gui/Default/CharPrefs.xml")).and_then(|text| parse(&text)) else { return };
     let Some(file) = crate::aoprefs::character_prefs(character) else { return };
-    let own = read(&file).and_then(|text| parse(&text));
-    let keys: HashMap<Action, Vec<Binding>> = changed(own.as_ref(), &shipped).into_iter().collect();
+    let mut keys: HashMap<Action, Vec<Binding>> = HashMap::new();
+    if let Some(login) = file.parent().and_then(Path::parent).and_then(|account| read(&account.join("Login.cfg"))) {
+        keys.extend(fixed_changed(&login));
+    }
+    if let Some(shipped) = read(&game.join("cd_image/gui/Default/CharPrefs.xml")).and_then(|text| parse(&text)) {
+        let own = read(&file).and_then(|text| parse(&text));
+        keys.extend(changed(own.as_ref(), &shipped));
+    }
     if keys.is_empty() {
         return;
     }

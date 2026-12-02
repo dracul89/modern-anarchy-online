@@ -1797,3 +1797,11 @@ are about real key and button timing). One character unless said.
 - [ ] An automatic backup appears in the list after a game start, none again after a start with nothing changed
 - [ ] Restore while a game runs is refused with the reason
 - [ ] The cloud folder away (OneDrive signed out): the Files page says so, and the game uses this computer's own settings
+
+## The import's shortcut bars, macros and the rest (2026-12-02)
+
+- [ ] An imported character's shortcut bars hold the original's actions, perks, nano programs and macros in the same slots and pages, with their icons; the primary bar and each bar's page and upright/flat are the original's
+- [ ] An imported macro on a bar runs its line; /macro lists every character's macros once
+- [ ] The no-bob camera, the effects switches and the view distance set in the original are set here after an import (Options window)
+- [ ] The chat font size from the original; an ignored name's lines are hidden; the planet map opens at the original's zoom
+- [ ] The inventory's items stand in the cells they had in the original

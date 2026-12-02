@@ -18,6 +18,17 @@
 //!   ([`TAKEN_OVER`]), so that the original's are used again, and marks the character's folder ([`MARK`]) so that
 //!   those files are not copied in from the shared ones on its next start (`charprefs::seed_in`).
 //!
+//! - takes the settings of the `.cfg` files too ([`cfg_values`]): the account's `Login.cfg` (the camera, the effects,
+//!   the world's details, names over heads ...) into the shared `prefs.xml`, each character's `Char.cfg` into its own;
+//!   the fixed keys (`Login.cfg`'s `KEY_` lines) are read at the game's start, as the other keys (`keybindings.rs`);
+//! - takes the install's chat font, chat filter and sound switch (its own `Prefs.xml`), the macros of every character
+//!   (merged into this client's `TextMacro.bin`, one list for all), and for each character its shortcut bars' contents
+//!   (`Containers/ShortcutBar_<n>.xml`, into `shortcutbars.ini`), its ignore list (`IgnoreList.bin`), the tips it
+//!   switched off (`DisabledTipsMap.xml`), the planet map's zoom and where the items stand in its inventory
+//!   (`Inventory.xml`'s cells, into `places.ini`). Not taken: the cells of the bank and the backpacks (the original
+//!   numbers their items otherwise, and how is not known here), shortcuts to an item carried or worn (the original
+//!   keeps them by the slot, not the item), the chat windows' typed lines.
+//!
 //! Every file of this client's that the import changes or drops is copied first into `backup-<date and time>/`
 //! beside `mao.ini`, at the same place under it.
 
@@ -45,6 +56,8 @@ pub struct Report {
     pub characters: Vec<(u32, usize)>,
     /// The folder this client's files were copied into before they were changed, if any were.
     pub backup: Option<PathBuf>,
+    /// What else was taken (macros, shortcut bars, ignore lists ...), a line each.
+    pub notes: Vec<String>,
 }
 
 impl Report {
@@ -73,6 +86,7 @@ impl Report {
                 list.join(", ")
             ));
         }
+        lines.extend(self.notes.iter().cloned());
         if let Some(dir) = &self.backup {
             lines.push(format!("This client's earlier files were kept in {}", dir.display()));
         }
@@ -272,17 +286,155 @@ fn stamp() -> String {
     format!("{:04}-{:02}-{:02}_{:02}{:02}{:02}", now.year(), u8::from(now.month()), now.day(), now.hour(), now.minute(), now.second())
 }
 
+/// The values of the install's own `Prefs.xml` (its `MainPrefs.xml` ones) that are taken: the chat's font and filter
+/// switch, the sound's switch. (Its display's are this computer's, and the rest the launcher's.)
+pub const INSTALL_VALUES: &[&str] = &["ChatFontName", "ChatFontSize", "ChatFontStyle", "ChatFilterEnabled", "SoundOnOff"];
+
+/// The settings of an original's `.cfg` file (`Login.cfg`, the account's; `Char.cfg`, a character's: `name value` a
+/// line, GUI.dll's `IndependentPrefs_t`) that this client knows ([`crate::gui::dvalue::INDEPENDENT_PREFS`]); not the
+/// fixed keys (`KEY_...`: `keybindings.rs`), nor the original's own bookkeeping (its first start, the character
+/// creation's last picks, the build menu's place).
+pub fn cfg_values(text: &str) -> Vec<(String, String)> {
+    let taken = |name: &str| crate::gui::dvalue::INDEPENDENT_PREFS.iter().any(|p| p.0 == name) && !matches!(name, "IsFirstTime" | "WasCharacterCreated") && !name.starts_with("CCSelected") && !name.starts_with("BuildMenu");
+    text.lines()
+        .filter_map(|line| {
+            let (name, value) = line.trim().split_once(char::is_whitespace)?;
+            taken(name).then(|| (name.to_string(), value.trim().to_string()))
+        })
+        .collect()
+}
+
+/// The two numbers of a value such as `Identity(57008,49573)` or `IPoint(3,0)`.
+fn pair(value: &str) -> Option<(i64, i64)> {
+    let inner = value.split_once('(')?.1.strip_suffix(')')?;
+    let (a, b) = inner.split_once(',')?;
+    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
+fn root(text: &str) -> Option<crate::gui::xml::Element> {
+    crate::gui::xml::parse(text).into_iter().next()
+}
+
+/// The child of an archive by its kind and name.
+fn child<'a>(e: &'a crate::gui::xml::Element, kind: &str, name: &str) -> Option<&'a crate::gui::xml::Element> {
+    e.children.iter().find(|c| c.name == kind && c.attribute("name") == Some(name))
+}
+
+/// An archive's `position_map` (a shortcut bar's) or `item_position_map` (a container's): each identity, and the cell
+/// it stands in (`IPoint(column, row)`).
+fn position_map(archive: &crate::gui::xml::Element, name: &str) -> Vec<((u32, u32), (usize, usize))> {
+    let Some(map) = child(archive, "Archive", name) else { return Vec::new() };
+    let values = |array: &str| -> Vec<Option<(i64, i64)>> { child(map, "Array", array).map(|a| a.children.iter().map(|c| c.attribute("value").and_then(pair)).collect()).unwrap_or_default() };
+    values("item_id")
+        .into_iter()
+        .zip(values("item_pos"))
+        .filter_map(|(id, pos)| {
+            let ((kind, instance), (x, y)) = (id?, pos?);
+            Some(((u32::try_from(kind).ok()?, u32::try_from(instance).ok()?), (usize::try_from(x).ok()?, usize::try_from(y).ok()?)))
+        })
+        .collect()
+}
+
+/// The names of an original's `IgnoreList.bin` (`IgnoreSystem_t`): 0xbeef, a version and a count, then for each a
+/// character's number and its name ended by a zero byte; the numbers big-endian.
+pub fn ignore_list(bytes: &[u8]) -> Vec<String> {
+    if bytes.get(0..4) != Some(&[0, 0, 0xbe, 0xef]) {
+        return Vec::new();
+    }
+    let Some(count) = bytes.get(8..12).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])) else { return Vec::new() };
+    let (mut out, mut at) = (Vec::new(), 12);
+    for _ in 0..count.min(10_000) {
+        at += 4;
+        let Some(end) = bytes.get(at..).and_then(|rest| rest.iter().position(|b| *b == 0)) else { break };
+        let name = String::from_utf8_lossy(&bytes[at..at + end]).trim().to_string();
+        if !name.is_empty() {
+            out.push(name);
+        }
+        at += end + 1;
+    }
+    out
+}
+
+/// The tips an original's `DisabledTipsMap.xml` switched off (their ids: an event and a file, as `tips.rs` keys them).
+pub fn disabled_tips(text: &str) -> Vec<String> {
+    root(text).map(|r| r.children.iter().filter(|c| c.name == "DisabledTip").filter_map(|c| c.attribute("tip_id").map(str::to_string)).collect()).unwrap_or_default()
+}
+
+/// The planet map's zoom level a character's `Prefs.xml` keeps (`PlanetMapViewConfig`'s `ZoomLev`).
+pub fn planet_zoom(text: &str) -> Option<usize> {
+    let r = root(text)?;
+    child(child(&r, "Archive", "PlanetMapViewConfig")?, "Int32", "ZoomLev")?.attribute("value")?.parse().ok()
+}
+
+/// The chat filter's rules in the install's `Prefs.xml` (the `ChatFilterRules` archive: a text under each number).
+pub fn filter_rules(text: &str) -> Vec<String> {
+    let Some(r) = root(text) else { return Vec::new() };
+    let Some(rules) = child(&r, "Archive", "ChatFilterRules") else { return Vec::new() };
+    rules.children.iter().filter_map(|c| c.attribute("value")).map(|v| v.trim().trim_matches('"').to_string()).filter(|v| !v.is_empty()).collect()
+}
+
+/// The cells of the items in a character's inventory (`Containers/Inventory.xml`'s `item_position_map`: the items
+/// by their places, `Identity(104, place)`, as the server and this client number them).
+pub fn inventory_cells(text: &str) -> crate::places::Cells {
+    root(text).map(|r| position_map(&r, "item_position_map").into_iter().filter(|((kind, _), _)| *kind == 104).map(|((_, place), cell)| (place, cell)).collect()).unwrap_or_default()
+}
+
+/// A character's shortcut bars from its `Containers/ShortcutBar_<n>.xml` (n from 0): each bar's page shown, upright or
+/// not, whether it is the primary, and its shortcuts by their cells (`IPoint(slot, page)`): the special actions and
+/// perks (`Identity(0xdeb0, template)`), the nano programs (0xcf1b) and the macros (0xc789, by their numbers here:
+/// `macro_of`). The places stay the original's frames (`aoprefs.rs`). None without a bar's file; with the bars, how many
+/// shortcuts were taken and how many left out (an item carried or worn: the original keeps it by its slot).
+pub fn shortcut_bars(dir: &Path, macro_of: &dyn Fn(i32) -> Option<(i32, String)>, name_of: &dyn Fn(u32, u32) -> String) -> Option<(crate::shortcutbar::ShortcutBars, usize, usize)> {
+    use crate::hotbar::Action;
+    use crate::shortcutbar::{BARS, PAGES, SLOTS};
+    let mut bars = crate::shortcutbar::ShortcutBars::default();
+    let (mut found, mut taken, mut left) = (false, 0, 0);
+    for n in 0..BARS {
+        let Ok(bytes) = std::fs::read(dir.join("Containers").join(format!("ShortcutBar_{n}.xml"))) else { continue };
+        let Some(r) = root(&String::from_utf8_lossy(&bytes)) else { continue };
+        found = true;
+        let int = |name: &str| child(&r, "Int32", name).and_then(|e| e.attribute("value")).and_then(|v| v.parse::<i64>().ok());
+        let bar = &mut bars.bars[n];
+        bar.page = int("selected_bar").and_then(|p| usize::try_from(p).ok()).filter(|p| *p < PAGES).unwrap_or(0);
+        bar.vertical = int("bar_orientation").is_some_and(|o| o != 0);
+        if child(&r, "Bool", "IsPrimary").and_then(|e| e.attribute("value")) == Some("true") {
+            bars.primary = n;
+        }
+        for ((kind, id), (slot, page)) in position_map(&r, "position_map") {
+            if slot >= SLOTS || page >= PAGES {
+                continue;
+            }
+            let action = match kind {
+                0xdeb0 => Some(Action::Special { id, name: name_of(mao_formats::item::TEMPLATE, id), icon: None }),
+                crate::gui::iteminfo::NANO_IDENTITY => Some(Action::Nano { id, name: name_of(0xfde85, id), icon: None }),
+                crate::macros::TYPE => i32::try_from(id).ok().and_then(|n| macro_of(n)).map(|(id, name)| Action::Macro { id, name }),
+                _ => None,
+            };
+            match action {
+                Some(action) => {
+                    bar.cells[slot + SLOTS * page] = Some(action);
+                    taken += 1;
+                }
+                None => left += 1,
+            }
+        }
+    }
+    found.then_some((bars, taken, left))
+}
+
 /// Imports the original's preferences from `source` into the settings beside `settings` (`mao.ini`'s path).
 pub fn import(source: &Path, settings: &Path) -> Result<Report, String> {
     // (the settings as they were, in the automatic backups too: `settingsfolder.rs`)
     if let Err(e) = crate::settingsfolder::auto_backup("before-import", false) {
         return Err(format!("No backup of the settings could be made first: {e}"));
     }
-    import_at(source, settings, &stamp())
+    // (the game's database names the shortcuts taken over)
+    let game = crate::settings::Settings::load().game_dir;
+    import_at(source, settings, &stamp(), (!game.is_empty()).then(|| Path::new(&game)))
 }
 
-/// [`import`], the backup folder named by `stamp`.
-pub fn import_at(source: &Path, settings: &Path, stamp: &str) -> Result<Report, String> {
+/// [`import`], the backup folder named by `stamp`; `game` the game's folder, whose database names the shortcuts.
+pub fn import_at(source: &Path, settings: &Path, stamp: &str, game: Option<&Path>) -> Result<Report, String> {
     if !source.is_dir() {
         return Err(format!("{} is not a folder", source.display()));
     }
@@ -315,21 +467,140 @@ pub fn import_at(source: &Path, settings: &Path, stamp: &str) -> Result<Report, 
     }
     let (account, characters) = newest(&copies);
     let read = |file: &Path| std::fs::read(file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    if let Some((name, file)) = account {
-        let taken = values(&read(&file));
+    // (the account's values: its `Prefs.xml`'s and its `Login.cfg`'s; and the install's chat font, filter and sound)
+    let mut shared_values = Vec::new();
+    if let Some((name, file)) = &account {
+        shared_values = values(&read(file));
+        shared_values.extend(cfg_values(&read(&file.with_file_name("Login.cfg"))));
+        report.account = Some((name.clone(), shared_values.len()));
+    }
+    let install = copies.iter().map(|c| c.join("Prefs.xml")).filter(|f| f.is_file()).max_by_key(|f| written(f));
+    if let Some(install) = install {
+        let text = read(&install);
+        shared_values.extend(values(&text).into_iter().filter(|(n, _)| INSTALL_VALUES.contains(&n.as_str())));
+        let rules = filter_rules(&text);
+        if !rules.is_empty() {
+            let path = settings.with_file_name("chatfilter.ini");
+            let mut filter = std::fs::read_to_string(&path).map(|t| crate::chatfilter::Filter::from_text(&t)).unwrap_or_default();
+            let new: Vec<String> = rules.into_iter().filter(|r| !filter.rules.iter().any(|(_, own)| own == r)).collect();
+            if !new.is_empty() {
+                backup.keep(&path).map_err(|e| e.to_string())?;
+                for rule in &new {
+                    filter.add(rule);
+                }
+                filter.enabled = values(&text).iter().any(|(n, v)| n == "ChatFilterEnabled" && v.trim_matches('"') == "true");
+                std::fs::write(&path, filter.to_text()).map_err(|e| format!("{}: {e}", path.display()))?;
+                report.notes.push(format!("Chat filter: {} rules", new.len()));
+            }
+        }
+    }
+    if !shared_values.is_empty() {
         let shared = settings.with_file_name("prefs.xml");
         backup.keep(&shared).map_err(|e| e.to_string())?;
-        std::fs::write(&shared, merged(&read(&shared), &taken)).map_err(|e| format!("{}: {e}", shared.display()))?;
-        report.account = Some((name, taken.len()));
+        std::fs::write(&shared, merged(&read(&shared), &shared_values)).map_err(|e| format!("{}: {e}", shared.display()))?;
     }
+    // (the macros: every character's into this client's one list, the same ones once; each character's numbers to
+    // the list's, for its shortcut bars)
+    let macro_file = settings.with_file_name("TextMacro.bin");
+    let mut macros = std::fs::read(&macro_file).map(|b| crate::macros::Macros::from_bytes(&b)).unwrap_or_default();
+    let macros_before = macros.clone();
+    let mut numbers: BTreeMap<u32, BTreeMap<i32, i32>> = BTreeMap::new();
+    for (id, file) in &characters {
+        let Some(dir) = file.parent() else { continue };
+        let Ok(bytes) = std::fs::read(dir.join("TextMacro.bin")) else { continue };
+        let theirs = crate::macros::Macros::from_bytes(&bytes);
+        let map = numbers.entry(*id).or_default();
+        for (n, m) in theirs.iter() {
+            let same = macros.iter().find(|(_, own)| own.name == m.name && own.command == m.command).map(|(k, _)| k);
+            let k = match same {
+                Some(k) => k,
+                None => macros.create(&m.name, &m.command, if macros.get(n).is_none() { n } else { 0 }),
+            };
+            map.insert(n, k);
+        }
+    }
+    if macros != macros_before {
+        backup.keep(&macro_file).map_err(|e| e.to_string())?;
+        std::fs::write(&macro_file, macros.to_bytes()).map_err(|e| format!("{}: {e}", macro_file.display()))?;
+        report.notes.push(format!("Macros: {} added, {} in all", macros.len() - macros_before.len(), macros.len()));
+    }
+    // (the names of the shortcuts' actions and nano programs, from the game's database when it is there)
+    let db = game.and_then(|g| mao_formats::resource::ResourceDatabase::open_game(g).ok());
+    let name_of = |kind: u32, id: u32| -> String { db.as_ref().and_then(|db| db.get(mao_formats::resource::Id { kind, instance: id }).ok().flatten()).as_deref().and_then(mao_formats::item::Item::parse).map(|i| i.name).unwrap_or_default() };
+    let places_file = settings.with_file_name("places.ini");
+    let mut places = std::fs::read_to_string(&places_file).map(|t| crate::places::parse(&t)).unwrap_or_default();
+    let places_before = places.clone();
+    let (mut barred, mut shortcuts, mut left_out, mut ignored, mut tips, mut zooms) = (0, 0, 0, 0, 0, 0);
     for (id, file) in characters {
         let own = crate::charprefs::dir_in(settings, id);
         std::fs::create_dir_all(&own).map_err(|e| format!("{}: {e}", own.display()))?;
-        let taken = values(&read(&file));
+        let dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
+        let prefs_text = read(&file);
+        let mut taken = values(&prefs_text);
+        taken.extend(cfg_values(&read(&dir.join("Char.cfg"))));
         let prefs = own.join("prefs.xml");
         if !taken.is_empty() {
             backup.keep(&prefs).map_err(|e| e.to_string())?;
             std::fs::write(&prefs, merged(&read(&prefs), &taken)).map_err(|e| format!("{}: {e}", prefs.display()))?;
+        }
+        // (its shortcut bars, in place of this client's)
+        let map = numbers.get(&id);
+        let macro_of = |n: i32| -> Option<(i32, String)> {
+            let k = map.and_then(|m| m.get(&n)).copied()?;
+            Some((k, macros.get(k)?.name.clone()))
+        };
+        if let Some((bars, n, left)) = shortcut_bars(&dir, &macro_of, &name_of) {
+            let path = own.join("shortcutbars.ini");
+            backup.keep(&path).map_err(|e| e.to_string())?;
+            std::fs::write(&path, crate::shortcutbar::to_text(&bars)).map_err(|e| format!("{}: {e}", path.display()))?;
+            (barred, shortcuts, left_out) = (barred + 1, shortcuts + n, left_out + left);
+        }
+        // (its ignore list and the tips it switched off, added to this client's)
+        let names = std::fs::read(dir.join("IgnoreList.bin")).map(|b| ignore_list(&b)).unwrap_or_default();
+        if !names.is_empty() {
+            let path = own.join("ignore.ini");
+            let mut list: std::collections::BTreeSet<String> = read(&path).lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect();
+            let before = list.len();
+            list.extend(names.iter().map(|n| n.to_lowercase()));
+            if list.len() > before {
+                backup.keep(&path).map_err(|e| e.to_string())?;
+                std::fs::write(&path, list.iter().map(|n| format!("{n}\n")).collect::<String>()).map_err(|e| format!("{}: {e}", path.display()))?;
+                ignored += list.len() - before;
+            }
+        }
+        let off = disabled_tips(&read(&dir.join("DisabledTipsMap.xml")));
+        if !off.is_empty() {
+            let path = own.join("tips.ini");
+            let text = read(&path);
+            let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+            let mut added = 0;
+            for tip in off {
+                let line = format!("disabled={tip}");
+                if !lines.contains(&line) {
+                    lines.push(line);
+                    added += 1;
+                }
+            }
+            if added > 0 {
+                backup.keep(&path).map_err(|e| e.to_string())?;
+                std::fs::write(&path, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).map_err(|e| format!("{}: {e}", path.display()))?;
+                tips += added;
+            }
+        }
+        // (the planet map's zoom, kept with the windows' tabs; the inventory's cells)
+        if let Some(level) = planet_zoom(&prefs_text) {
+            let path = own.join("tabs.ini");
+            let mut tabs = crate::layout::parse_tabs(&read(&path));
+            if tabs.get("PlanetMapZoomLev") != Some(&level) {
+                backup.keep(&path).map_err(|e| e.to_string())?;
+                tabs.insert("PlanetMapZoomLev".to_string(), level);
+                std::fs::write(&path, crate::layout::render_tabs(&tabs)).map_err(|e| format!("{}: {e}", path.display()))?;
+                zooms += 1;
+            }
+        }
+        let cells = inventory_cells(&read(&dir.join("Containers").join("Inventory.xml")));
+        if !cells.is_empty() {
+            places.insert((id, crate::places::INVENTORY), cells);
         }
         for name in TAKEN_OVER {
             let path = own.join(name);
@@ -340,6 +611,27 @@ pub fn import_at(source: &Path, settings: &Path, stamp: &str) -> Result<Report, 
         }
         std::fs::write(own.join(MARK), format!("Imported from the original client's preferences ({}) on {stamp}.\n", file.display())).map_err(|e| e.to_string())?;
         report.characters.push((id, taken.len()));
+    }
+    if places != places_before {
+        backup.keep(&places_file).map_err(|e| e.to_string())?;
+        std::fs::write(&places_file, crate::places::render(&places)).map_err(|e| format!("{}: {e}", places_file.display()))?;
+        let characters = places.keys().filter(|(_, key)| *key == crate::places::INVENTORY).filter(|k| places_before.get(*k) != places.get(*k)).count();
+        report.notes.push(format!("Inventory item places: {characters} characters"));
+    }
+    if barred > 0 {
+        report.notes.push(format!(
+            "Shortcut bars: {barred} characters, {shortcuts} shortcuts{}",
+            if left_out > 0 { format!(" ({left_out} items carried or worn left out: the original keeps them by their slot)") } else { String::new() }
+        ));
+    }
+    if ignored > 0 {
+        report.notes.push(format!("Ignore lists: {ignored} names"));
+    }
+    if tips > 0 {
+        report.notes.push(format!("Tips switched off: {tips}"));
+    }
+    if zooms > 0 {
+        report.notes.push(format!("Planet map zoom: {zooms} characters"));
     }
     report.backup = backup.used.then_some(backup.dir);
     Ok(report)
@@ -429,7 +721,7 @@ mod tests {
         let own = crate::charprefs::dir_in(&settings, 42);
         write(&own.join("layout.ini"), "Skills 10 20\n");
         write(&own.join("hotbar.ini"), "kept\n");
-        let report = import_at(&funcom, &settings, "test").unwrap();
+        let report = import_at(&funcom, &settings, "test", None).unwrap();
         let copy = root.join("conf").join(FOLDER).join("17d207a6").join("Anarchy Online");
         assert_eq!(report.copied, vec![(funcom.join("17d207a6").join("Anarchy Online").join("Prefs"), copy.clone())]);
         assert!(copy.join("Prefs").join("acct").join("Char42").join("DockAreas").join("DockArea0.xml").is_file());
@@ -452,11 +744,97 @@ mod tests {
         assert!(kept.join("prefs.xml").is_file());
         // (a second import of the same install replaces the first copy)
         std::fs::remove_file(funcom.join("17d207a6").join("Anarchy Online").join("scripts").join("buffs")).unwrap();
-        import_at(&funcom, &settings, "test2").unwrap();
+        import_at(&funcom, &settings, "test2", None).unwrap();
         assert!(!copy.join("scripts").join("buffs").exists());
         // (and the marked character's next start seeds none of the original's files from the shared ones)
         write(&settings.with_file_name("layout.ini"), "Skills 1 2\n");
         assert!(!crate::charprefs::seed_in(&settings, 42, crate::charprefs::FILES).contains(&"layout.ini".to_string()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The other files: the `.cfg` settings this client knows (not the fixed keys, nor the bookkeeping), an ignore list,
+    /// the tips switched off, the planet map's zoom, the inventory's cells and a chat filter's rules.
+    #[test]
+    fn the_other_files_are_read() {
+        let login = "3rdPersonCamera 1\nUseNoBobCamera 1\nIsFirstTime 0\nCCSelectedName \"Bob\"\nAspectRation 1.777\nKEY_NEXT_HOSTILE_TARGET 15\nViewDistance 0.500000\n";
+        assert_eq!(cfg_values(login), [("3rdPersonCamera".to_string(), "1".to_string()), ("UseNoBobCamera".into(), "1".into()), ("ViewDistance".into(), "0.500000".into())]);
+        let mut bytes = vec![0, 0, 0xbe, 0xef, 0, 0, 0, 1, 0, 0, 0, 2];
+        for name in ["Lesamert", "Tawn54"] {
+            bytes.extend_from_slice(&[0x77, 0x30, 0x04, 0x76]);
+            bytes.extend_from_slice(name.as_bytes());
+            bytes.push(0);
+        }
+        assert_eq!(ignore_list(&bytes), ["Lesamert", "Tawn54"]);
+        assert!(ignore_list(b"junk").is_empty());
+        assert_eq!(disabled_tips("<root>\n    <DisabledTip tip_id=\"OnSelectingPlayer\" />\n</root>\n"), ["OnSelectingPlayer"]);
+        assert_eq!(planet_zoom("<Root>\n<Archive name=\"PlanetMapViewConfig\" code=\"0\">\n<Int32 name=\"ZoomLev\" value=\"2\" />\n</Archive>\n</Root>\n"), Some(2));
+        let inventory = "<Archive code=\"0\">\n<Archive code=\"0\" name=\"item_position_map\">\n<Array name=\"item_id\">\n<Identity value=\"Identity(104,64)\" />\n<Identity value=\"Identity(104,70)\" />\n<Identity value=\"Identity(105,98)\" />\n</Array>\n<Array name=\"item_pos\">\n<IPoint value=\"IPoint(0,0)\" />\n<IPoint value=\"IPoint(3,1)\" />\n<IPoint value=\"IPoint(1,1)\" />\n</Array>\n</Archive>\n</Archive>\n";
+        assert_eq!(inventory_cells(inventory), [(64, (0, 0)), (70, (3, 1))].into_iter().collect());
+        assert_eq!(filter_rules("<Root>\n<Archive name=\"ChatFilterRules\" code=\"0\">\n<String name=\"0\" value='&quot;gold&quot;' />\n</Archive>\n</Root>\n"), ["gold"]);
+        let fixed = crate::keybindings::fixed_changed("KEY_NEXT_HOSTILE_TARGET 15\nKEY_COMMAND_CAMERA_RESET 76\nKEY_TOGGLE_CONTROL_CENTER 1\n");
+        assert_eq!(fixed.len(), 1);
+        assert_eq!(fixed[0].0, crate::settings::Action::CameraReset);
+        assert_eq!(fixed[0].1, vec![crate::settings::parse_binding("Numpad6").unwrap()]);
+    }
+
+    /// An import with every kind of file: the `.cfg` values merged, the macros merged (the same one once, a taken
+    /// number moved), the shortcut bars written with the macros' new numbers, the ignore list, tips, zoom and cells.
+    #[test]
+    fn an_import_takes_bars_macros_and_lists() {
+        let root = temp("rest");
+        let funcom = original(&root);
+        let prefs = funcom.join("17d207a6").join("Anarchy Online").join("Prefs");
+        let char42 = prefs.join("acct").join("Char42");
+        write(&prefs.join("acct").join("Login.cfg"), "UseNoBobCamera 1\nIsFirstTime 0\nKEY_NEXT_HOSTILE_TARGET 15\n");
+        write(&char42.join("Char.cfg"), "FadeCharacter 0\nBuildMenuX 10\n");
+        write(&prefs.join("Prefs.xml"), "<Root>\n<Value name=\"DisplayWidth\" value=\"5120\" />\n<Value name=\"ChatFontSize\" value=\"140\" />\n<Value name=\"ChatFilterEnabled\" value=\"true\" />\n<Archive name=\"ChatFilterRules\" code=\"0\">\n<String name=\"0\" value='&quot;gold&quot;' />\n</Archive>\n</Root>\n");
+        let mut theirs = crate::macros::Macros::default();
+        theirs.create("Follow", "/follow", 1);
+        theirs.create("Hi", "/s hi", 2);
+        write(&char42.join("TextMacro.bin"), "");
+        std::fs::write(char42.join("TextMacro.bin"), theirs.to_bytes()).unwrap();
+        write(&char42.join("Containers").join("ShortcutBar_0.xml"), "<Archive code=\"0\">\n<Bool name=\"IsPrimary\" value=\"true\" />\n<Archive code=\"0\" name=\"position_map\">\n<Array name=\"item_id\">\n<Identity value=\"Identity(57008,49573)\" />\n<Identity value=\"Identity(51081,2)\" />\n<Identity value=\"Identity(53019,95000)\" />\n<Identity value=\"Identity(104,81)\" />\n</Array>\n<Array name=\"item_pos\">\n<IPoint value=\"IPoint(0,0)\" />\n<IPoint value=\"IPoint(3,0)\" />\n<IPoint value=\"IPoint(1,2)\" />\n<IPoint value=\"IPoint(7,0)\" />\n</Array>\n</Archive>\n<Int32 name=\"selected_bar\" value=\"2\" />\n<Int32 name=\"bar_orientation\" value=\"1\" />\n</Archive>\n");
+        let settings = root.join("conf").join("mao.ini");
+        write(&settings, "");
+        // (this client's own: a macro under number 2 already, the same Follow as theirs, a name on the ignore list)
+        let mut mine = crate::macros::Macros::default();
+        mine.create("Follow", "/follow", 1);
+        mine.create("Mine", "/s mine", 2);
+        write(&settings.with_file_name("TextMacro.bin"), "");
+        std::fs::write(settings.with_file_name("TextMacro.bin"), mine.to_bytes()).unwrap();
+        let own = crate::charprefs::dir_in(&settings, 42);
+        write(&own.join("ignore.ini"), "someone\n");
+        let mut bytes = vec![0, 0, 0xbe, 0xef, 0, 0, 0, 1, 0, 0, 0, 1, 1, 2, 3, 4];
+        bytes.extend_from_slice(b"Tawn54\0");
+        std::fs::write(char42.join("IgnoreList.bin"), bytes).unwrap();
+        write(&char42.join("DisabledTipsMap.xml"), "<root>\n<DisabledTip tip_id=\"OnSelectingPlayer\" />\n</root>\n");
+        write(&char42.join("Prefs.xml"), "<Root>\n<Value name=\"NumHotbars\" value=\"3\" />\n<Archive name=\"PlanetMapViewConfig\" code=\"0\">\n<Int32 name=\"ZoomLev\" value=\"2\" />\n</Archive>\n</Root>\n");
+        write(&char42.join("Containers").join("Inventory.xml"), "<Archive code=\"0\">\n<Archive code=\"0\" name=\"item_position_map\">\n<Array name=\"item_id\">\n<Identity value=\"Identity(104,64)\" />\n</Array>\n<Array name=\"item_pos\">\n<IPoint value=\"IPoint(2,3)\" />\n</Array>\n</Archive>\n</Archive>\n");
+        let report = import_at(&funcom, &settings, "t", None).unwrap();
+        let shared = values(&std::fs::read_to_string(settings.with_file_name("prefs.xml")).unwrap());
+        let has = |list: &[(String, String)], name: &str, value: &str| list.iter().any(|(n, v)| n == name && v == value);
+        assert!(has(&shared, "UseNoBobCamera", "1") && has(&shared, "ChatFontSize", "140") && !shared.iter().any(|(n, _)| n == "IsFirstTime" || n == "DisplayWidth"));
+        let mine_now = values(&std::fs::read_to_string(own.join("prefs.xml")).unwrap());
+        assert!(has(&mine_now, "FadeCharacter", "0") && has(&mine_now, "NumHotbars", "3") && !mine_now.iter().any(|(n, _)| n == "BuildMenuX"));
+        let filter = crate::chatfilter::Filter::from_text(&std::fs::read_to_string(settings.with_file_name("chatfilter.ini")).unwrap());
+        assert_eq!((filter.enabled, filter.rules.clone()), (true, vec![(0, "gold".to_string())]));
+        // (the macros: Follow once, theirs "Hi" moved to 3 as 2 was taken)
+        let macros = crate::macros::Macros::from_bytes(&std::fs::read(settings.with_file_name("TextMacro.bin")).unwrap());
+        assert_eq!(macros.len(), 3);
+        assert_eq!(macros.get(3).map(|m| m.name.as_str()), Some("Hi"));
+        let bars = crate::shortcutbar::from_text(&std::fs::read_to_string(own.join("shortcutbars.ini")).unwrap());
+        assert_eq!((bars.primary, bars.bars[0].page, bars.bars[0].vertical), (0, 2, true));
+        assert!(matches!(&bars.bars[0].cells[0], Some(crate::hotbar::Action::Special { id: 49573, .. })));
+        assert!(matches!(&bars.bars[0].cells[3], Some(crate::hotbar::Action::Macro { id: 3, name }) if name == "Hi"));
+        assert!(matches!(&bars.bars[0].cells[21], Some(crate::hotbar::Action::Nano { id: 95000, .. })));
+        assert!(bars.bars[0].cells[7].is_none());
+        assert_eq!(std::fs::read_to_string(own.join("ignore.ini")).unwrap(), "someone\ntawn54\n");
+        assert!(std::fs::read_to_string(own.join("tips.ini")).unwrap().contains("disabled=OnSelectingPlayer"));
+        assert_eq!(crate::layout::parse_tabs(&std::fs::read_to_string(own.join("tabs.ini")).unwrap()).get("PlanetMapZoomLev"), Some(&2));
+        let places = crate::places::parse(&std::fs::read_to_string(settings.with_file_name("places.ini")).unwrap());
+        assert_eq!(places.get(&(42, crate::places::INVENTORY)).and_then(|c| c.get(&64)), Some(&(2, 3)));
+        assert!(report.notes.iter().any(|n| n.starts_with("Shortcut bars: 1 characters, 3 shortcuts (1 items")));
+        assert!(report.text().contains("Macros: 2 added, 3 in all") || report.text().contains("Macros: 1 added, 3 in all"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
