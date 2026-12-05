@@ -14,6 +14,9 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - Fixed: the control center's menu buttons are now framed and sized as in the original. Buttons with a picture (AOU Slim CNI, ndGUI) have their frame round the picture and stand where the original puts them; ndGUI's Char, Info and Misc row no longer hangs off the bottom of the screen; a pictured button shows its name under the pointer. The game's own skin shows its menus as two columns of buttons, as the original lays them out
 - Fixed: a skin with a picture larger than the graphics card can take (AOU Slim's 6,000-pixel strip) could stop the client. Such a picture is now shrunk to fit
 - Changed: the health, nano and experience bars stand in the control center's wings only where a wing is tall enough to hold them, else at the top of the screen until moved. The experience bar no longer stands across ndGUI's hotbar numbers
+- New: the attack, nano, item and reload timer bars can be dragged anywhere, all together, and stay where they were put. Until moved they stand at the top left as in the original
+- New: "Hide Credit Sellers" in the chat window's menu (or `/filter sellers`) hides credit sellers' advertisements in the channels with one click and counts them. Players' own trade lines are shown as before
+- New: a Legend button under the planet map shows the map's own legend in a window of its own, for the game's map, Saavick's, the Atlas of Rubi-Ka and SLmap. The legends were in a far corner of the closer levels only
 
 ### Input
 

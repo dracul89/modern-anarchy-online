@@ -1930,6 +1930,34 @@ place, was not run; the files as shipped are what was tried. What broke, and wha
 - **ndGUI on a wide screen**: its bottom strip is a 2,048-pixel picture drawn at its size, so above 2,048 points of width
   (an ultrawide at 125%) it does not reach across; the original draws it at its size too.
 
+### Players' complaints: timer bars, credit sellers, the map's legend (2026-12-05)
+
+Group 2 of `docs/research/PLAYER_SCREENSHOTS.md`, things players named as nuisances in the original. Each is this
+client's own and leaves the original's look as it was until the player uses it.
+
+- **The attack, cast and use bars move** (C3: "hard-coded and cannot be moved, far from where one watches health and
+  nano"). `TimerSystemModule_t` puts its `GameTimerBar_c`s at (40, (place + 2) × 20) for good; here they are one
+  group (`ui::timer_bars`, `timerbars` in `layout.ini`) that a drag on any bar moves, the bars keeping their places'
+  order from its top left. Until moved they stand where the original's do. The pointer turns to a hand over them.
+  Pictured offscreen (`MAO_TIMER_BARS` with `MAO_DRAG`); not tried in a live fight.
+- **Hide Credit Sellers** (C5: the newbie and OOC channels full of credit sellers in players' screenshots). An entry
+  of the chat window's menu, under Chat Configuration, and `/filter sellers [on|off]`; off at first, kept as `sellers`
+  in `chatfilter.ini` beside the original's rules (the import of the original's filter keeps it). A channel line is
+  hidden when it gives a web address that is not one of the game's own sites (auno.org, aoitems.com, ao-universe.com,
+  ...) together with credits, gold, levelling or selling words, or speaks of credits with real money
+  (`chatfilter::seller_spam`; an address spelt out with spaces, `w w w . x . c o m`, counts). A player's own "WTS ...
+  50m creds" has neither and is shown. Tells are not looked at, as the original's filter does not. The entry says how
+  many lines it hid since the start. The words were chosen from the kinds of advertisement players describe, not from
+  logged lines: a seller who writes neither an address nor real money gets through.
+- **The map's legend** (M4: "the default icons have no legend"). Every map the client brings has one, printed by its
+  makers, but only in a far corner of some levels: the game's own map under the land of its closer level, Saavick's
+  at the lower left of its third level and closer (none on the overview it opens at), the Atlas's and SLmap's at
+  their lower left. A **Legend** button under the planet map's buttons shows that corner in a window of its own
+  ("Map Legend"), drawn from the map's tiles (`planetwindow::LEGENDS`: the map's name, the level and its size, the
+  rectangle, measured from the tiles). Saavick's double-size map shows it at half its size. A map whose layout is not
+  in the table (another version, SLmap's wide one, Dovve's) has no button.
+- **Lighter item slots under dark themes** (C4) went to the theme work (the gui-themes session), not here.
+
 The inventory window has a **Find** box: items whose name does not contain the text are dimmed, so an item is easy to spot in a full backpack.
 
 ## Mail terminals from the dynel table

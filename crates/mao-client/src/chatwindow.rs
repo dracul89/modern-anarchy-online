@@ -499,6 +499,8 @@ pub struct ChatWindow {
     scripts: crate::scripts::Runner,
     /// The chat filter (`/filter`, `chatfilter.rs`).
     pub filter: crate::chatfilter::Filter,
+    /// How many credit sellers' lines were hidden since the start (the menu's "Hide Credit Sellers" entry says it).
+    sellers_hidden: u32,
     /// A macro `/macro` has just made (its number and name), for the pointer to carry to a hotbar slot.
     pub macro_made: Option<(i32, String)>,
     /// Set while a line of a script or a macro is carried out: it is not kept among the lines typed.
@@ -507,7 +509,7 @@ pub struct ChatWindow {
 
 impl Default for ChatWindow {
     fn default() -> Self {
-        ChatWindow { open: true, log: false, lines: Vec::new(), panes: chatgroups::defaults(), loaded_for: None, tab: 0, shown: Default::default(), menu_pane: 0, inputs: Default::default(), focus_frame: None, born: Vec::new(), fade_times: (8.0, 0.3), menu: None, popup: None, config: Default::default(), invite_action: 1, warn_unshown: true, invites: Vec::new(), start_pending: None, outs: Vec::new(), demo: None, names: Default::default(), tells: Vec::new(), unread: Default::default(), telling: None, menu_name: Default::default(), raise: None, focus_tries: 0, demo_name: None, input: String::new(), selected: 0, focus_next: false, last_tell: None, scroll_to_end: true, keep_list: false, ignored: load_ignored(), history: Vec::new(), recalled: None, links: Vec::new(), tip_of_the_day: 0, away: Default::default(), scripts: Default::default(), filter: crate::chatfilter::Filter::load(), macro_made: None, unkept: false, carried: None, strips: Vec::new() }
+        ChatWindow { open: true, log: false, lines: Vec::new(), panes: chatgroups::defaults(), loaded_for: None, tab: 0, shown: Default::default(), menu_pane: 0, inputs: Default::default(), focus_frame: None, born: Vec::new(), fade_times: (8.0, 0.3), menu: None, popup: None, config: Default::default(), invite_action: 1, warn_unshown: true, invites: Vec::new(), start_pending: None, outs: Vec::new(), demo: None, names: Default::default(), tells: Vec::new(), unread: Default::default(), telling: None, menu_name: Default::default(), raise: None, focus_tries: 0, demo_name: None, input: String::new(), selected: 0, focus_next: false, last_tell: None, scroll_to_end: true, keep_list: false, ignored: load_ignored(), history: Vec::new(), recalled: None, links: Vec::new(), tip_of_the_day: 0, away: Default::default(), scripts: Default::default(), filter: crate::chatfilter::Filter::load(), sellers_hidden: 0, macro_made: None, unkept: false, carried: None, strips: Vec::new() }
     }
 }
 
@@ -907,6 +909,8 @@ impl ChatWindow {
             Node::separator(Menu::Main),
             // (marked while its window is up)
             Node::leaf(Menu::Main, "config", Entry::marked(menu_text("ChatWindowMenu_ChatConfiguration"), true, self.config.open)),
+            // (this client's own: one click hides credit sellers' advertisements in every window, `chatfilter::seller_spam`)
+            Node::leaf(Menu::Main, "sellers", Entry::marked(self.sellers_label(), true, self.filter.sellers)),
             Node::separator(Menu::Main),
             Node::leaf(Menu::Main, "rename", Entry::text(menu_text("RenameWindow"), true)),
             Node::leaf(Menu::Main, "delete", Entry::text(menu_text("DeleteWindow"), self.panes.len() > 1)),
@@ -993,6 +997,10 @@ impl ChatWindow {
         let tab = self.menu_pane.min(self.panes.len().saturating_sub(1));
         match (menu, key) {
             (Menu::Main, "config") => self.config.open = !self.config.open,
+            (Menu::Main, "sellers") => {
+                self.filter.sellers = !self.filter.sellers;
+                self.filter.save();
+            }
             // (FUN_100a8a69's own: the window shown or hidden, its lines logged or not, a copy of it in a frame of its
             // own as the chat configuration's "Clone Window" makes)
             (Menu::Window, "show") => self.open = !self.open,
@@ -1060,9 +1068,14 @@ impl ChatWindow {
         }
         // (the chat filter: a group's line a rule matches is not shown, FUN_100854a8; the text is what was said,
         // after the speaker's name)
-        if line.kind == Kind::Channel && self.filter.enabled {
+        if line.kind == Kind::Channel && (self.filter.enabled || self.filter.sellers) {
             let said = line.from.as_ref().and_then(|who| line.text.split_once(&format!("{who}: "))).map_or(line.text.as_str(), |p| p.1);
             if self.filter.hides(said) {
+                return;
+            }
+            // (this client's own: credit sellers' advertisements, counted for the menu's entry)
+            if self.filter.sellers && crate::chatfilter::seller_spam(said) {
+                self.sellers_hidden += 1;
                 return;
             }
         }
@@ -1502,9 +1515,25 @@ impl ChatWindow {
         }
     }
 
-    /// `/filter` (FUN_100b933d).
+    /// The menu's "Hide Credit Sellers", with how many were hidden while it is on.
+    fn sellers_label(&self) -> String {
+        match self.sellers_hidden {
+            0 => "Hide Credit Sellers".to_string(),
+            n => format!("Hide Credit Sellers ({n} hidden)"),
+        }
+    }
+
+    /// `/filter` (FUN_100b933d); `/filter sellers [on|off]` is this client's own.
     fn filter_command(&mut self, what: &str, rest: &str) {
         let said = match what {
+            "sellers" => {
+                self.filter.sellers = match rest.trim() {
+                    "on" => true,
+                    "off" => false,
+                    _ => !self.filter.sellers,
+                };
+                if self.filter.sellers { "Credit sellers are hidden." } else { "Credit sellers are shown." }.to_string()
+            }
             "list" => {
                 for (number, rule) in self.filter.rules.clone() {
                     self.push(Line::new(Kind::System, format!("{number:3}: {rule}")));
@@ -2523,6 +2552,27 @@ mod tests {
         assert_eq!(line.markup.as_deref(), Some("[Trade] <a style=\"text-decoration:none\" href=\"user://Abc\">Abc</a>: hi"));
     }
 
+    /// "Hide Credit Sellers" (this client's own): a seller's group line is hidden and counted whether the rules are on or
+    /// not; a player's trade line and tells are not; the menu's entry is marked and says how many.
+    #[test]
+    fn credit_sellers_are_hidden_with_one_click() {
+        let mut w = ChatWindow::default();
+        w.filter = Default::default();
+        let said = |who: &str, text: &str| Line { kind: Kind::Channel, text: format!("[Newbie OOC] {who}: {text}"), from: Some(who.into()), markup: None, group: "Newbie OOC".into(), at: None };
+        w.push(said("Xyz", "cheap credits at www.example.com"));
+        assert_eq!(w.lines.len(), 1);
+        w.lines.clear();
+        // (the menu's entry turns it on, and keeps it in the filter's file)
+        assert!(w.menu_tree().iter().any(|n| n.key == "sellers" && n.entry.mark == Some(false)));
+        w.filter.sellers = true;
+        w.push(said("Xyz", "cheap credits at www.example.com"));
+        w.push(said("Abc", "WTS pistol 5m creds"));
+        w.push(Line { kind: Kind::Tell, text: "[Xyz]: cheap credits at www.example.com".into(), from: Some("Xyz".into()), markup: None, group: String::new(), at: None });
+        assert_eq!(w.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["[Newbie OOC] Abc: WTS pistol 5m creds", "[Xyz]: cheap credits at www.example.com"]);
+        assert_eq!(w.sellers_label(), "Hide Credit Sellers (1 hidden)");
+        assert!(w.menu_tree().iter().any(|n| n.key == "sellers" && n.entry.mark == Some(true)));
+    }
+
     #[test]
     fn the_filter_hides_group_lines_and_scripts_run_a_line_a_frame() {
         let mut w = ChatWindow::default();
@@ -2860,7 +2910,7 @@ mod tests {
         let mut w = ChatWindow::default();
         let tree = w.menu_tree();
         let keys: Vec<&str> = tree.iter().map(|n| n.key.as_str()).collect();
-        assert_eq!(keys[..11], ["visual", "", "talk", "subscribe", "auto", "", "config", "", "rename", "delete", "new"]);
+        assert_eq!(keys[..12], ["visual", "", "talk", "subscribe", "auto", "", "config", "sellers", "", "rename", "delete", "new"]);
         assert!(tree[1].entry.is_static() && tree[0].entry.sub.as_ref().is_some_and(|s| s.len() == tree[0].sub.len()));
         // (the menus by their places: the talk list, the combat groups under "subscribe", the mode under "visual")
         assert_eq!(path_to(&tree, Menu::Talk), Some(vec![2]));

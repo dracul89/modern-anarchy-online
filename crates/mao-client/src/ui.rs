@@ -584,20 +584,40 @@ fn timer_look(kind: u32) -> (String, u32) {
     (crate::feedback::texts().and_then(|t| t.named(10000, name)).unwrap_or(fallback).to_string(), colour)
 }
 
-/// The game's timer bars ([`timer_bar`]s in their kind's colour with the label in black over it) at (40, (place + 2) × 20).
+/// The game's timer bars ([`timer_bar`]s in their kind's colour with the label in black over it) at (40, (place + 2) × 20),
+/// where the original puts them for good. This client's own: they are one group that a drag on any bar moves, the bars
+/// kept in their places' order from its top left, and its place is kept (`timerbars` in `layout.ini`). Players named
+/// the fixed attack, cast and use bars at the top left, far from where one watches health and nano, as a nuisance
+/// (`docs/research/PLAYER_SCREENSHOTS.md`, C3). Until moved they stand where the original's do.
 fn timer_bars(ctx: &egui::Context, screen: egui::Rect) {
     let timers = TIMERS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if timers.is_empty() {
         return;
     }
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("game-timers")));
-    for (place, kind, fill) in timers {
-        let (label, colour) = timer_look(kind);
-        let fill_colour = egui::Color32::from_rgb((colour >> 16) as u8, (colour >> 8) as u8, colour as u8);
-        timer_bar(ctx, &painter, screen.min + egui::vec2(40.0, (place as f32 + 2.0) * 20.0), fill, fill_colour, &label);
-    }
+    let bar = crate::skin::skin(ctx).and_then(|s| s.get("GFX_GUI_TIMERBAR_FULL")).map_or(egui::vec2(128.0, 16.0), |p| p.size);
+    let id = egui::Id::unique(TIMER_BARS);
+    let place = crate::layout::pos(TIMER_BARS, screen.min + egui::vec2(40.0, 40.0));
+    let area = egui::Area::new(id).movable(true).constrain(false).order(egui::Order::Foreground);
+    // (a place asked for before the screen's size was known is put in place once it is, as the compass's)
+    let area = if crate::layout::relocate(TIMER_BARS) { area.current_pos(place) } else { area.default_pos(place) };
+    let last = timers.iter().map(|t| t.0).max().unwrap_or(0);
+    crate::vitals::keep_reachable(ctx, id, area).show(ctx, |ui| {
+        // (the group is as tall as its last bar; the area's own drag moves it, so the bars only take the pointer's hover)
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(bar.x, last as f32 * 20.0 + bar.y), egui::Sense::hover());
+        for (place, kind, fill) in timers {
+            let (label, colour) = timer_look(kind);
+            let fill_colour = egui::Color32::from_rgb((colour >> 16) as u8, (colour >> 8) as u8, colour as u8);
+            timer_bar(ctx, ui.painter(), rect.min + egui::vec2(0.0, place as f32 * 20.0), fill, fill_colour, &label);
+        }
+        if response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::Grab);
+        }
+    });
     ctx.request_repaint_after(std::time::Duration::from_millis(100));
 }
+
+/// The timer bars' group's name in the layout (see [`timer_bars`]).
+pub const TIMER_BARS: &str = "timerbars";
 
 /// The notification window (`NotificationWindowModule_c`), while its module value `notification_window` is on (the game's
 /// default; on too before the values have loaded), drawn as `NotificationWindowVisibility` says.

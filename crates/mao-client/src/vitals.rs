@@ -84,7 +84,7 @@ fn compass(ctx: &egui::Context, skin: &Skin, yaw: f32) {
 /// (`constrain`, on by default): the game window's first frames have the settings' height (1400 for a 1440 monitor in
 /// borderless mode) and egui pushed a compass kept near the bottom up out of its place, where it stayed and was noted
 /// again. The place is left as the player put it; only an area wholly off the screen is brought back inside it.
-fn keep_reachable(ctx: &egui::Context, id: egui::Id, area: egui::Area) -> egui::Area {
+pub fn keep_reachable(ctx: &egui::Context, id: egui::Id, area: egui::Area) -> egui::Area {
     let screen = ctx.content_rect();
     match ctx.memory(|m| m.area_rect(id)) {
         Some(r) if !r.intersects(screen) => area.current_pos(r.min.clamp(screen.min, (screen.max - r.size()).max(screen.min))),
