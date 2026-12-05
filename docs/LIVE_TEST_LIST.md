@@ -1879,3 +1879,11 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] `/quit` (or end the client while standing), log back in: standing
 - [ ] Sitting, end the client from the task manager (a crash), log back in: standing, unless the server kept the character sitting (then it comes in sitting, as the original would show it)
 - [ ] Zone while standing: still standing in the new playfield
+
+## Shadowlands missions (2026-12-05)
+
+- [ ] Enter a Shadowlands mission (playfield "SL ACG(dng)"): you stand on the room's floor where you arrive, with walls and props round you, not over a flat yellow and blue plain with the dungeon floating in the air; the camera stays behind you (no white dome: that was your own helmet with the camera in your head)
+- [ ] Walk through the mission's doors to its other floors: each floor's rooms are there, and the doors the server places stand in their doorways
+- [ ] The monsters stand on the floors, not in the air
+- [ ] The game log has a line `a generated building: ... floor step 0 ... the message's N bytes: <hex>`: keep it (`MAO_GENERATED=<hex> mao-client <game> map 362 --image out.png` draws that very building off the game; the fix was checked only with a building made up for the test, since the 2026-12-05 log kept 28 of the message's 255 bytes)
+- [ ] A Rubi-Ka mission (floors stacked, floor step 128) is as before

@@ -9737,3 +9737,29 @@ still sends 0x79, `N3Msg_StopCamping`). The movement keys seated only raise `OnM
 
 Not tried live (see `LIVE_TEST_LIST.md`). Test: `net::movement_tests::one_logged_off_by_camp_comes_back_sitting`
 (the two captured logins, names blanked; `MAO_GAME`: the bodies' `idle-ground`).
+
+### Shadowlands missions: floors side by side (2026-12-05)
+
+The user's shots in a Shadowlands mission ("SL ACG(dng)", template playfield 362, 30 x 30 blocks, 29 rooms): an
+open sky over a flat yellow and blue plain, the dungeon floating in the air, a huge white dome by the camera. The
+server put the character at (801.8, 52.0, 195.0); a room's block x is at most 32 (FUN_100cacfb), so no room of the
+building as this client laid it reached past x 410, and the character fell to whatever lay below.
+
+The generator (Gamecode FUN_100ca6f8, called by FUN_100c9a60 with the building's width x 10, height x 10 and floor
+step, `ACGBuildingGeneratorData_t` +0x28, +0x2c, +0x34 as FUN_100c773e reads them) raises a room by
+`(floor - lowest) x step`, and when the step is 0 moves it along x by `(floor - lowest) x (width x 10 + 100)`
+instead: the floors lie side by side. Rubi-Ka's missions have a step (the Arete capture's ship: 128) and stack;
+the Shadowlands' template rooms all stand at 52 and their buildings come with step 0, so the third floor of a
+30-block building starts at x 800. `rooms::generate` takes the width and does the same. The user's log agrees: the
+doors the server placed (x 800 to 905, height 52) and every monster (x 831 to 922) are on the third floor's strip.
+
+What the shots showed follows from it: the plain is the sky's horizon dish (`horizon_object.abiff`, layer 17 of
+the skyline the playfield's environment kind 1 asks for, `LoadPFTweakData` environment 4), normally hidden under
+the floors; the dome was the character's own helmet, faded as the camera nears the head, the camera having come
+into the head because a line of sight in a room playfield needs both ends in rooms (`n3Playfield_t::LineOfSight`).
+
+The game log now keeps the whole playfield message of a generated building (`a generated building: ... the
+message's N bytes: <hex>`): the log of 2026-12-05 kept 28 of its 255 bytes, so the fix was checked on a building
+made up for the test (`the_shadowlands_floors_lie_side_by_side`, the user's header with three floors of one room).
+Static Shadowlands dungeons (the Elysium temple 4621, the Ely maze 4211) were already right. `--example pfhead`
+prints a playfield definition's header, environment kind and tile-map. Not tried live.
