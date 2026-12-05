@@ -74,6 +74,27 @@ pub fn decode(png: &[u8]) -> Option<(Vec<u8>, [usize; 2])> {
 pub struct Sprite {
     pub texture: egui::TextureHandle,
     pub size: egui::Vec2,
+    /// The picture's mean colour, 0 to 1: red, green and blue weighted by each pixel's alpha, then the mean alpha
+    /// ([`mean_colour`]). This client's own (no original sprite has it): how dark a skin's piece is drawn, for the text
+    /// put on it.
+    pub mean: [f32; 4],
+}
+
+/// The mean colour of an RGBA picture (see [`Sprite::mean`]); a fully clear one is black and clear.
+pub fn mean_colour(rgba: &[u8]) -> [f32; 4] {
+    let (mut sum, mut alpha) = ([0.0f64; 3], 0.0f64);
+    for px in rgba.chunks_exact(4) {
+        let a = px[3] as f64 / 255.0;
+        for c in 0..3 {
+            sum[c] += a * px[c] as f64 / 255.0;
+        }
+        alpha += a;
+    }
+    let n = (rgba.len() / 4).max(1) as f64;
+    if alpha <= 0.0 {
+        return [0.0; 4];
+    }
+    [(sum[0] / alpha) as f32, (sum[1] / alpha) as f32, (sum[2] / alpha) as f32, (alpha / n) as f32]
 }
 
 /// The skin in use: its layers in search order and the sprites loaded so far.
@@ -115,6 +136,7 @@ impl Skin {
         let sprite = self.bytes(name).and_then(decode).map(|(rgba, size)| Sprite {
             texture: self.ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied(size, &rgba), egui::TextureOptions::NEAREST),
             size: egui::vec2(size[0] as f32, size[1] as f32),
+            mean: mean_colour(&rgba),
         });
         cache.insert(name.to_string(), sprite.clone());
         sprite
@@ -241,6 +263,16 @@ pub fn skin(ctx: &egui::Context) -> Option<Arc<Skin>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture's mean colour weighs each pixel by its alpha: a clear pixel adds nothing to the colour, only to the
+    /// count the mean alpha is over.
+    #[test]
+    fn the_mean_colour_weighs_by_alpha() {
+        let m = mean_colour(&[255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 0]);
+        assert!((m[0] - 0.5).abs() < 1e-6 && m[1] == 0.0 && (m[2] - 0.5).abs() < 1e-6, "{m:?}");
+        assert!((m[3] - 2.0 / 3.0).abs() < 1e-6);
+        assert_eq!(mean_colour(&[9, 9, 9, 0]), [0.0; 4]);
+    }
 
     #[test]
     fn the_index_is_read_with_or_without_a_title_line() {

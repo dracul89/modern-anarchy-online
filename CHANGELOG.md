@@ -10,6 +10,7 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 - Fixed: switching the theme (or the skin folder) in the options kept the old skin's control center: its menu rows, buttons, wings and strips stayed where the old skin had them and were drawn with the new skin's pictures, so they overlapped or went missing (AOU_CYT's Team / Maps / Options row stayed under the original's wings, the original's item buttons never came). The control center, the option panel's pages and every window laid out by the skin (Skills, info, LFT, laser target, mail, market deposit, research, shop and trade, tradeskill, and the login, character select and limbo screens) are now made again from the new skin the moment you switch, as if the game had started in it. What you had typed or picked in an open window (a mail being written, credits, the LFT text, the password) stays
 - Fixed: after a theme switch the compass at the top of the screen sat off the middle when the new skin's compass frame was of another width. It now keeps its middle where it was
+- The names on closed tabs (the chat window's other tabs, the research and option pages, and the rest) are light grey under skins whose closed tabs are dark (AOU CYT, Slim and Translucent), where the original's black could hardly be read. Under the game's own skin they stay black, as the original has them
 
 ### Items
 
