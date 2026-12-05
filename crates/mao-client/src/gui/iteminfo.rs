@@ -87,6 +87,8 @@ struct Ctx<'a> {
     db: &'a ResourceDatabase,
     it: Item,
     data: Vec<u8>,
+    /// The spell lists as the page shows them: an item's at its quality (`derived::lists_at`), a nano's as stored.
+    lists: Vec<(u32, Vec<mao_formats::spell::Spell>)>,
     actions: Vec<item::Action>,
     low: u32,
     ql: u32,
@@ -241,7 +243,7 @@ impl Ctx<'_> {
     /// the page's own flag, handed on for the used list only (0x10032c45..0x10032c8d: the first call pushes 0, the
     /// second the flag): a tip has no cast lines and no criteria there (`spells::convert_in_tip`).
     fn modifiers(&self, tip: bool) -> String {
-        let lists = mao_formats::spell::lists(&self.data);
+        let lists = self.lists.clone();
         let db = self.db;
         let nano_name = |id: u32| nano_name(db, id);
         let mut m = String::new();
@@ -318,7 +320,7 @@ impl Ctx<'_> {
     /// `N3Msg_IsItemNFCrystal` (Gamecode 0x1001a1c7): the nano program an item's use list (0) uploads (its first
     /// spell 0xcf1b's stat 39).
     fn crystal_nano(&self) -> Option<u32> {
-        let lists = mao_formats::spell::lists(&self.data);
+        let lists = self.lists.clone();
         lists.iter().filter(|(l, _)| *l == 0).flat_map(|(_, spells)| spells).find(|s| s.kind == 0xcf1b).map(|s| s.stat(39) as u32)
     }
 
@@ -503,7 +505,7 @@ impl Ctx<'_> {
     /// FUN_10032f25, FUN_10032fc1 and FUN_1003305d: one spell list's modifier string (`N3Msg_GetModifierString` of the
     /// list: 24 the vicinity's friends, 25 its foes, 26 personal), labelled; nothing when it writes nothing.
     fn modifier_list(&self, list: u32, label: &str) -> String {
-        let lists = mao_formats::spell::lists(&self.data);
+        let lists = self.lists.clone();
         let db = self.db;
         let nano_name = |id: u32| nano_name(db, id);
         let m: String = lists.iter().filter(|(l, _)| *l == list).map(|(_, spells)| self.convert(spells, &nano_name, false)).collect();
@@ -512,7 +514,7 @@ impl Ctx<'_> {
 
     /// FUN_10033c4b and FUN_10033d2c: a spell list's modifier string on a new line (on death 20, on cancel 28).
     fn spell_list(&self, list: u32, label: &str) -> String {
-        let lists = mao_formats::spell::lists(&self.data);
+        let lists = self.lists.clone();
         let db = self.db;
         let nano_name = |id: u32| nano_name(db, id);
         let m: String = lists.iter().filter(|(l, _)| *l == list).map(|(_, spells)| self.convert(spells, &nano_name, false)).collect();
@@ -566,7 +568,7 @@ impl Ctx<'_> {
     /// as h:m:s.
     fn duration(&self) -> String {
         let mut longest = 0;
-        for (_, spells) in mao_formats::spell::lists(&self.data) {
+        for (_, spells) in self.lists.clone() {
             for sp in spells {
                 let t = match sp.kind {
                     0xcf16 => sp.stat(4).abs() + sp.stat(0x19),
@@ -633,7 +635,8 @@ fn nano_ctx<'a>(db: &'a ResourceDatabase, id: u32, player: &'a BTreeMap<u32, i64
     let it = Item::parse(&data)?;
     let actions = item::actions(&data);
     let level = player.get(&crate::stats::stat::LEVEL).copied().unwrap_or(1).max(1) as u32;
-    Some(Ctx { db, it, data, actions, low: id, ql: 0, level, nano: true, player, shop_price: None })
+    let lists = mao_formats::spell::lists(&data);
+    Some(Ctx { db, it, data, lists, actions, low: id, ql: 0, level, nano: true, player, shop_price: None })
 }
 
 /// A nano program's tip (GUI.dll FUN_10042193 over a nano's identity, as the nano programs' window and a shortcut
@@ -650,7 +653,7 @@ pub fn nano_tip(db: &ResourceDatabase, id: u32, player: &BTreeMap<u32, i64>) -> 
 pub fn nano_modifies(db: &ResourceDatabase, id: u32, player: &BTreeMap<u32, i64>) -> String {
     let Some(c) = nano_ctx(db, id, player) else { return String::new() };
     let nano_name = |id: u32| nano_name(db, id);
-    mao_formats::spell::lists(&c.data).iter().filter(|(l, _)| *l == 0).map(|(_, spells)| c.convert(spells, &nano_name, false)).collect()
+    c.lists.clone().iter().filter(|(l, _)| *l == 0).map(|(_, spells)| c.convert(spells, &nano_name, false)).collect()
 }
 
 /// The title of an item's tip alone (a shortcut's tip while `ShortcutShortTooltips` is on, as shipped: FUN_100d8129
@@ -685,7 +688,8 @@ fn item_ctx<'a>(db: &'a ResourceDatabase, low: u32, high: u32, ql: u32, player: 
     let (data, it) = crate::derived::item_at(db, low, high, ql)?;
     let entry = mao_net::inventory::Entry { slot: 0, flags: 0, count: 1, container: (0, 0), low_id: low, high_id: high, quality: ql, extra: 0 };
     let actions = crate::derived::actions(db, &entry);
-    Some(Ctx { db, it, data, actions, low, ql, level, nano: false, player, shop_price: None })
+    let lists = crate::derived::lists_at(db, low, high, ql);
+    Some(Ctx { db, it, data, lists, actions, low, ql, level, nano: false, player, shop_price: None })
 }
 
 impl Ctx<'_> {

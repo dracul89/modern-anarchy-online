@@ -6,6 +6,15 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Items
+
+- Fixed: an item's info window and tooltip showed its modifiers (and its other effects) at the lowest quality of its kind, whatever its QL. They are now worked out at the item's own quality, between the low and the high template, as the original does (a QL 100 piece of QL 1-200 armour adds 105, not 10)
+- Fixed: a social item put on the social page of the wear window was refused for a level, skill or attribute it names. As in the original, the social page asks only for what the item says of the body and the side (sex, breed, faction, profession, fatness); the same item on another page is judged in full
+
+### Creatures
+
+- Fixed: see-through creatures are see-through again: Upper Scheol's Len-Dosa, the Redeemed and Unredeemed spirits and others whose body material asks for its texture's alpha (wings, hair, leaves, slime) were drawn as solid figures. Creatures whose skins carry meaningless alpha, as Arete's Garbage Fleas, stay solid as in the original
+
 ### Settings
 
 - The import of the original client's preferences now takes over much more: each character's shortcut bars with their actions, perks, nano programs and macros; the macros of every character (merged into one list, the same macro once); the account's camera, effects and world settings and each character's (the original's Login.cfg and Char.cfg: no-bob camera, buffs and tracers effects, view distance, names over heads, fading your character ...); the chat font, the chat filter's rules and the sound switch; the ignore lists; the tips switched off; the planet map's zoom; where the items stand in your inventory. Fixed keys changed in the original (camera, targets, chat) are used too. Not taken: the bank's and backpacks' item places, and shortcuts to an item carried or worn (the original keeps those by their slot)

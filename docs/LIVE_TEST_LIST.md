@@ -1805,3 +1805,16 @@ are about real key and button timing). One character unless said.
 - [ ] The no-bob camera, the effects switches and the view distance set in the original are set here after an import (Options window)
 - [ ] The chat font size from the original; an ignored name's lines are hidden; the planet map opens at the original's zoom
 - [ ] The inventory's items stand in the cells they had in the original
+
+## See-through creatures (2026-12-04)
+
+- [ ] Upper Scheol's Len-Dosa are faint see-through figures, as in the original
+- [ ] A Redeemed or Unredeemed spirit is see-through; Arete's Garbage Fleas and Waste Collectors stay solid
+
+## The social page's requirements (2026-12-04)
+
+- [ ] A social suit whose level or skills the character lacks goes onto the social page; one for the other sex is still refused with its line
+
+## Item modifiers at the item's QL (2026-12-04)
+
+- [ ] An item between its kind's lowest and highest QL (an implant, a piece of armour) shows modifiers between the two in its info window and tooltip, the same numbers as in the original

@@ -171,6 +171,40 @@ pub fn item_at(db: &ResourceDatabase, low: u32, high: u32, quality: u32) -> Opti
     Some((low_data, it))
 }
 
+/// An item's spell lists at its quality, as its page shows them (the modifiers, the lists of being worn, used, killed
+/// ...): at the high template's level the high template's own, else the low template's with each spell's value and
+/// criteria between the two templates' ([`spell_between`], Gamecode FUN_100cbfc8: the item object at its quality holds
+/// them so, and `N3Msg_GetModifierString` reads them there). A list is matched to the high template's by its place,
+/// else by its number. Until 2026-12-04 the pages showed the low template's values at every quality.
+pub fn lists_at(db: &ResourceDatabase, low: u32, high: u32, quality: u32) -> Vec<(u32, Vec<mao_formats::spell::Spell>)> {
+    let template = |id: u32| db.get(Id { kind: item::TEMPLATE, instance: id }).ok().flatten();
+    let Some(low_data) = template(low) else { return template(high).map(|d| mao_formats::spell::lists(&d)).unwrap_or_default() };
+    let low_lists = mao_formats::spell::lists(&low_data);
+    let Some(high_data) = (high != low).then(|| template(high)).flatten() else { return low_lists };
+    let level = |d: &[u8]| Item::parse(d).and_then(|i| i.stat(QUALITY_LEVEL)).map(|v| v as i32 as i64);
+    let (Some(l), Some(h), q) = (level(&low_data), level(&high_data), quality as i64) else { return low_lists };
+    if q == h && h != l {
+        return mao_formats::spell::lists(&high_data);
+    }
+    if q == l || h <= l {
+        return low_lists;
+    }
+    let high_lists = mao_formats::spell::lists(&high_data);
+    let (fraction, span) = ((q - l).clamp(0, h - l), h - l);
+    low_lists
+        .into_iter()
+        .enumerate()
+        .map(|(i, (number, spells))| {
+            let highs = high_lists.get(i).filter(|(n, _)| *n == number).or_else(|| high_lists.iter().find(|(n, _)| *n == number)).map(|(_, s)| s.as_slice());
+            let spells = match highs {
+                Some(highs) => spells.iter().enumerate().map(|(at, s)| spell_between(s, at, highs, fraction, span)).collect(),
+                None => spells,
+            };
+            (number, spells)
+        })
+        .collect()
+}
+
 /// An item's actions (use, wear, wield) with their criteria at the item's quality: like the effects, the values of the lowest and
 /// highest template are interpolated by the quality level.
 pub fn actions(db: &ResourceDatabase, entry: &Entry) -> Vec<item::Action> {
@@ -510,6 +544,29 @@ mod tests {
         assert_eq!(price_between(10000, 2500, 6250), 4375);
         // (one template: itself)
         assert_eq!(item_at(&db, 252158, 252158, 1).unwrap().1.stat(45), Some(2));
+    }
+
+    /// `MAO_GAME`: an item's modifiers at its quality, as its info page shows them: the low template's at its level, the
+    /// high one's at its, and between them in between (`lists_at`).
+    #[test]
+    fn an_items_modifiers_follow_its_quality() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        let (low, high) = (0x4a09b, 0x4a09c);
+        let level = |id: u32| item_at(&db, id, id, 1).unwrap().1.stat(QUALITY_LEVEL).unwrap();
+        let (l, h) = (level(low), level(high));
+        let values = |q: u32| -> Vec<(u32, i32)> { lists_at(&db, low, high, q).iter().flat_map(|(_, s)| s.iter()).filter(|s| s.kind == 0xcf35).map(|s| (s.stat(0) as u32, s.stat(39))).collect() };
+        eprintln!("levels {l}..{h}: {:?} | {:?} | {:?}", values(l), values((l + h) / 2), values(h));
+        let (a, m, b) = (values(l), values((l + h) / 2), values(h));
+        assert!(!a.is_empty() && a.len() == m.len());
+        for ((x, y), z) in a.iter().zip(&m).zip(&b) {
+            assert!(x.1.min(z.1) <= y.1 && y.1 <= x.1.max(z.1), "{x:?} {y:?} {z:?}");
+        }
+        assert_ne!(a, m, "the modifiers move with the quality");
+        // (the info page at 100 says the armour's 105, from 10 to 200, and not the low template's 10)
+        assert!(m.contains(&(90, 105)));
+        let page = crate::gui::iteminfo::item_page(&db, low, high, 100, &BTreeMap::new()).unwrap();
+        assert!(page.contains("105") && page.contains("264"), "{page}");
     }
 
     /// FUN_100cb909's rounding: rising and falling amounts alike to the nearest whole, a half upward.
