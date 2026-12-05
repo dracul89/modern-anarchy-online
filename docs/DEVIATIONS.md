@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 160 | 64 | 27 | 39 | 30 | 0 | **0** |
+| **medium** | 161 | 64 | 27 | 39 | 31 | 0 | **0** |
 | **low** | 727 | 224 | 53 | 394 | 56 | 0 | **0** |
-| **all** | 941 | 342 | 80 | 433 | 86 | 0 | **0** |
+| **all** | 942 | 342 | 80 | 433 | 87 | 0 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 195 | 47 | 13 | 125 | 10 | 0 | **0** |
+| Rendering and world (`RND`) | 196 | 47 | 13 | 125 | 11 | 0 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 12 | 194 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 13 | 195 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 115 | 938 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 116 | 939 | 54 |
 
 ## Start here: what a player notices most
 
@@ -8994,6 +8994,16 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Where: `crates/mao-client/src/lamps.rs:1`; `crates/mao-render/src/globals.wgsl`; `crates/mao-render/src/mesh.wgsl`; `crates/mao-render/src/lib.rs`; `crates/mao-client/src/settings.rs`
 - Decision: [x] keep  [ ] remove
 - Decided (2026-12-05): kept: asked for by the user ("I would like modern lighting (light sources)"), as modern water and smoke were
+
+#### `RND-196` Modern underwater look: the water fades the view by its depth and distance, with caustics and light shafts
+
+- ADDITION, medium
+- Original: under a liquid the view is fogged in the liquid's colour (Gamecode FUN_100b77cb adds `VisualFog_t` fog: the water's a dark blue-green at 0.99) and the surfaces are drawn 0.2 higher; under Adonis Abyss's sea, whose zones are a unit deep, the camera does not count as under it at all, and the sky shows over the sea floor
+- Client: under "Under water: Modern" (the default), whenever the camera is below a water surface (water types only, however deep: Adonis Abyss's sea floor too, `liquid::Liquid::over`) the original's fog and the sky's backdrops give way to the client's own water (`globals.wgsl`'s `through_water`): what is seen loses its red within a few metres, then its green, and the water glows in the original fog's hue turned a little bluer; about 110 metres can be seen through it. The sunlight comes down dimmer with the depth, rippled into a moving net of caustics on the ground and everything under the surface, and lights the water itself in shafts slanting down the sun's way. The surface above is seen as from under real water (`fs_water_under`): the sky squeezed into a circle overhead with the sun in it, the rest of it mirroring the water below, its rim rippled by the waves. Silt drifts round the eye, and the character breathes out bubbles that rise and burst at the surface (`underwater.rs`). "Under water: Original" (launcher, settings window, `/setoption underwater original`) draws the original's fog as before
+- A player notices: diving, and walking Adonis Abyss's sea floor, look like being under water: colour fading to blue-green with the distance, shimmering light on the ground, light shafts, a bright window to the sky overhead, bubbles from the character
+- Where: `crates/mao-render/src/globals.wgsl`; `crates/mao-render/src/mesh.wgsl`; `crates/mao-render/src/liquid.wgsl`; `crates/mao-render/src/lib.rs`; `crates/mao-client/src/underwater.rs:1`; `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/liquid.rs`; `crates/mao-client/src/settings.rs`
+- Decision: [x] keep  [ ] remove
+- Decided (2026-12-05): kept: asked for by the user ("Adonis Under water feel", then "Underwater first"), as modern water, smoke and lighting were
 
 ## Sound and music
 

@@ -845,6 +845,11 @@ impl Dialog {
                 ui.radio_value(&mut self.settings.modern_lighting, true, "Modern").on_hover_text("Every lamp, lantern and fire lights what is round it, in its own colour, fading softly; outdoors more as night falls.");
                 ui.radio_value(&mut self.settings.modern_lighting, false, "Original").on_hover_text("The original game's light only: the sun, the area's ambient and the rooms' baked light.");
             });
+            ui.horizontal(|ui| {
+                ui.label("Under water");
+                ui.radio_value(&mut self.settings.modern_underwater, true, "Modern").on_hover_text("The water takes the colours away with the distance, red first, and glows in its own colour; the sunlight comes down in rippling caustics and shafts, dimmer the deeper; the surface above shows the sky in a circle, as from under real water.");
+                ui.radio_value(&mut self.settings.modern_underwater, false, "Original").on_hover_text("The original game's look: a fog in the water's colour.");
+            });
             ui.checkbox(&mut self.settings.texture_compression, "Compressed textures").on_hover_text("Keeps the textures on the graphics card in compressed blocks: about a quarter of the video memory, for a little longer loading. Off: as the files are.");
             ui.horizontal(|ui| {
                 ui.label("Drawing scale");

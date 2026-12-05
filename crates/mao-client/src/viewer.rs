@@ -400,6 +400,10 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     if let Some(m) = std::env::var("MAO_LIGHTING").ok().and_then(|v| crate::settings::modern_look(&v)) {
         renderer.modern_lighting = m;
     }
+    // `MAO_UNDERWATER=original|modern`: the look under water (modern without)
+    if let Some(m) = std::env::var("MAO_UNDERWATER").ok().and_then(|v| crate::settings::modern_look(&v)) {
+        renderer.modern_underwater = m;
+    }
     let decoding = std::time::Instant::now();
     textures.prefetch(model);
     profile!("[profile] textures decoded in {:?}", decoding.elapsed());
@@ -556,6 +560,25 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         }
     }
     // (the camera under a liquid: the liquid raised 0.2 and the view fogged in its colour, as the live client has it)
+    scene.water_medium = water_medium(camera.eye());
+    if let Some(m) = scene.water_medium {
+        eprintln!("camera: {:.1} under a water surface", m.surface - camera.eye().z);
+        // (the client's own underwater look's silt round the eye, and the breath bubbles of a head at the
+        // camera's target, as they stand after five seconds of frames)
+        if renderer.modern_underwater {
+            let mut water = crate::underwater::Underwater::default();
+            let head = camera.target;
+            let breathing = water_medium(head).map(|m| (head, m.surface));
+            for _ in 0..(5 * 30) {
+                water.step(1.0 / 30.0, breathing);
+            }
+            renderer.add_sprite(&gpu, crate::underwater::BUBBLE_SHEET, &crate::underwater::bubble_texture());
+            let before = scene.particles.len();
+            water.silt(camera.eye(), m.surface, scene.daylight, &mut scene.particles);
+            water.particles(camera.eye(), scene.daylight, &mut scene.particles);
+            eprintln!("underwater: {} motes and bubbles", scene.particles.len() - before);
+        }
+    }
     if let Some(kind) = under_water(camera.eye()) {
         scene.under_water = true;
         if let Some((colour, weight)) = under_water_fog(kind) {
@@ -881,6 +904,8 @@ struct App {
     wind_at: std::time::Instant,
     /// The weather's rain, snow and storm lines and the storms' tints (`precipitation.rs`).
     weather_fx: crate::precipitation::WeatherFx,
+    /// The client's own underwater look's silt and breath bubbles (`underwater.rs`).
+    underwater: crate::underwater::Underwater,
     /// When the performance overlay last asked the renderer how much graphics memory it holds.
     perf_memory_at: std::time::Instant,
     daylight: f32,
@@ -956,6 +981,23 @@ impl crate::camera::Surface for CameraSurface<'_> {
 pub fn under_water(eye: mao_render::glam::Vec3) -> Option<u32> {
     let p = [eye.x, eye.z - 0.1, eye.y];
     crate::liquid::current()?.at(p).filter(|s| s.height > p[1]).map(|s| s.kind)
+}
+
+/// How far one sees under water with the client's own underwater look (metres; `mao_render::WaterMedium::visibility`).
+const UNDERWATER_VISIBILITY: f32 = 110.0;
+
+/// The water the camera is under, for the client's own underwater look (`mao_render::Scene::water_medium`): the water's types
+/// only (those [`under_water_fog`] gives the water's fog: not lava, the toxic liquids, the mud or the star water), with its
+/// surface and that fog's colour as the water's hue. However deep: under Adonis Abyss's sea too, which the game does not
+/// count the camera as in ([`crate::liquid::Liquid::over`]).
+pub fn water_medium(eye: mao_render::glam::Vec3) -> Option<mao_render::WaterMedium> {
+    let p = [eye.x, eye.z - 0.1, eye.y];
+    let s = crate::liquid::current()?.over(p)?;
+    if !matches!(s.kind, 0 | 1 | 10..=13 | 18 | 19) {
+        return None;
+    }
+    let (colour, _) = under_water_fog(s.kind)?;
+    Some(mao_render::WaterMedium { surface: s.height, colour, visibility: UNDERWATER_VISIBILITY })
 }
 
 /// The fog FUN_100b77cb adds under a liquid of a type (`VisualFog_t::AddFog`'s colour and weight): the water's (types 0, 1, 12,
@@ -1230,7 +1272,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -3208,6 +3250,24 @@ impl ApplicationHandler for App {
                         let sheets = self.weather_fx.frame(&self.environment.weather, [eye.x, eye.z, eye.y], [forward.x, forward.z, forward.y], [wind[0], wind[2], wind[1]], self.daylight, crate::prefs::on("UseStormParticles"));
                         shells.extend(crate::precipitation::shell(sheets));
                     }
+                    // (the client's own underwater look: silt round the eye under a water surface, and the breath bubbles
+                    // from the character's head while it is under one: `underwater.rs`)
+                    if w.renderer.modern_underwater {
+                        let head = w.scene.player.map(|p| p + mao_render::glam::Vec3::Z * 1.65);
+                        let breathing = head.and_then(|h| water_medium(h).map(|m| (h, m.surface)));
+                        self.underwater.step(frame_time.min(0.5), breathing);
+                        let eye = w.camera.eye();
+                        let medium = water_medium(eye);
+                        if medium.is_some() || self.underwater.has_bubbles() {
+                            if !w.renderer.has_sprite(crate::underwater::BUBBLE_SHEET) {
+                                w.renderer.add_sprite(&w.gpu, crate::underwater::BUBBLE_SHEET, &crate::underwater::bubble_texture());
+                            }
+                        }
+                        if let Some(m) = medium {
+                            self.underwater.silt(eye, m.surface, self.daylight, &mut sparks);
+                        }
+                        self.underwater.particles(eye, self.daylight, &mut sparks);
+                    }
                     w.scene.particles = sparks;
                     w.scene.shells = shells;
                     // (an interior's rooms the character cannot see into are not drawn: `n3RoomMonitor_t`)
@@ -3304,6 +3364,7 @@ impl ApplicationHandler for App {
                 w.renderer.modern_water = self.settings.modern_water;
                 w.renderer.modern_vapour = self.settings.modern_smoke;
                 w.renderer.modern_lighting = self.settings.modern_lighting;
+                w.renderer.modern_underwater = self.settings.modern_underwater;
                 // (the options window's other choices, each as it changes: the shadow map made anew at its size, the
                 // textures uploaded from now on in blocks or plain, the wait for the monitor's refresh)
                 if self.applied_shadows != self.settings.shadows {
@@ -3382,6 +3443,8 @@ impl ApplicationHandler for App {
                 // the liquid's colour (`VisualFog_t::AddFog`, gathered after the environment's fogs).
                 let under = under_water(camera.eye());
                 w.scene.under_water = under.is_some();
+                // (the client's own underwater look, where it is on, takes the place of that fog: `mao_render` drops it)
+                w.scene.water_medium = water_medium(camera.eye());
                 if let Some((colour, weight)) = under.and_then(under_water_fog) {
                     w.scene.area_fog = fog_mode(crate::environment::add_fog(self.area_fog_base, colour, weight, self.environment.fog_light), crate::prefs::get("FogMode"));
                 }

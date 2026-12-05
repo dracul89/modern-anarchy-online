@@ -131,6 +131,27 @@ impl Liquid {
         None
     }
 
+    /// The liquid surface over a point (Y up) however deep the point lies under it: [`Liquid::at`] without the zone's depth.
+    /// For the client's own underwater look: Adonis Abyss's sea is a sheet at 80 whose zones are a unit deep, so the game
+    /// never counts the sea floor as in it (no swimming there), yet everything under it is seen through its water.
+    pub fn over(&self, p: [f32; 3]) -> Option<Surface> {
+        for i in &self.infos {
+            let side = |k: usize| {
+                let (a, b) = (i.corners[k], i.corners[(k + 1) % 3]);
+                (p[2] as f64 - a[2] as f64) * (b[0] - a[0]) as f64 - (p[0] as f64 - a[0] as f64) * (b[2] - a[2]) as f64
+            };
+            let inside = i.top[1] > p[1] && i.min[0] < p[0] && i.top[0] > p[0] && i.min[1] < p[2] && i.top[2] > p[2] && side(0) < 0.0 && side(1) < 0.0 && side(2) < 0.0;
+            if !inside {
+                continue;
+            }
+            let h = (((-(p[0] as f64 * i.normal[0] as f64) - i.normal[2] as f64 * p[2] as f64) - i.distance as f64) / i.normal[1] as f64) as f32;
+            if 0.0 < h && h > p[1] {
+                return Some(Surface { height: h, kind: i.kind, value: i.value });
+            }
+        }
+        None
+    }
+
     pub fn is_empty(&self) -> bool {
         self.infos.is_empty()
     }

@@ -39,6 +39,15 @@ struct Globals {
     lighting: vec4<f32>,
     // The lamps, two entries each: the place (world, Z up) and the reach; the colour and the strength.
     lights: array<vec4<f32>, 64>,
+    // The client's own underwater look (`Renderer::modern_underwater`): x the surface's height over the eye (as drawn,
+    // raised), y 1 while the camera is under water and the look is on, z how far one sees through the water (metres),
+    // w how strongly the sunlight shows through it (the day's light, 0 to 1).
+    water: vec4<f32>,
+    // rgb: the light the water itself scatters back where the sun is full on it (its colour); w: a debugging view
+    // (`MAO_UNDERWATER_DEBUG`: 1 the caustics, 2 no shafts, 3 the shafts alone, 4 no water between the eye and the world).
+    medium: vec4<f32>,
+    // This frame's view and projection without the jitter, inverted (a sky pixel's way into the world).
+    inverse_vp: mat4x4<f32>,
 }
 
 // The lamps' light at a point with that normal (the client's own lighting): each fades smoothly from its middle to its
@@ -110,3 +119,157 @@ fn fogged_by(colour: vec3<f32>, amount: f32) -> vec3<f32> {
 }
 
 @group(0) @binding(0) var<uniform> globals: Globals;
+
+// ---- The client's own underwater look (`Renderer::modern_underwater`) ----
+//
+// The water between the eye and what it sees takes the light away channel by channel (the red within a few metres, the
+// blue last) and glows with its own colour where the sun reaches into it; the sunlight comes down dimmer the deeper it
+// goes, rippled by the waves into a moving net of caustics on whatever it falls on, and lights the water itself in
+// shafts that slant down the sun's way.
+
+fn under_water() -> bool {
+    return globals.water.y > 0.5;
+}
+
+// The way to the sun from under the water: its light bent steeper at the surface (Snell's law, water at 1.33).
+fn sun_in_water() -> vec3<f32> {
+    let l = normalize(vec3<f32>(globals.light.xy, max(globals.light.z, 0.15)));
+    let h = l.xy / 1.33;
+    return vec3<f32>(h, sqrt(max(1.0 - dot(h, h), 0.0)));
+}
+
+// How fast the water takes the light along a line, per metre and channel: after `water.z` metres a twentieth of the green
+// is left, less of the red, a little more of the blue.
+fn water_extinction() -> vec3<f32> {
+    return vec3<f32>(2.4, 1.0, 0.75) * (3.0 / max(globals.water.z, 1.0));
+}
+
+// How deep a point lies under the surface.
+fn water_depth(p: vec3<f32>) -> f32 {
+    return max(globals.water.x - p.z, 0.0);
+}
+
+// The sunlight left at a depth: it comes down the slanting way, scattered as it goes, so it dims slower than a line of sight.
+fn light_at_depth(depth: f32) -> vec3<f32> {
+    return exp(-water_extinction() * 0.35 * depth / max(sun_in_water().z, 0.5));
+}
+
+// The water's own colour at a depth: the light it scatters back, dimmed as the light that reaches it is (a little kept at
+// night and in the deeps, the moon's and the sky's).
+fn water_glow(depth: f32) -> vec3<f32> {
+    return globals.medium.rgb * (light_at_depth(depth) * globals.water.w + vec3<f32>(0.05));
+}
+
+// A pixel's own fraction, for the steps of the shafts: the steps' banding becomes a fine grain the temporal anti-aliasing
+// smooths away (white, so it shows no pattern without it).
+fn water_grain(pixel: vec2<f32>) -> f32 {
+    return water_hash(floor(pixel)).x;
+}
+
+// Two numbers 0..1 for a whole-numbered point: integer mixing (the PCG family's two-dimensional step), cheaper than
+// trigonometry.
+fn water_hash(p: vec2<f32>) -> vec2<f32> {
+    var v = bitcast<vec2<u32>>(vec2<i32>(p)) * 1664525u + vec2<u32>(1013904223u);
+    v.x = v.x + v.y * 1664525u;
+    v.y = v.y + v.x * 1664525u;
+    v = v ^ (v >> vec2<u32>(16u));
+    v.x = v.x + v.y * 1664525u;
+    v.y = v.y + v.x * 1664525u;
+    v = v ^ (v >> vec2<u32>(16u));
+    return vec2<f32>(v >> vec2<u32>(8u)) / 16777216.0;
+}
+
+// A net of light: bright threads along the edges between cells whose middles wander slowly (where the light the waves
+// bend gathers). `sharpness` is how thin the threads are.
+fn caustic_net(p: vec2<f32>, t: f32, sharpness: f32) -> f32 {
+    let cell = floor(p);
+    let f = p - cell;
+    var d1 = 9.0;
+    var d2 = 9.0;
+    for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+            let o = vec2<f32>(f32(i), f32(j));
+            let h = water_hash(cell + o);
+            let wander = sin(vec2<f32>(t * (0.7 + 0.5 * h.y), t * (0.6 + 0.5 * h.x)) + 6.2832 * h + vec2<f32>(0.0, 1.5708));
+            let d = length(o + vec2<f32>(0.5) + 0.38 * wander - f);
+            if d < d1 {
+                d2 = d1;
+                d1 = d;
+            } else if d < d2 {
+                d2 = d;
+            }
+        }
+    }
+    return exp(-(d2 - d1) * sharpness);
+}
+
+// Where the light reaching a point came in through the surface: back up the sun's way.
+fn water_entry(p: vec3<f32>) -> vec2<f32> {
+    let s = sun_in_water();
+    return p.xy + s.xy / s.z * water_depth(p);
+}
+
+// The caustics on a point: how much of the sun's light falls there, about 1 on average. Two nets drift across each other
+// where its light came in; deeper down they blur out (the light from the waves' many slopes overlaps), and far from the
+// eye they fade to their average (they would only shimmer).
+fn caustics(p: vec3<f32>) -> f32 {
+    let t = globals.player.w;
+    let entry = water_entry(p);
+    let a = caustic_net(entry * 0.6, t * 0.9, 7.0);
+    let b = caustic_net(entry * 0.83 + vec2<f32>(17.3, 5.1), 3.0 - t * 0.7, 7.0);
+    let net = min(0.45 + (a * 0.55 + a * b * 1.6) * 3.2, 3.0);
+    let clear = exp(-water_depth(p) / 30.0) * (1.0 - smoothstep(20.0, 60.0, distance(p, globals.eye.xyz)));
+    return mix(1.0, net, clear);
+}
+
+// How strongly the shafts show against the water's glow.
+const SHAFT_GAIN: f32 = 0.25;
+
+// The light shafts along a line of sight `dir` as far as `reach`: the sunlight the water scatters toward the eye, marched in
+// eight steps over the nearest 40 metres, each lit by the soft net where its light came in, dimmed by its depth and by the
+// water between it and the eye; strongest looking toward the sun (the water scatters forward).
+fn light_shafts(dir: vec3<f32>, reach: f32, grain: f32) -> vec3<f32> {
+    let eye = globals.eye.xyz;
+    let length_ = min(reach, 40.0);
+    let dt = length_ / 8.0;
+    let ext = water_extinction();
+    let t = globals.player.w;
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < 8; i = i + 1) {
+        let along = dt * (f32(i) + grain);
+        let p = eye + dir * along;
+        if p.z > globals.water.x {
+            break;
+        }
+        let entry = water_entry(p);
+        let beam = smoothstep(0.45, 0.95, caustic_net(entry * 0.11, t * 0.3, 4.0));
+        sum = sum + beam * light_at_depth(water_depth(p)) * exp(-ext * along);
+    }
+    if globals.medium.w > 1.5 && globals.medium.w < 2.5 {
+        return vec3<f32>(0.0);
+    }
+    let toward = max(dot(dir, sun_in_water()), 0.0);
+    let phase = 0.12 + 2.0 * pow(toward, 4.0);
+    return sum * dt * globals.medium.rgb * globals.water.w * phase * SHAFT_GAIN;
+}
+
+// A colour seen through the water from the eye: what survives of it, the water's glow in its place, and the shafts on top.
+fn through_water(colour: vec3<f32>, world: vec3<f32>, grain: f32) -> vec3<f32> {
+    let eye = globals.eye.xyz;
+    let d = distance(world, eye);
+    let dir = (world - eye) / max(d, 1e-4);
+    var kept = exp(-water_extinction() * d);
+    if globals.medium.w > 3.5 {
+        kept = vec3<f32>(1.0);
+    } else if globals.medium.w > 2.5 {
+        return light_shafts(dir, d, grain);
+    }
+    let glow = water_glow(water_depth(eye + dir * min(d * 0.5, globals.water.z * 0.3)));
+    return colour * kept + glow * (vec3<f32>(1.0) - kept) + light_shafts(dir, d, grain);
+}
+
+// The water as far as the eye sees along `dir` (where nothing stands): its glow and the shafts.
+fn water_beyond(dir: vec3<f32>, grain: f32) -> vec3<f32> {
+    let glow = water_glow(water_depth(globals.eye.xyz + dir * globals.water.z * 0.3));
+    return glow + light_shafts(dir, 1.0e6, grain);
+}

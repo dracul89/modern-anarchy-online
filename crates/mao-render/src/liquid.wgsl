@@ -409,3 +409,43 @@ fn fs_water_modern(in: LiquidOut) -> @location(0) vec4<f32> {
     let edge = smoothstep(0.0, 0.12, thickness);
     return vec4<f32>(fogged(colour, in.world), edge);
 }
+
+// The client's own underwater look (`Renderer::modern_underwater`, with pass 8's uniform): a water surface seen from below.
+// The line of sight leaves the water bent away from the surface's normal (Snell's law, water at 1.33): within the circle
+// where it still can (Snell's window) the sky shows, squeezed into it, with the sun; outside it the surface mirrors the
+// water below (total internal reflection), the window's rim softened by Fresnel and rippled by the waves. Then the water
+// between the surface and the eye, as everything under it is seen.
+@fragment
+fn fs_water_under(in: LiquidOut) -> @location(0) vec4<f32> {
+    let time = liquid.modern.x;
+    let xy = in.world.xy;
+    let to_eye = globals.eye.xyz - in.world;
+    let eye_distance = length(to_eye);
+    let v = to_eye / max(eye_distance, 1e-4);
+    // (the waves as the modern water has them from above, quieter further off)
+    let flow = vec2<f32>(liquid.phases.x, -liquid.phases.x) * 40.0;
+    let a = textureSample(noise_tex, liquid_samp, (xy + flow) / 13.0).xyz * 2.0 - 1.0;
+    let b = textureSample(noise_tex, liquid_samp, (vec2<f32>(xy.y, -xy.x) - flow * 0.6 + vec2<f32>(time * 0.11, 0.0)) / 8.0).xyz * 2.0 - 1.0;
+    let c = textureSample(noise_tex, liquid_samp, (xy + vec2<f32>(time * 0.25, time * 0.13)) / 70.0).xyz * 2.0 - 1.0;
+    let calm = liquid.modern.y / (1.0 + eye_distance / 60.0);
+    let tilt = (a.xy / max(a.z, 0.2) + b.xy / max(b.z, 0.2) * 0.7 + c.xy / max(c.z, 0.2) * 1.4) * 0.22 * calm;
+    var surface = normalize(in.normal);
+    if surface.z < 0.0 {
+        surface = -surface;
+    }
+    let n = normalize(surface + vec3<f32>(tilt, 0.0));
+    // The water below, mirrored: its glow looking down from the surface.
+    let mirrored = water_glow(water_depth(in.world) + globals.water.z * 0.3);
+    var colour = mirrored;
+    let out = refract(-v, -n, 1.33);
+    if dot(out, out) > 0.0 {
+        let up = normalize(out);
+        // (Schlick's Fresnel by the angle in the air: all mirror at the window's rim)
+        let fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(up, n), 0.0, 1.0), 5.0);
+        let l = normalize(liquid.to_light.xyz);
+        let toward = max(dot(up, l), 0.0);
+        let sun = liquid.specular.rgb * (pow(toward, 900.0) * 24.0 + pow(toward, 30.0) * 0.6) * select(0.0, 1.0, l.z > -0.05);
+        colour = mix(modern_sky(up) + sun, mirrored, fresnel);
+    }
+    return vec4<f32>(through_water(colour, in.world, water_grain(in.clip.xy)), 1.0);
+}

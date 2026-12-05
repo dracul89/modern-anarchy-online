@@ -6,6 +6,15 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Under water
+
+Under a water surface the game now looks like being under water (Settings and the launcher: "Under water", Modern by
+default; Original keeps the original's fog). The view loses its red within a few metres and fades to a blue-green with
+the distance; the sunlight ripples across the ground in moving caustics and slants down through the water in shafts,
+dimmer the deeper you go; the surface overhead shows the sky in a bright circle, as from under real water. Silt drifts
+in the water, and your character breathes out bubbles. Adonis Abyss's sea floor looks this way too: the original showed
+the open sky over it.
+
 ## 0.1.18 (2026-12-05)
 
 Shops and dungeons lit by their lamps, with no more dark wedges across their floors; Shadowlands missions built where

@@ -210,7 +210,20 @@ struct Globals {
     lighting: [f32; 4],
     /// The lamps ([`PointLight`]), two entries each: the place (world, Z up) and the reach; the colour and the strength.
     lights: [[f32; 4]; MAX_LIGHTS * 2],
+    /// The client's own underwater look ([`Renderer::modern_underwater`]): x the surface's height (as drawn, raised), y 1
+    /// while the camera is under water and the look is on, z how far one sees through the water, w the sunlight's strength.
+    water: [f32; 4],
+    /// rgb: the light the water scatters back where the sun is full on it.
+    medium: [f32; 4],
+    /// This frame's view and projection without the jitter, inverted (a sky pixel's way into the world).
+    inverse_vp: [f32; 16],
 }
+
+/// How brightly the water glows in full sun under the client's own underwater look, against the original's fog colour
+/// under it taken as light ([`Renderer::modern_underwater`]).
+const UNDERWATER_GLOW: f32 = 1.8;
+/// The turn toward blue the water's glow is given, per channel.
+const UNDERWATER_HUE: [f32; 3] = [0.6, 1.0, 1.6];
 
 /// The most lamps lighting a frame (the nearest to the eye): [`Scene::lights`].
 pub const MAX_LIGHTS: usize = 32;
@@ -594,6 +607,20 @@ pub struct Scene {
     /// Whether the camera is under a liquid: the liquid surfaces are drawn 0.2 higher, as `VisualLiquid_t`'s frame (DisplaySystem
     /// FUN_100406d3) raises its frame while `CameraIsUnderWater` was called. Set by the caller every frame.
     pub under_water: bool,
+    /// The water the camera is under, for the client's own underwater look ([`Renderer::modern_underwater`]): `None` under
+    /// any other liquid or none. Set by the caller every frame.
+    pub water_medium: Option<WaterMedium>,
+}
+
+/// The water the camera is under ([`Scene::water_medium`]).
+#[derive(Clone, Copy, Debug)]
+pub struct WaterMedium {
+    /// The surface's height (world Z) above the eye, as the liquid has it (before the 0.2 raise [`Scene::under_water`] brings).
+    pub surface: f32,
+    /// The original's fog colour under that water (as shown): the hue the water glows with.
+    pub colour: [f32; 3],
+    /// How far one sees through it (metres: a twentieth of the green light is left).
+    pub visibility: f32,
 }
 
 /// One sprite: where (world, Z up), how wide (world units) and its colour with the alpha as the strength. A billboard faces the
@@ -1220,6 +1247,8 @@ struct ScenePipelines {
     particle_blend: wgpu::RenderPipeline,
     /// The modern water (pass 8 of `liquid.wgsl`) and the modern smoke and steam (`vapour.wgsl`, premultiplied).
     water_modern: wgpu::RenderPipeline,
+    /// The water's surface seen from below under the client's own underwater look (`fs_water_under`).
+    water_under: wgpu::RenderPipeline,
     vapour: wgpu::RenderPipeline,
     /// The shells, added and blended.
     shell_add: wgpu::RenderPipeline,
@@ -1380,6 +1409,7 @@ impl ScenePipelines {
         };
         let liquid = liquid_like("liquid", wgpu::BlendState::ALPHA_BLENDING, "fs_liquid");
         let water_modern = liquid_like("modern water", wgpu::BlendState::ALPHA_BLENDING, "fs_water_modern");
+        let water_under = liquid_like("water from below", wgpu::BlendState::ALPHA_BLENDING, "fs_water_under");
         let inverse = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::OneMinusSrcAlpha, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add };
         let liquid_inverse = liquid_like("liquid inverse", wgpu::BlendState { color: inverse, alpha: inverse }, "fs_liquid");
         // The blob shadows: coloured triangles blended over the ground, pulled a little toward the camera so they sit on it.
@@ -1520,7 +1550,7 @@ impl ScenePipelines {
                 cache: None,
             })
         };
-        ScenePipelines { mesh, mesh_blend, mesh_blend_no_z, mesh_add, mesh_add_no_z, sky, blit, water, liquid, liquid_inverse, blob, particle, particle_blend, water_modern, vapour, shell_add, shell_blend, backdrops, backdrop_points, backdrop_resolve }
+        ScenePipelines { mesh, mesh_blend, mesh_blend_no_z, mesh_add, mesh_add_no_z, sky, blit, water, liquid, liquid_inverse, blob, particle, particle_blend, water_modern, water_under, vapour, shell_add, shell_blend, backdrops, backdrop_points, backdrop_resolve }
     }
 }
 
@@ -1734,6 +1764,11 @@ pub struct Renderer {
     /// The client's own lighting: the playfield's lamps ([`Scene::lights`]) light what is round them, per pixel; off, the
     /// original's light alone (the sun, the ambient and the rooms' light maps).
     pub modern_lighting: bool,
+    /// The client's own underwater look (`globals.wgsl`'s `through_water`, `fs_water_under`) while the camera is under water
+    /// ([`Scene::water_medium`]): the water takes the light away by the distance, red first, and glows in its own colour;
+    /// the sunlight comes down dimmer the deeper, in caustics and shafts; the surface above is seen as from under water
+    /// (Snell's window). On by default; off, the original's fog in the water's colour.
+    pub modern_underwater: bool,
     /// The depth copy's layouts and pipelines: for a depth of one sample a pixel, and of several.
     depth_copy: [(wgpu::BindGroupLayout, wgpu::RenderPipeline); 2],
     /// The vapour's own group's layout and uniform buffer, and the client's noise.
@@ -1744,6 +1779,13 @@ pub struct Renderer {
 
 /// `MAO_WATER_DEBUG=<n>` (offline renders): the modern water's parts alone, 1 its mirror, 2 what is seen through it,
 /// 3 the foam; 0 (or unset) the whole.
+/// `MAO_UNDERWATER_DEBUG=<n>`: a part of the client's own underwater look alone (`globals.wgsl`'s `medium.w`): 1 the
+/// caustics' light as grey, 2 without the shafts, 3 the shafts alone, 4 without the water between the eye and the world.
+fn underwater_debug() -> f32 {
+    static DEBUG: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *DEBUG.get_or_init(|| std::env::var("MAO_UNDERWATER_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0))
+}
+
 fn water_debug() -> f32 {
     static DEBUG: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *DEBUG.get_or_init(|| std::env::var("MAO_WATER_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0))
@@ -2174,7 +2216,7 @@ impl Renderer {
         };
         let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout, &noise);
         let vapour_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vapour"), size: std::mem::size_of::<VapourUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, depth_copy, vapour_bind_layout, vapour_buffer, noise }
+        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise }
     }
 
     /// Puts a model on the GPU. `texture` finds a texture by (type, instance).
@@ -2521,7 +2563,7 @@ impl Renderer {
         if std::env::var_os("MAO_PROFILE").is_some() && fn_started.elapsed() > std::time::Duration::from_millis(20) {
             eprintln!("[profile] upload whole {:?}", fn_started.elapsed());
         }
-        Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lights: Vec::new(), interior: false, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false }
+        Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lights: Vec::new(), interior: false, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false, water_medium: None }
     }
 
     fn depth_view(&mut self, gpu: &Gpu, size: (u32, u32), samples: u32) {
@@ -2717,7 +2759,9 @@ impl Renderer {
         // The gathered fog (`VisualFog_t`: the area's fogs and the effect scripts' atmosphere, `AddFog`): from the near plane
         // (0.2, the camera's front plane, Gamecode's `AddClipPlanes`) to the far plane brought in by the density (`process`:
         // `far -= (far - near - 5) × density`), in the gathered colour. Without one the world is drawn clear to its far clip.
-        let (fog_start, fog_end, fog_colour, area) = match scene.area_fog {
+        // (under water with the client's own look: the water itself hides the distance, with no fog and no sky backdrops)
+        let medium = scene.water_medium.filter(|_| self.modern_underwater);
+        let (fog_start, fog_end, fog_colour, area) = match scene.area_fog.filter(|_| medium.is_none()) {
             Some((colour, density)) if density > 0.0 => {
                 let (near, far) = (0.2f32, scene.fog.1);
                 let end = if far - near > 5.0 { far - (far - near - 5.0) * density.min(1.0) } else { far };
@@ -2728,7 +2772,7 @@ impl Renderer {
         let player_now = [player.x, player.y, player.z, self.started.elapsed().as_secs_f32()];
         let previous_vp = self.previous.unwrap_or(unjittered);
         self.previous = Some(unjittered);
-        let backdrops_follow = scene.backdrops.iter().any(|b| !b.vertices.is_empty());
+        let backdrops_follow = medium.is_none() && scene.backdrops.iter().any(|b| !b.vertices.is_empty());
         // (the lamps nearest the eye whose light reaches within the view; outdoors they show as the day fades)
         let mut lights = [[0.0f32; 4]; MAX_LIGHTS * 2];
         let lamps = if self.modern_lighting { nearest_lights(&scene.lights, eye, scene.fog.1.min(400.0)) } else { Vec::new() };
@@ -2740,6 +2784,14 @@ impl Renderer {
         let globals = Globals {
             lighting: [lamps.len() as f32, scene.interior as u32 as f32, self.modern_lighting as u32 as f32, lamp_share],
             lights,
+            water: medium.map_or([0.0; 4], |m| [m.surface + if scene.under_water { 0.2 } else { 0.0 }, 1.0, m.visibility.max(1.0), 0.2 + 0.8 * scene.daylight.clamp(0.0, 1.0)]),
+            medium: medium.map_or([0.0; 4], |m| {
+                // (the original's fog colour is a colour as shown: taken as light, brightened to what the water glows
+                // with in full sun, and turned a little toward the blue clear water scatters)
+                let light = m.colour.map(|c| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } * UNDERWATER_GLOW);
+                [light[0] * UNDERWATER_HUE[0], light[1] * UNDERWATER_HUE[1], light[2] * UNDERWATER_HUE[2], underwater_debug()]
+            }),
+            inverse_vp: unjittered.inverse().to_cols_array(),
             view_proj: view_proj.to_cols_array(),
             current_vp: unjittered.to_cols_array(),
             previous_vp: previous_vp.to_cols_array(),
@@ -2959,9 +3011,9 @@ impl Renderer {
         // draws the water whole: what lies under it is in the copy), and it and the modern vapour (`vapour.wgsl`) read the
         // frame's depth: the scene pass then stops there, the depth is copied (`depthcopy.wgsl`), and a second pass carries
         // on (loading the multisampled target, or the picture itself, where no colour copy was taken).
-        let modern_water = self.modern_water && !scene.under_water && scene.liquid.as_ref().is_some_and(|m| [0usize, 3, 4].iter().any(|&l| !m.ranges[l].is_empty()));
+        let modern_water = self.modern_water && !scene.under_water && scene.water_medium.filter(|_| self.modern_underwater).is_none() && scene.liquid.as_ref().is_some_and(|m| [0usize, 3, 4].iter().any(|&l| !m.ranges[l].is_empty()));
         let vapour = self.modern_vapour && scene.particles.iter().any(|p| p.puff.is_some());
-        let refraction = !modern_water && self.refraction && scene.liquid.as_ref().is_some_and(|m| !m.ranges[0].is_empty());
+        let refraction = !modern_water && medium.is_none() && self.refraction && scene.liquid.as_ref().is_some_and(|m| !m.ranges[0].is_empty());
         let copy_colour = refraction || modern_water;
         let need_depth = modern_water || vapour;
         let split = copy_colour || need_depth;
@@ -3025,7 +3077,7 @@ impl Renderer {
             pass.set_pipeline(&pipes.sky);
             pass.set_bind_group(0, &globals_bind, &[]);
             pass.draw(0..3, 0..1);
-            for b in scene.backdrops.iter().filter(|b| !b.vertices.is_empty()) {
+            for b in scene.backdrops.iter().filter(|b| medium.is_none() && !b.vertices.is_empty()) {
                 let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("backdrop"), contents: bytemuck::cast_slice(&b.vertices), usage: wgpu::BufferUsages::VERTEX });
                 let k = match b.blend {
                     BackdropBlend::Opaque => 0,
@@ -3071,6 +3123,13 @@ impl Renderer {
                 for (layer, passes) in [(0usize, &[0u32, 1][..]), (3, &[0, 1]), (2, &[2, 3]), (1, &[5, 6]), (4, &[4])] {
                     let range = mesh.ranges[layer].clone();
                     if range.is_empty() || modern_water && matches!(layer, 0 | 3 | 4) {
+                        continue;
+                    }
+                    // (the water seen from below under the client's own underwater look, in one pass with pass 8's uniform)
+                    if medium.is_some() && matches!(layer, 0 | 3 | 4) {
+                        pass.set_pipeline(&pipes.water_under);
+                        pass.set_bind_group(1, &self.liquid.bind, &[8 * LIQUID_PASS_STRIDE as u32]);
+                        pass.draw(range, 0..1);
                         continue;
                     }
                     for &p in passes {
