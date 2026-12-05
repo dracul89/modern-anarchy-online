@@ -1848,3 +1848,12 @@ are about real key and button timing). One character unless said.
 - [ ] ICC's chimney smoke: dark, soft where it leaves the stack, lighter on its sunny side; the vents' steam as bright as before, soft against the ground
 - [ ] Settings, Water and Smoke and steam set to Original: the picture is the same as before this change; switching back and forth takes effect at once (also `/setoption water original`, `/setoption smoke modern`)
 - [ ] The frame rate at a sea view and in ICC is about the same with both looks (offline: up to half a millisecond a frame more at 1920x1080)
+
+## Logging in sitting after a normal logoff (2026-12-05)
+
+- [ ] Log off normally (sit, `/camp` or the logout button, let the 30 s run out), log back in: the character is sitting on the ground from the first picture, without sitting down again, as in the original
+- [ ] Seated after that login, the movement keys only show the tip about moving while sitting (turning still turns); the sit key stands the character up, then it walks
+- [ ] Standing up from an ordinary sit (and a camp countdown given up by standing) works as before: the logout line says it was aborted
+- [ ] `/quit` (or end the client while standing), log back in: standing
+- [ ] Sitting, end the client from the task manager (a crash), log back in: standing, unless the server kept the character sitting (then it comes in sitting, as the original would show it)
+- [ ] Zone while standing: still standing in the new playfield
