@@ -315,7 +315,7 @@ pub fn save(bars: &Hotbars) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    if let Err(e) = std::fs::write(&path, to_text(bars)) {
+    if let Err(e) = crate::layout::write_whole(&path, to_text(bars)) {
         eprintln!("can't save {}: {e}", path.display());
     }
 }

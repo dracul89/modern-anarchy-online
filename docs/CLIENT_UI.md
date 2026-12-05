@@ -1875,6 +1875,61 @@ Right-clicking an item opens a small menu: **Use** (the use message the hotbar s
 
 The options window has an **Interface size** slider (60% to 200%, `ui_scale` under `[window]` in `mao.ini`): it sets egui's zoom factor, which multiplies the window's own scale, so every window, the hotbars and the labels grow together (for a large or high-density screen). Not tried in a live window.
 
+- **Fixed 2026-12-05: a size other than 100% at the start pushed windows to the edges.** egui's `set_zoom_factor`
+  takes effect a frame late and, for that frame, works the screen out from the frame before's; the first frame has
+  none, and egui's stand-in is a screen 10,000 points wide. At 200% every window placed by default on the first frame
+  (the compass, the target bars, the control center's pieces, the chat) was placed for a screen 5,000 points wide, then
+  pushed to the right and bottom edges, where it stayed. `ui::set_interface_size` now sets the zoom before the frame and
+  scales the frame's screen itself. Seen in the offscreen pictures; players who already moved their windows had their
+  places kept by `layout.ini` and may not have met it.
+- **Pictured** (2026-12-05, offscreen): `MAO_UI_SCALE=<factor>` sizes the interface of `MAO_UI_PREVIEW` pictures
+  (`MAO_PREVIEW_SIZE=3840x2160 MAO_UI_SCALE=2`); `MAO_CLICK`, `MAO_DRAG` and `MAO_HOVER` stay in pixels. At 4K and 200%
+  the original skin's and AOU CYT's layouts match 1080p at 100%; at 5120x1440 and 125% the AOU skins' wings stay at
+  the corners and nothing is cut short. Seen along the way, at any width: the AOU CYT left gauge's arc covers the
+  "View" menu button, and AOU Translucent's NCU and CRED labels sit on top of each other at the bottom right.
+- **The AOU skins' curved gauges** come out curved: the health and nano bars are drawn from the skin's own
+  `GFX_GUI_ACTIONVIEW_*BAR*` pictures (`vitals::char_bar`), which in AOU CYT are the arcs either side of the screen.
+
+### Other players' skins: ndGUI, and the menu buttons (2026-12-05)
+
+ndGUI (4.3.4.7 core with the Dovve, DovveDark and DarkGlass themes, from its own site; no licence is stated, so it is
+not bundled) loads through the skin folder (`gui_dir`, `MAO_GUI_DIR`) as it is unpacked: its `Views/ControlCenter.xml`,
+action menus and option panel are read like the AOU skins'. Its `ndGUI_Config_Tool.cmd`, which swaps variant files in
+place, was not run; the files as shipped are what was tried. What broke, and what the original does instead:
+
+- **The menu buttons.** Every entry of a control-center menu is a framed `Button_c` (`CCMenuEntry_c`, FUN_10066412:
+  `GFX_GUI_CONTROLCENTER_BUTTON01/02/03` left, middle and right pieces, `BorderView_c` layout mode 1), with its `bgicon`
+  only a background picture (`SetBackgroundIcon`). Its height is the end pieces' (`BorderView_c::CalculatePreferredSize`
+  0x101269ee), its width the label's plus the end pieces' less one (`Button_c::CalculatePreferredSize` 0x10128396,
+  border sizes from `CreateGfx`); the picture does not widen it (ndGUI pads its icon entries' labels with spaces for
+  room). The label of a pictured button shows only under the pointer (`UpdateBgIconFade` 0x1012808f). A menu view
+  (`ControlMenu_c`, 0x10071d7d) stacks its entries top down, each as wide as the widest, with 1 + 4 pixels under each
+  (FUN_1007100a, FUN_100710c8). The client drew a pictured entry as its bare picture and a text one as its label with
+  16 pixels, side by side and bottom-aligned: ndGUI's 13-pixel icons hung 4 pixels off the screen's bottom below DEF;
+  AOU Slim CNI's icons sat 4 pixels low and 6 wide. Now, beside the user's own screenshot of the original with AOU Slim
+  CNI at 5120x1440, the buttons' rows and spacing are the same to the pixel (23-pixel buttons whose tops are 22 above the
+  bottom, 26 apart). The frame's colour is not: the original's is teal, the client's the pictures' own grey (it draws
+  the frame untinted).
+- **The game's own Default skin** now has its menus as two columns of pill buttons (Actions, Character, Nano, Inv,
+  Wear on the left; NCU, Map, Mission, Shop Menu, Team, Friends on the right), each a picture until pointed at, where it
+  had them as one row of bare pictures running out of the wing. No picture of the original with that skin was at hand
+  to compare; the left health and nano bars stand over the left column's round ends, as they stood over the row before.
+- **AOU Translucent's** end pieces are 32 pixels to its middle's 16, so its text buttons became 32-pixel boxes about 60
+  pixels wider than their labels. Not compared with the original either.
+- **This client's own menu entries** (the Implant Designer after AOU's Skills, the mission tracker, the damage meter) stay
+  beside the entry they follow, as the user asked for them, rather than above it (`CCMenuView::places`).
+- **The experience bar across ndGUI's hotbar numbers.** ndGUI docks its 12-pixel number strip as `RightWingDock`, and
+  the client stands the experience bars in the right wing by default (its own choice: GUI.dll's
+  `SlotPlayerCharacterAlive`, 0x1006b8d1, places the bar windows only by offsets from each other). A bar now stands
+  only in a wing at least as tall as itself, else in the row at the top of the screen; that moves AOU Slim's arc
+  bars there too (their 25-pixel strips are no wing to stand in). A place the player gave a bar is kept as before.
+- **A picture too large for the graphics card** stopped the client: AOU Slim's bottom strip
+  (`GFX_GUI_CONTROLCENTER_WING_LEFT`) is 6,000 pixels wide, over the 2,048 the offscreen pictures allowed (egui panics
+  on such a texture). The live window allowed the card's limit, usually 8,192 or more; the offscreen pictures now do
+  too, and a picture still over it is shrunk to fit and drawn at its own size (`skin::fit_texture`).
+- **ndGUI on a wide screen**: its bottom strip is a 2,048-pixel picture drawn at its size, so above 2,048 points of width
+  (an ultrawide at 125%) it does not reach across; the original draws it at its size too.
+
 The inventory window has a **Find** box: items whose name does not contain the text are dimmed, so an item is easy to spot in a full backpack.
 
 ## Mail terminals from the dynel table

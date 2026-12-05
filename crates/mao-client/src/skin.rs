@@ -69,6 +69,29 @@ pub fn decode(png: &[u8]) -> Option<(Vec<u8>, [usize; 2])> {
     Some((rgba.into_raw(), size))
 }
 
+/// A sprite's pixels as an image the GPU takes: shrunk (nearest pixel) when a side is longer than the largest texture side,
+/// where egui would stop the program. Some skins have pictures that long: AOU Slim's bottom strips
+/// (`GFX_GUI_CONTROLCENTER_WING_LEFT`) are 6,000 pixels wide, over the 2,048 of the offscreen pictures and of some
+/// graphics cards. The sprite keeps its own size, so it is laid out and drawn as large as before, a little coarser.
+fn fit_texture(rgba: Vec<u8>, size: [usize; 2], max_side: usize) -> egui::ColorImage {
+    let longest = size[0].max(size[1]);
+    if max_side == 0 || longest <= max_side {
+        return egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
+    }
+    let scale = max_side as f64 / longest as f64;
+    let to = [((size[0] as f64 * scale) as usize).clamp(1, max_side), ((size[1] as f64 * scale) as usize).clamp(1, max_side)];
+    let mut out = Vec::with_capacity(to[0] * to[1] * 4);
+    for y in 0..to[1] {
+        let sy = (y * size[1] / to[1]).min(size[1] - 1);
+        for x in 0..to[0] {
+            let sx = (x * size[0] / to[0]).min(size[0] - 1);
+            let at = (sy * size[0] + sx) * 4;
+            out.extend_from_slice(&rgba[at..at + 4]);
+        }
+    }
+    egui::ColorImage::from_rgba_unmultiplied(to, &out)
+}
+
 /// A sprite on the GPU.
 #[derive(Clone)]
 pub struct Sprite {
@@ -133,10 +156,13 @@ impl Skin {
         if let Some(found) = cache.get(name) {
             return found.clone();
         }
-        let sprite = self.bytes(name).and_then(decode).map(|(rgba, size)| Sprite {
-            texture: self.ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied(size, &rgba), egui::TextureOptions::NEAREST),
-            size: egui::vec2(size[0] as f32, size[1] as f32),
-            mean: mean_colour(&rgba),
+        let sprite = self.bytes(name).and_then(decode).map(|(rgba, size)| {
+            let mean = mean_colour(&rgba);
+            Sprite {
+                texture: self.ctx.load_texture(name, fit_texture(rgba, size, self.ctx.input(|i| i.max_texture_side)), egui::TextureOptions::NEAREST),
+                size: egui::vec2(size[0] as f32, size[1] as f32),
+                mean,
+            }
         });
         cache.insert(name.to_string(), sprite.clone());
         sprite
@@ -158,7 +184,14 @@ impl Skin {
         let (Some(l), Some(m), Some(r)) = (self.get(&format!("{prefix}_LEFT")), self.get(&format!("{prefix}_MIDDLE")), self.get(&format!("{prefix}_RIGHT"))) else { return false };
         let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
         let scale = rect.height() / m.size.y.max(1.0);
-        let (lw, rw) = (l.size.x * scale, r.size.x * scale);
+        let (mut lw, mut rw) = (l.size.x * scale, r.size.x * scale);
+        // (a rect narrower than the two end pieces, as AOU Slim's unlabelled 23-pixel menu buttons between 12-pixel
+        // ends: the pieces share it, with no middle, rather than a middle drawn back to front)
+        if lw + rw > rect.width() {
+            let k = rect.width() / (lw + rw).max(1.0);
+            lw *= k;
+            rw *= k;
+        }
         painter.image(l.texture.id(), egui::Rect::from_min_size(rect.min, egui::vec2(lw, rect.height())), uv, tint);
         painter.image(m.texture.id(), egui::Rect::from_min_max(egui::pos2(rect.left() + lw, rect.top()), egui::pos2(rect.right() - rw, rect.bottom())), uv, tint);
         painter.image(r.texture.id(), egui::Rect::from_min_size(egui::pos2(rect.right() - rw, rect.top()), egui::vec2(rw, rect.height())), uv, tint);
@@ -352,5 +385,24 @@ mod tests {
         // the same folder named twice is listed once
         let theme = d[1].to_string_lossy().into_owned();
         assert_eq!(dirs(&theme, "aou_cyt", "C:/mods/aou").len(), dirs("", "aou_cyt", "C:/mods/aou").len());
+    }
+
+    /// A picture longer than the largest texture side (AOU Slim's 6,000-pixel strip against 2,048) is shrunk to fit,
+    /// keeping its shape, instead of stopping the program; one that fits is taken as it is.
+    #[test]
+    fn a_too_long_picture_is_shrunk_to_fit() {
+        let size = [6000, 25];
+        let mut rgba = vec![0u8; size[0] * size[1] * 4];
+        // (the right half red, the left half clear)
+        for y in 0..size[1] {
+            for x in size[0] / 2..size[0] {
+                rgba[(y * size[0] + x) * 4..][..4].copy_from_slice(&[255, 0, 0, 255]);
+            }
+        }
+        let image = fit_texture(rgba.clone(), size, 2048);
+        assert_eq!(image.size, [2048, 8]);
+        assert_eq!(image.pixels[0].a(), 0);
+        assert_eq!(image.pixels[2047], egui::Color32::from_rgb(255, 0, 0));
+        assert_eq!(fit_texture(rgba, size, 8192).size, size);
     }
 }

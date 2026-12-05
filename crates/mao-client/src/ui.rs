@@ -194,6 +194,9 @@ pub struct TargetBar {
     pub fill: u32,
     /// Whom it fights (`N3Msg_GetTargetTarget`), with the option `Targetstarget` (FUN_100741d8).
     pub target_of: Option<String>,
+    /// Whom a click on the target's target selects (`TargetTargetButton_c`'s press, GUI.dll 0x10073b8e): that character,
+    /// when Gamecode's `N3Msg_CanClickTargetTarget` lets it (`net::can_click_target_target`), else nothing.
+    pub target_of_select: Option<u32>,
     pub name: String,
     pub level: Option<i64>,
     /// Health and its maximum (0 when the maximum is not known).
@@ -412,6 +415,24 @@ pub struct Ui {
     last_frame: Instant,
     fps: f32,
     perf: crate::perf::Perf,
+}
+
+/// Sets the interface's size (`zoom_factor`, the options' Interface size) for the frame `raw` starts, its screen given
+/// in the points of the size before. egui's own `set_zoom_factor` takes effect a frame late and, for that frame, works
+/// the screen out from the frame before's; on the first frame there is none, and egui's stand-in is a screen 10,000
+/// points wide: at 200% every window placed by default on the first frame (the compass, the target bars, the docks)
+/// was put for a screen 5,000 points wide and pushed to the right and bottom edges, where it stayed. Here the size
+/// is set before the frame, and the frame's screen scaled from the old size's points to the new.
+fn set_interface_size(ctx: &egui::Context, raw: &mut egui::RawInput, size: f32) {
+    let old = ctx.zoom_factor();
+    if (old - size).abs() <= 1e-3 || size <= 0.0 {
+        return;
+    }
+    ctx.options_mut(|o| o.zoom_factor = size);
+    if let Some(rect) = raw.screen_rect.as_mut() {
+        let k = old / size;
+        *rect = egui::Rect::from_min_max((rect.min.to_vec2() * k).to_pos2(), (rect.max.to_vec2() * k).to_pos2());
+    }
 }
 
 /// An `esc_*` option's value in the game's LoginPrefs.xml (for when the skin's values are not loaded).
@@ -1282,9 +1303,7 @@ impl Ui {
         let rollup_started = crate::prof::lap("ui-remember", remember_started);
         crate::rollup::begin_frame();
         // (the options' slider: `zoom_factor` multiplies the window's own scale)
-        if (self.ctx.zoom_factor() - settings.ui_scale).abs() > 1e-3 {
-            self.ctx.set_zoom_factor(settings.ui_scale);
-        }
+        set_interface_size(&self.ctx, &mut raw, settings.ui_scale);
         crate::gui::host::begin_frame();
         let layout_started = crate::prof::lap("ui-host", rollup_started);
         // (`MAO_PROFILE`: the windows timed in groups, `ui-w-*`, and egui's own end of the pass after them)
@@ -2044,7 +2063,11 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
     crate::skin::configure(&ctx, crate::skin::dirs(&settings.gui_dir, &settings.theme, &settings.aou_mod));
     crate::font::set_enabled(settings.original_font);
     let mut renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
-    let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [size.0, size.1], pixels_per_point: 1.0 };
+    // (MAO_UI_SCALE=<factor>: the interface at that size, as the options' Interface size sets it, `Ui::run`'s zoom factor;
+    // 1 without it, whatever the settings say, so the pictures do not depend on the player's setting. MAO_CLICK and
+    // MAO_DRAG stay in pixels.)
+    let scale = std::env::var("MAO_UI_SCALE").ok().and_then(|s| s.trim().parse::<f32>().ok()).filter(|s| (0.25..=4.0).contains(s)).unwrap_or(1.0);
+    let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [size.0, size.1], pixels_per_point: scale };
     let (mut open, mut rebinding, mut requests) = (options, None, Requests::default());
     let (mut gear_open, mut gear) = (hud.gear_open, crate::gear::GearWindow::default());
     // (the previews show the wear window beside the inventory)
@@ -2179,7 +2202,7 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
     let drag_start = 4 + 5 * clicks;
     for frame in 0..(12usize).max(4 + 5 * clicks + 4).max(if drag.is_some() { drag_start + 10 } else { 0 }).max(theme_switch.as_ref().map_or(0, |(_, at)| at + 12)) {
         // MAO_HOVER=x,y puts the pointer there (pixels) so a tooltip shows in the picture.
-        let mut events: Vec<egui::Event> = std::env::var("MAO_HOVER").ok().and_then(|v| { let (x, y) = v.split_once(',')?; Some(egui::Event::PointerMoved(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))) }).into_iter().collect();
+        let mut events: Vec<egui::Event> = std::env::var("MAO_HOVER").ok().and_then(|v| { let (x, y) = v.split_once(',')?; Some(egui::Event::PointerMoved(egui::pos2(x.trim().parse::<f32>().ok()? / scale, y.trim().parse::<f32>().ok()? / scale))) }).into_iter().collect();
         // (MAO_CLICK_KEYS=shift|ctrl: the key held through MAO_CLICK's clicks, for a picture of what Shift+click opens)
         let held_keys = match std::env::var("MAO_CLICK_KEYS").as_deref() {
             Ok("shift") => egui::Modifiers::SHIFT,
@@ -2195,6 +2218,7 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
             let clicks: Vec<egui::Pos2> = v.split(';').filter_map(|c| { let (x, y) = c.split_once(',')?; Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?)) }).collect();
             if frame >= 4 && (frame - 4) % 5 < 2 {
                 if let Some(&pos) = clicks.get((frame - 4) / 5) {
+                    let pos = egui::pos2(pos.x / scale, pos.y / scale);
                     let pressed = (frame - 4) % 5 == 0;
                     events.push(egui::Event::PointerMoved(pos));
                     events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: held_keys });
@@ -2205,7 +2229,7 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
             && (drag_start..=drag_start + 5).contains(&frame)
         {
             let k = (frame - drag_start) as f32 / 5.0;
-            let pos = egui::pos2(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k);
+            let pos = egui::pos2((x1 + (x2 - x1) * k) / scale, (y1 + (y2 - y1) * k) / scale);
             events.push(egui::Event::PointerMoved(pos));
             if frame == drag_start || frame == drag_start + 5 {
                 events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: frame == drag_start, modifiers: Default::default() });
@@ -2228,7 +2252,8 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
             settings.theme = to.clone();
             palette = switch_theme(&ctx, settings);
         }
-        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size.0 as f32, size.1 as f32))), time: Some(frame as f64 * 0.1), events, ..Default::default() };
+        let mut raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size.0 as f32 / ctx.zoom_factor(), size.1 as f32 / ctx.zoom_factor()))), time: Some(frame as f64 * 0.1), events, max_texture_side: Some(gpu.device.limits().max_texture_dimension_2d as usize), ..Default::default() };
+        set_interface_size(&ctx, &mut raw, scale);
         if std::env::var_os("MAO_HOVER").is_some() {
             ctx.global_style_mut(|style| { style.interaction.tooltip_delay = 0.0; style.interaction.show_tooltips_only_when_still = false; });
         }
@@ -2522,7 +2547,7 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
         }
         // (applied: egui's debug build checks that a delta is not dropped unused)
         textures.clear();
-        let jobs = ctx.tessellate(output.shapes, 1.0);
+        let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
         last = Some(jobs);
     }
     let jobs = last.unwrap_or_default();
@@ -3193,9 +3218,17 @@ fn target_frame(ctx: &egui::Context, skin: &crate::skin::Skin, bar: &TargetBar, 
                 painter.rect_filled(filled, 0.0, fill);
             }
         }
-        // (the target's target under the bar)
+        // (the target's target under the bar; a click selects it when the original's button would, GUI.dll 0x10073b8e:
+        // `AFCM::Send(0x1e, 0x126, identity)`, the select-target message)
         if let Some(of) = &bar.target_of {
             let line = egui::Rect::from_min_size(rect.left_bottom() + egui::vec2(0.0, 1.0), egui::vec2(width, 12.0));
+            if let Some(who) = bar.target_of_select {
+                let click = ui.interact(line, egui::Id::new(("target_of", bar.hostile)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                if click.clicked() {
+                    crate::team::send(crate::team::Command::Select(who));
+                }
+            }
+            let painter = ui.painter();
             match crate::font::tooltip(ctx) {
                 Some(font) => {
                     font.paint(painter, egui::pos2(line.center().x - font.width(of) * 0.5, line.top()), of, egui::Color32::WHITE);

@@ -477,7 +477,7 @@ pub fn set_tab(config: &str, tab: usize) {
     with_tabs(|tabs| {
         if tabs.get(config) != Some(&tab) {
             tabs.insert(config.to_string(), tab);
-            let _ = std::fs::write(path().with_file_name("tabs.ini"), render_tabs(tabs));
+            let _ = write_whole(path().with_file_name("tabs.ini"), render_tabs(tabs));
         }
     });
 }
@@ -603,18 +603,32 @@ pub fn remember(ctx: &egui::Context) {
 fn write(layout: &mut Layout) {
     if layout.dirty {
         layout.dirty = false;
-        let _ = std::fs::write(path(), render_spots(&layout.spots));
+        let _ = write_whole(path(), render_spots(&layout.spots));
     }
     if layout.sizes_dirty {
         layout.sizes_dirty = false;
-        let _ = std::fs::write(path().with_file_name("sizes.ini"), render(&layout.sizes));
+        let _ = write_whole(path().with_file_name("sizes.ini"), render(&layout.sizes));
     }
     if layout.lists_dirty {
         layout.lists_dirty = false;
         if let Some(lists) = &layout.lists {
-            let _ = std::fs::write(path().with_file_name("lists.ini"), render_lists(lists));
+            let _ = write_whole(path().with_file_name("lists.ini"), render_lists(lists));
         }
     }
+}
+
+/// Writes a whole file so that a crash or a cut power in the middle leaves the old one: the text goes to `<name>.tmp`
+/// beside it, which then takes the file's place (a rename replaces it at once). This client's own: the original wrote its
+/// `Prefs.xml` in place, and players lost their layout to a crash ("UI layout lost on a crash or Alt+F4": copy the
+/// prefs by hand). The layout's files are written while one plays, every few seconds of moving windows, so one cut
+/// short would have lost every place.
+pub fn write_whole(path: impl AsRef<std::path::Path>, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let path = path.as_ref();
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = std::path::PathBuf::from(temporary);
+    std::fs::write(&temporary, contents)?;
+    std::fs::rename(&temporary, path).inspect_err(|_| drop(std::fs::remove_file(&temporary)))
 }
 
 /// Writes the windows' places now if any moved since the last write (the game closing: a logout, `/quit`, the window shut).
@@ -640,7 +654,7 @@ pub fn load_open() -> Option<Vec<String>> {
 
 pub fn save_open(names: &[&str]) {
     if !disabled() {
-        let _ = std::fs::write(path().with_file_name("open.ini"), names.iter().map(|n| format!("{n}
+        let _ = write_whole(path().with_file_name("open.ini"), names.iter().map(|n| format!("{n}
 ")).collect::<String>());
     }
 }
@@ -651,6 +665,19 @@ mod tests {
 
     /// `lists.ini` comes back as it was written; a line with a bad width loses that column alone, a line without its
     /// sort is dropped.
+    /// A whole write replaces the file and leaves no `.tmp` beside it.
+    #[test]
+    fn a_whole_write_replaces_the_file() {
+        let dir = std::env::temp_dir().join(format!("mao-write-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("layout.ini");
+        std::fs::write(&file, "old text that is longer").unwrap();
+        write_whole(&file, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert!(!dir.join("layout.ini.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_lists_file_round_trips() {
         let mut lists = BTreeMap::new();
