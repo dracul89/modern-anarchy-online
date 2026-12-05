@@ -6,6 +6,12 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+## 0.1.18 (2026-12-05)
+
+Shops and dungeons lit by their lamps, with no more dark wedges across their floors; Shadowlands missions built where
+the server puts you and their lift buttons easy to click; a modern look for water and smoke; zoning about twice as fast;
+and much more of the original client's preferences brought over on import.
+
 ### Lighting in shops and dungeons
 
 - Fixed: shops, dungeons and mission rooms were crossed by long diagonal dark wedges, the sun's shadows cast through their walls, which looked like stray triangles on the floors and walls. No sun shadows are drawn inside them now; they are lit as the original lights them
@@ -30,18 +36,15 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - New: the attack, nano, item and reload timer bars can be dragged anywhere, all together, and stay where they were put. Until moved they stand at the top left as in the original
 - New: "Hide Credit Sellers" in the chat window's menu (or `/filter sellers`) hides credit sellers' advertisements in the channels with one click and counts them. Players' own trade lines are shown as before
 - New: a Legend button under the planet map shows the map's own legend in a window of its own, for the game's map, Saavick's, the Atlas of Rubi-Ka and SLmap. The legends were in a far corner of the closer levels only
+- Fixed: switching the theme (or the skin folder) in the options kept the old skin's control center: its menu rows, buttons, wings and strips stayed where the old skin had them and were drawn with the new skin's pictures, so they overlapped or went missing (AOU_CYT's Team / Maps / Options row stayed under the original's wings, the original's item buttons never came). The control center, the option panel's pages and every window laid out by the skin (Skills, info, LFT, laser target, mail, market deposit, research, shop and trade, tradeskill, and the login, character select and limbo screens) are now made again from the new skin the moment you switch, as if the game had started in it. What you had typed or picked in an open window (a mail being written, credits, the LFT text, the password) stays
+- Fixed: after a theme switch the compass at the top of the screen sat off the middle when the new skin's compass frame was of another width. It now keeps its middle where it was
+- The names on closed tabs (the chat window's other tabs, the research and option pages, and the rest) are light grey under skins whose closed tabs are dark (AOU CYT, Slim and Translucent), where the original's black could hardly be read. Under the game's own skin they stay black, as the original has them
 
 ### Input
 
 - Changed: a game window that is not in front no longer takes key presses, mouse clicks, wheel steps or typed text. Tools that send one keyboard to many game windows at once (multi-boxing by broadcasting) no longer drive the windows behind; playing two characters by switching between their windows works as before
 - Changed: a script that starts itself (or a script already running) is not started again until the running scripts are done, so a script can no longer loop for ever
 - Changed: the released client no longer has the test hooks that let it play by itself (`MAO_AUTOPLAY`, `MAO_CAMERA_SCRIPT`); a build for working on the client keeps them
-
-### Interface
-
-- Fixed: switching the theme (or the skin folder) in the options kept the old skin's control center: its menu rows, buttons, wings and strips stayed where the old skin had them and were drawn with the new skin's pictures, so they overlapped or went missing (AOU_CYT's Team / Maps / Options row stayed under the original's wings, the original's item buttons never came). The control center, the option panel's pages and every window laid out by the skin (Skills, info, LFT, laser target, mail, market deposit, research, shop and trade, tradeskill, and the login, character select and limbo screens) are now made again from the new skin the moment you switch, as if the game had started in it. What you had typed or picked in an open window (a mail being written, credits, the LFT text, the password) stays
-- Fixed: after a theme switch the compass at the top of the screen sat off the middle when the new skin's compass frame was of another width. It now keeps its middle where it was
-- The names on closed tabs (the chat window's other tabs, the research and option pages, and the rest) are light grey under skins whose closed tabs are dark (AOU CYT, Slim and Translucent), where the original's black could hardly be read. Under the game's own skin they stay black, as the original has them
 
 ### Items
 
@@ -84,6 +87,13 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 ### A clean screen
 
 - New: Alt+Z hides the whole interface (windows, bars, chat, name plates, combat numbers, web pages) for screenshots or just the view; Alt+Z again brings it back. You can still move, look, target and use your shortcut keys while it is hidden; Escape, Enter or a window's key shows the interface again. The key is `hide_interface` in the key settings. Not yet tried in a live game
+
+### Not yet seen in a live game
+
+The lighting as it now is: a first version was played in the shops, where it drew the dark wedges this release fixes;
+the fix was checked offline from the same spots. Also the web pages keeping the keyboard, the Shadowlands lift button,
+the target's target click, the movable timer bars, Hide Credit Sellers, the planet map's legend, the theme switch, the
+item modifiers by quality and the faster zoning were checked by tests and offline pictures, not yet in a played game.
 
 ## 0.1.17 (2026-12-02)
 
