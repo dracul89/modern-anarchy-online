@@ -9501,7 +9501,8 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
         let (mut seen, mut target): ([u8; 7], Option<u32>) = ([0; 7], None);
         // `MAO_AUTOPLAY=5:tab,6:follow,9:attack,...`: the keys pressed by themselves that many seconds in (for testing
         // the fight live without a keyboard): tab, attack, use, follow (the target), stop (following), loot (all of the open container), camp, x (sit or stand), walk (the walk/run toggle).
-        let mut autoplay: Vec<(f32, String)> = std::env::var("MAO_AUTOPLAY").ok().map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect());
+        // (read only in a build with the `test-hooks` feature: `test_hooks.rs`)
+        let mut autoplay: Vec<(f32, String)> = crate::test_hooks::var("MAO_AUTOPLAY").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect());
         let autoplay_clock = Instant::now();
         let (mut sitting, mut uses, mut fired) = (false, 0u32, 0u8);
         let mut camp_seen = 0u8;

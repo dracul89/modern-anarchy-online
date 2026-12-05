@@ -33,7 +33,7 @@ out=${1:-dist}
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 version=${2:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}
-cargo build --release --locked -p mao-client
+cargo build --release --locked -p mao-client --no-default-features
 app="$root/$out/Modern Anarchy Online.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

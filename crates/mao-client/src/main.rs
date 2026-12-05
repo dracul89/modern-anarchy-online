@@ -38,6 +38,7 @@ mod raidcommands;
 mod orgboxes;
 mod scripts;
 mod search;
+mod test_hooks;
 mod interior;
 mod perf;
 mod crash;

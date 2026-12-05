@@ -63,7 +63,10 @@ ModernAnarchyOnline/
 ```
 
 A build for working on the client (`cargo build --release -p mao-client`) keeps its console, where the commands
-print; add `--features hide-console` for one as the packages have it.
+print; add `--features hide-console` for one as the packages have it. The packages are also built with
+`--no-default-features`, which leaves out the `test-hooks` feature (`MAO_AUTOPLAY`, `MAO_CAMERA_SCRIPT`: the client
+playing by itself for unattended tests), so a released client is no ready-made bot; a build for working on the client
+has it.
 
 Nothing of the game is in it, and nothing from this repository's untracked files (captures, logs, `.env`) can be: the
 build machines only have what is committed.

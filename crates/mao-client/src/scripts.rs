@@ -233,11 +233,26 @@ pub struct Runner {
     at: usize,
     /// A `/delay` being waited out: the seconds gone and wanted.
     waiting: Option<(f32, f32)>,
+    /// The scripts queued since the queue was last empty, by name in lower case: one of them is not queued again until
+    /// the queue has run out, so a script that names itself (or two that name each other) runs once, not for ever. Not
+    /// the original's (FUN_100b1517 queues whatever it is given): docs/research/MULTIBOXING.md, option G.
+    names: Vec<String>,
 }
 
 impl Runner {
     pub fn add(&mut self, lines: Vec<String>) {
         self.lines.extend(lines);
+    }
+
+    /// A script's lines queued under its name; false (nothing queued) when a script of that name is queued already.
+    pub fn add_named(&mut self, name: &str, lines: Vec<String>) -> bool {
+        let name = name.to_lowercase();
+        if self.names.contains(&name) {
+            return false;
+        }
+        self.names.push(name);
+        self.add(lines);
+        true
     }
 
     pub fn running(&self) -> bool {
@@ -250,6 +265,7 @@ impl Runner {
             self.lines.clear();
             self.at = 0;
             self.waiting = None;
+            self.names.clear();
             return None;
         };
         if line.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("/delay ")) {
@@ -349,5 +365,25 @@ mod tests {
         r.add(vec!["a".into()]);
         r.add(vec!["b".into()]);
         assert_eq!((r.tick(0.1).as_deref(), r.tick(0.1).as_deref()), (Some("a"), Some("b")));
+    }
+
+    /// A script that names itself, by its last line, is not queued again: it runs once. Once the queue has run out it
+    /// can be started again.
+    #[test]
+    fn a_script_does_not_queue_itself_again() {
+        let mut r = Runner::default();
+        assert!(r.add_named("Loop", vec!["/say round".into(), "/loop".into()]));
+        assert_eq!(r.tick(0.1).as_deref(), Some("/say round"));
+        assert_eq!(r.tick(0.1).as_deref(), Some("/loop"));
+        // (the chat window hands the line back as a script command: refused, any case)
+        assert!(!r.add_named("loop", vec!["/say round".into(), "/loop".into()]));
+        assert_eq!(r.tick(0.1), None);
+        assert!(!r.running());
+        // (another script while one runs is queued as before)
+        assert!(r.add_named("other", vec!["x".into()]));
+        assert_eq!(r.tick(0.1).as_deref(), Some("x"));
+        assert_eq!(r.tick(0.1), None);
+        assert!(r.add_named("loop", vec!["/say again".into()]));
+        assert_eq!(r.tick(0.1).as_deref(), Some("/say again"));
     }
 }

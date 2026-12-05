@@ -24,7 +24,7 @@ cd "$root"
 version=${2:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}
 arch=$(uname -m)
 tool_version=1.9.0
-cargo build --release --locked -p mao-client
+cargo build --release --locked -p mao-client --no-default-features
 
 dir="$root/$out/AppDir"
 rm -rf "$dir"

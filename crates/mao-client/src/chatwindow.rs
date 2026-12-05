@@ -1488,10 +1488,16 @@ impl ChatWindow {
         }
     }
 
-    /// A script's lines queued, or why not said (FUN_100b1517).
+    /// A script's lines queued, or why not said (FUN_100b1517). One already queued is not queued again until the queue
+    /// has run out (`scripts::Runner::add_named`: no script that starts itself for ever; not the original's).
     fn run_script(&mut self, line: &str) {
         match crate::scripts::load(line) {
-            Ok(lines) => self.scripts.add(lines),
+            Ok(lines) => {
+                let name = crate::scripts::words(line).into_iter().next().unwrap_or_default();
+                if !self.scripts.add_named(&name, lines) {
+                    self.tell(&format!("Script '{name}' is running already: not started again."));
+                }
+            }
             Err(problem) => self.tell(&problem.text()),
         }
     }

@@ -8,8 +8,14 @@ publish.workspace = true
 
 # `hide-console`: the Windows program without a console window (the packages are built with it: tools/package.ps1).
 # Without it, as a build for working on the client is made, the program has a console and its commands print there.
+#
+# `test-hooks`: `MAO_AUTOPLAY` and `MAO_CAMERA_SCRIPT`, which press keys, click, target, follow, attack and loot by
+# themselves for unattended live tests (`test_hooks.rs`). On in a build for working on the client; the packages are
+# built with `--no-default-features`, so a released client plays nothing by itself (docs/research/MULTIBOXING.md, H).
 [features]
+default = ["test-hooks"]
 hide-console = []
+test-hooks = []
 
 # The Windows executable's icon resource (build.rs; `assets/icon/mao.ico`).
 [build-dependencies]

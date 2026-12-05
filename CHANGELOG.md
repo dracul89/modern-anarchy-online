@@ -6,6 +6,12 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Input
+
+- Changed: a game window that is not in front no longer takes key presses, mouse clicks, wheel steps or typed text. Tools that send one keyboard to many game windows at once (multi-boxing by broadcasting) no longer drive the windows behind; playing two characters by switching between their windows works as before
+- Changed: a script that starts itself (or a script already running) is not started again until the running scripts are done, so a script can no longer loop for ever
+- Changed: the released client no longer has the test hooks that let it play by itself (`MAO_AUTOPLAY`, `MAO_CAMERA_SCRIPT`); a build for working on the client keeps them
+
 ### Items
 
 - Fixed: an item's info window and tooltip showed its modifiers (and its other effects) at the lowest quality of its kind, whatever its QL. They are now worked out at the item's own quality, between the low and the high template, as the original does (a QL 100 piece of QL 1-200 armour adds 105, not 10)

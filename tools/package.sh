@@ -21,7 +21,7 @@ out=${1:-dist}
 version=${2:-}
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
-cargo build --release --locked -p mao-client
+cargo build --release --locked -p mao-client --no-default-features
 dir="$root/$out/ModernAnarchyOnline"
 rm -rf "$dir"
 mkdir -p "$dir"

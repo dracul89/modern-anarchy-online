@@ -838,7 +838,8 @@ struct App {
     /// `MAO_CAMERA_SCRIPT=<seconds>:<action>[/<seconds held>],…`: keys pressed by themselves that many seconds in (`screenshot`,
     /// `log` for the camera's numbers, or an action's name from `settings::ACTIONS`), for testing the camera without a keyboard.
     /// A step with an `@` is one for the interface (`Ui::script`: `open@skills`, `rclick@812;640`, `type@/ch clan`,
-    /// `key@Enter`): the windows clicked and typed in without a mouse.
+    /// `key@Enter`): the windows clicked and typed in without a mouse. Read only in a build with the `test-hooks` feature
+    /// (`test_hooks.rs`).
     camera_script: Vec<(f32, String)>,
     /// The movement keys the script holds just now (forward, back, jump, turn, sidestep), to tell when they change.
     script_moves: (bool, bool, bool, i8, i8),
@@ -1173,7 +1174,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: std::env::var("MAO_CAMERA_SCRIPT").ok().map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -1321,6 +1322,18 @@ fn camera_mode(name: &str) -> crate::camera::Mode {
 fn passes_input_stop(key: PhysicalKey, modifiers: winit::keyboard::ModifiersState) -> bool {
     let held = (modifiers.shift_key(), modifiers.control_key(), modifiers.alt_key());
     matches!((key, held), (PhysicalKey::Code(KeyCode::F4), (false, false, true)) | (PhysicalKey::Code(KeyCode::F9), (true, true, true)))
+}
+
+/// Whether an event is something the player does (a key or a mouse button pressed, a wheel step, typed text), which a
+/// window not in front does not take; a release, a pointer move, a resize and the like are not.
+fn is_press(event: &WindowEvent) -> bool {
+    match event {
+        WindowEvent::KeyboardInput { event, .. } => event.state == ElementState::Pressed,
+        WindowEvent::MouseInput { state, .. } => *state == ElementState::Pressed,
+        WindowEvent::MouseWheel { .. } => true,
+        WindowEvent::Ime(ime) => matches!(ime, winit::event::Ime::Preedit(..) | winit::event::Ime::Commit(_)),
+        _ => false,
+    }
 }
 
 /// Where a line (from `from`, along the unit `dir`) first meets an upright cylinder standing at `feet` (Z up), as a
@@ -1870,6 +1883,15 @@ impl ApplicationHandler for App {
         // (whether the window is the one in front: the background's frame limit)
         if let WindowEvent::Focused(focused) = &event {
             self.focused = *focused;
+        }
+        // Playing, only the window in front takes a key press, a mouse press, a wheel step or typed text: a key
+        // message posted to a window behind (what keyclone, HotkeyNet and AutoHotkey's `ControlSend` do to drive many
+        // clients from one keyboard) does nothing. Releases pass, so nothing stays held; a click on a window behind
+        // still acts on Windows, which brings the window forward before it hands the click over (where a window manager hands
+        // it over first, that click only brings the window forward). Not the original's (it
+        // took keys whatever window was in front): docs/research/MULTIBOXING.md, option A.
+        if self.live.is_some() && !self.focused && is_press(&event) {
+            return;
         }
         let Some(w) = self.state.as_mut() else { return };
         // (dead: every key, mouse button, wheel step and pointer move is dropped and the pointer is off, until the
@@ -3886,6 +3908,21 @@ impl ApplicationHandler for App {
 #[cfg(test)]
 mod camera_tests {
     use super::*;
+
+    /// A window behind takes no presses, wheel steps or typed text, but its releases and pointer moves pass
+    /// (docs/research/MULTIBOXING.md, option A). (A key event cannot be made outside winit; keys go by the same
+    /// `state` test as the buttons.)
+    #[test]
+    fn only_presses_are_kept_from_a_window_behind() {
+        let id = DeviceId::dummy();
+        assert!(is_press(&WindowEvent::MouseInput { device_id: id, state: ElementState::Pressed, button: MouseButton::Left }));
+        assert!(!is_press(&WindowEvent::MouseInput { device_id: id, state: ElementState::Released, button: MouseButton::Right }));
+        assert!(is_press(&WindowEvent::MouseWheel { device_id: id, delta: MouseScrollDelta::LineDelta(0.0, 1.0), phase: winit::event::TouchPhase::Moved }));
+        assert!(is_press(&WindowEvent::Ime(winit::event::Ime::Commit("a".into()))));
+        assert!(!is_press(&WindowEvent::Ime(winit::event::Ime::Enabled)));
+        assert!(!is_press(&WindowEvent::CursorMoved { device_id: id, position: winit::dpi::PhysicalPosition::new(1.0, 2.0) }));
+        assert!(!is_press(&WindowEvent::Focused(true)));
+    }
 
     /// Dead, only Alt+F4 and Shift+Ctrl+Alt+F9 pass (`InputConfig_t::FrameProcess` 0x1001b253).
     #[test]

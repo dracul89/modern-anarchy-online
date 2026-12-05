@@ -39,9 +39,9 @@ try {
     $ErrorActionPreference = 'Continue'
     # (hide-console: no console window beside the client when it is started from Explorer)
     if ($Target) {
-        cargo build --release --locked -p mao-client --features hide-console --target $Target 2>&1 | Out-Host
+        cargo build --release --locked -p mao-client --no-default-features --features hide-console --target $Target 2>&1 | Out-Host
     } else {
-        cargo build --release --locked -p mao-client --features hide-console 2>&1 | Out-Host
+        cargo build --release --locked -p mao-client --no-default-features --features hide-console 2>&1 | Out-Host
     }
     $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -ne 0) { throw 'the build failed' }
