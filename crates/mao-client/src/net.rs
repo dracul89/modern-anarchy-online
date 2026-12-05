@@ -2805,7 +2805,8 @@ impl World {
             // (a generated building, a mission dungeon: its rooms stand in for the template playfield's)
             let building = m.generated();
             if let Some(b) = &building {
-                eprintln!("  a generated building: {} x {} blocks, template {}, {} rooms", b.width, b.height, b.template, b.rooms.len());
+                // (the whole message too: `MAO_GENERATED=<it>` draws the same building off the game)
+                eprintln!("  a generated building: {} x {} blocks, floor step {}, template {}, {} rooms; the message's {} bytes: {}", b.width, b.height, b.floor_step, b.template, b.rooms.len(), m.data.len(), m.data.iter().map(|b| format!("{b:02x}")).collect::<String>());
             }
             crate::set_generated(building);
             if std::env::var_os("MAO_TRACE_ALL").is_some() {

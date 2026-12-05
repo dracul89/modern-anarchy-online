@@ -272,11 +272,17 @@ pub struct BuildingRoom {
 /// room's tiles across the world's z once turned, FUN_100cacbc), its centre is the room's half `(oddW / 2, 0, oddH / 2)` (`n3Room_t`
 /// +0x68, FUN_10012803) times the tile-map's scale plus `(1, 0, 1)`, turned with the room, then moved back into the block by the
 /// turn (90°: z + tilesX × scale; 180°: x + tilesX × scale, z + tilesZ × scale; 270°: x + tilesZ × scale). The height is the
-/// template room's, raised `floor_step` per floor above the lowest. Returns the rooms and, for each, the template room it
-/// came from (whose zone's statels it takes). `None` for a record naming no template room. The copies' doors still name the
-/// template's rooms: [`RoomPlayfield::connect_doors`] links them by where they stand.
-pub fn generate(template: &RoomPlayfield, scale: f32, height: u32, floor_step: f32, records: &[BuildingRoom]) -> Option<(RoomPlayfield, Vec<usize>)> {
+/// template room's, raised `floor_step` per floor above the lowest. A building whose floor step is 0 (the Shadowlands'
+/// missions: their template rooms all stand at the same height) has its floors side by side instead: each floor
+/// `width × 10 + 100` further along x than the one below it (FUN_100ca6f8: `(floor − lowest) × (width × 10 + 100)` added
+/// to the x when the step is 0, nothing otherwise). `width` and `height` are the building's in world units (blocks × 10).
+/// Returns the rooms and, for each, the template room it came from (whose zone's statels it takes). `None` for a record
+/// naming no template room. The copies' doors still name the template's rooms: [`RoomPlayfield::connect_doors`] links them
+/// by where they stand.
+pub fn generate(template: &RoomPlayfield, scale: f32, width: u32, height: u32, floor_step: f32, records: &[BuildingRoom]) -> Option<(RoomPlayfield, Vec<usize>)> {
     let lowest = records.iter().map(|r| r.floor).min().unwrap_or(0);
+    // (the floors' spacing along x: the original's test is of the step as an integer, `ACGBuildingGeneratorData_t` +0x34)
+    let floor_stride = if floor_step == 0.0 { width as f32 + 100.0 } else { 0.0 };
     let mut rooms = Vec::new();
     let mut sources = Vec::new();
     for r in records {
@@ -303,7 +309,8 @@ pub fn generate(template: &RoomPlayfield, scale: f32, height: u32, floor_step: f
         let corner = (r.x as f32 * 10.0, height as f32 - r.y as f32 * 10.0 - (scale as i32) as f32 * size);
         let mut room = source.clone();
         room.flags = (source.flags & !3) | turn;
-        room.position = [corner.0 + dx, source.position[1] + (r.floor - lowest) as f32 * floor_step, corner.1 + dz];
+        let floor = (r.floor - lowest) as f32;
+        room.position = [corner.0 + dx + floor * floor_stride, source.position[1] + floor * floor_step, corner.1 + dz];
         // (the camera's vantage points go with the room: `PointCameraAttractor_t`'s move, slot 6 of its table)
         room.attractors = source.attractors.iter().map(|a| Attractor { position: move_between(source, &room, a.position), guide: move_between(source, &room, a.guide), ..*a }).collect();
         rooms.push(room);

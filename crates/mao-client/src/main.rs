@@ -532,7 +532,7 @@ pub(crate) fn generated_rooms(db: &ResourceDatabase, playfield: u32) -> Option<(
     let object = db.get(Id { kind: 0xf4249, instance: template.tilemap }).ok().flatten()?;
     let grid = mao_formats::rooms::Grid::new(&mao_formats::tilemap::parse_new(&object).ok()?)?;
     let records: Vec<mao_formats::rooms::BuildingRoom> = building.rooms.iter().map(|r| mao_formats::rooms::BuildingRoom { room: r.room, floor: r.floor, x: r.x, y: r.y, turn: r.turn }).collect();
-    let (mut rooms, sources) = mao_formats::rooms::generate(&template, grid.scale, building.height as u32 * 10, building.floor_step as f32, &records)?;
+    let (mut rooms, sources) = mao_formats::rooms::generate(&template, grid.scale, building.width as u32 * 10, building.height as u32 * 10, building.floor_step as f32, &records)?;
     // (the copies' doors are linked by where they stand, as the generator's FUN_100c92b3 does)
     rooms.connect_doors(&grid);
     Some((rooms, sources))
@@ -2781,6 +2781,7 @@ mod generated_tests {
     #[test]
     fn the_ship_rooms_meet_at_the_servers_doors() {
         let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let _one = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
         let db = mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
         let hex = "00000000043fe6874041ab7ae1434d0290610000c79f00e0c856000000000000000000009c500020da1b0000c79f00e0c8560000000200030018001800800000017ec8c8c800000008000200000203000000030101000800060500000700070100000700040000000700040602000700090301000401090700ffffffffffffffff";
         let data: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
@@ -2846,6 +2847,62 @@ mod generated_tests {
         let doorways: Vec<Option<(usize, usize)>> = doors.iter().map(|d| interior.doorway_at([d[0], 0.0, d[1]])).collect();
         eprintln!("the server's doors stand in doorways {doorways:?}");
         assert!(doorways.iter().filter(|d| d.is_some()).count() >= 5, "{doorways:?}");
+    }
+
+    /// (the tests that set the generated building take turns: it is one for the whole process)
+    static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A Shadowlands mission's playfield message (proxy 0xc7a1, template 362 "SL ACG(dng)", 30 x 30 blocks, floor step 0)
+    /// with the user's header of 2026-12-05 and rooms of its own: a 4x4 room at block (0, 8) on each of three floors.
+    pub(crate) fn shadowlands_mission() -> mao_net::n3::Message {
+        let hex = "00000000044448734342500a3d43430290610000c7a1c00110d6";
+        let mut d: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+        d.extend_from_slice(&[0; 8]);
+        for w in [0x9c50u32, 0x20e992, 0xc7a1, 0xc00110d6, 2] {
+            d.extend_from_slice(&w.to_be_bytes());
+        }
+        for s in [3u16, 30, 30, 0] {
+            d.extend_from_slice(&s.to_be_bytes());
+        }
+        d.extend_from_slice(&362u32.to_be_bytes());
+        d.extend_from_slice(&[30, 30, 30]);
+        let rooms: [(u16, i8, u8, u8, u8); 4] = [(29, 0, 0, 8, 0), (29, 1, 0, 8, 0), (29, 2, 0, 8, 0), (32, 2, 4, 8, 0)];
+        d.extend_from_slice(&(rooms.len() as u32).to_be_bytes());
+        for (room, floor, x, y, turn) in rooms {
+            d.extend_from_slice(&room.to_be_bytes());
+            d.extend_from_slice(&[floor as u8, x, y, turn]);
+        }
+        d.extend_from_slice(&[0xff; 8]);
+        mao_net::n3::Message { kind: mao_net::n3::PLAYFIELD, identity: (0x9c50, 0x20e992), data: d }
+    }
+
+    /// `MAO_GAME`: a Shadowlands mission (floor step 0) has its floors side by side, `width × 10 + 100` apart along x, at the
+    /// template rooms' own height (Gamecode FUN_100ca6f8): the user's character, put by the server at (801.8, 52.0, 195.0)
+    /// in "SL ACG(dng)", stands on the third floor's room at block (0, 8). Until 2026-12-05 every floor lay on the first's
+    /// place, nothing stood at x 800, and the character fell through to the sky's horizon below.
+    #[test]
+    fn the_shadowlands_floors_lie_side_by_side() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let _one = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+        let db = mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        let m = shadowlands_mission();
+        let building = m.generated().expect("a generated building");
+        assert_eq!((building.width, building.height, building.floor_step, building.template), (30, 30, 0, 362));
+        super::set_generated(Some(building));
+        let (rooms, _) = super::generated_rooms(&db, 362).expect("the generated rooms");
+        let x: Vec<f32> = rooms.rooms.iter().map(|r| r.position[0]).collect();
+        assert!((x[1] - x[0] - 400.0).abs() < 1e-3 && (x[2] - x[0] - 800.0).abs() < 1e-3, "{x:?}");
+        assert!(rooms.rooms.iter().all(|r| (r.position[1] - 52.0).abs() < 0.01), "{:?}", rooms.rooms.iter().map(|r| r.position).collect::<Vec<_>>());
+        let (floors, _) = super::room_floors(&db, 362).expect("the rooms' floors");
+        let (px, pz) = (801.8f32, 195.0f32);
+        let under = floors.iter().filter(|t| {
+            let side = |a: [f32; 3], b: [f32; 3]| (b[0] - a[0]) * (pz - a[2]) - (b[2] - a[2]) * (px - a[0]);
+            let (s0, s1, s2) = (side(t[0], t[1]), side(t[1], t[2]), side(t[2], t[0]));
+            (s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0) || (s0 <= 0.0 && s1 <= 0.0 && s2 <= 0.0)
+        });
+        let heights: Vec<f32> = under.map(|t| (t[0][1] + t[1][1] + t[2][1]) / 3.0).collect();
+        super::set_generated(None);
+        assert!(heights.iter().any(|h| (h - 52.0).abs() < 1.0), "floors under the character at {heights:?}");
     }
 }
 

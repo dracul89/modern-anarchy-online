@@ -9655,3 +9655,29 @@ The pictures outside the game had never shown it: a script variable that refers 
 The original's order alone stood the horizons on edge: Rubi-Ka's and Jobe's (`Tweak_Rubi-Ka_Horizon.txt`, `Tweak_Jobe_Horizon.txt`: `v(0,0,1),90 [ROT] v(0,1,0),90` over `horizon_object.abiff`, a ring stored z-up), a hard-edged band down one side of the sky. With the sky meshes read with z negated, the vortex wanted one order and the horizons the other: the cone, stored along y, keeps its axis only if the spin comes first; the ring lies level only if its z ends along the x the first turn (about z) carries to the vertical. Both hold if the mesh's z is read as x: the sky meshes are now read as (-z, y, -x), the old z negation followed by a quarter turn about y (`MAO_SKY_VARIANT`: `xzn` the default, `zneg,rev` the old way, `xz` the swap the other way round, which turns Rubi-Ka's domes over). Pictured against the old way in Borealis, Andromeda, Athen Shire and Jobe, looking up and down: the same skies and level horizons (a mean difference of 3 to 6 in 255); the vortex of Nascense, Elysium and Penumbra now round the sun. The moons, spheres lying off their mesh's middle, stand a quarter of their orbit from where they stood: neither place has been set beside the original. Borealis's mountain ring (`backdrop_mountains.abiff`) is turned a quarter about the vertical, other peaks in each direction, still round the horizon the right way up. The ships that fly in the sky (`Child_ROT_GSOrientation.txt`, `[ROT]` chains) are turned by the original's order too, not looked at.
 
 Test: `fxs::visuals::tests::the_shadowlands_vortex_spins_about_its_own_axis` (fails with the old order).
+
+### Shadowlands missions: floors side by side (2026-12-05)
+
+The user's shots in a Shadowlands mission ("SL ACG(dng)", template playfield 362, 30 x 30 blocks, 29 rooms): an
+open sky over a flat yellow and blue plain, the dungeon floating in the air, a huge white dome by the camera. The
+server put the character at (801.8, 52.0, 195.0); a room's block x is at most 32 (FUN_100cacfb), so no room of the
+building as this client laid it reached past x 410, and the character fell to whatever lay below.
+
+The generator (Gamecode FUN_100ca6f8, called by FUN_100c9a60 with the building's width x 10, height x 10 and floor
+step, `ACGBuildingGeneratorData_t` +0x28, +0x2c, +0x34 as FUN_100c773e reads them) raises a room by
+`(floor - lowest) x step`, and when the step is 0 moves it along x by `(floor - lowest) x (width x 10 + 100)`
+instead: the floors lie side by side. Rubi-Ka's missions have a step (the Arete capture's ship: 128) and stack;
+the Shadowlands' template rooms all stand at 52 and their buildings come with step 0, so the third floor of a
+30-block building starts at x 800. `rooms::generate` takes the width and does the same. The user's log agrees: the
+doors the server placed (x 800 to 905, height 52) and every monster (x 831 to 922) are on the third floor's strip.
+
+What the shots showed follows from it: the plain is the sky's horizon dish (`horizon_object.abiff`, layer 17 of
+the skyline the playfield's environment kind 1 asks for, `LoadPFTweakData` environment 4), normally hidden under
+the floors; the dome was the character's own helmet, faded as the camera nears the head, the camera having come
+into the head because a line of sight in a room playfield needs both ends in rooms (`n3Playfield_t::LineOfSight`).
+
+The game log now keeps the whole playfield message of a generated building (`a generated building: ... the
+message's N bytes: <hex>`): the log of 2026-12-05 kept 28 of its 255 bytes, so the fix was checked on a building
+made up for the test (`the_shadowlands_floors_lie_side_by_side`, the user's header with three floors of one room).
+Static Shadowlands dungeons (the Elysium temple 4621, the Ely maze 4211) were already right. `--example pfhead`
+prints a playfield definition's header, environment kind and tile-map. Not tried live.

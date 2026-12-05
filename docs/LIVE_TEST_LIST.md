@@ -1848,3 +1848,11 @@ are about real key and button timing). One character unless said.
 - [ ] ICC's chimney smoke: dark, soft where it leaves the stack, lighter on its sunny side; the vents' steam as bright as before, soft against the ground
 - [ ] Settings, Water and Smoke and steam set to Original: the picture is the same as before this change; switching back and forth takes effect at once (also `/setoption water original`, `/setoption smoke modern`)
 - [ ] The frame rate at a sea view and in ICC is about the same with both looks (offline: up to half a millisecond a frame more at 1920x1080)
+
+## Shadowlands missions (2026-12-05)
+
+- [ ] Enter a Shadowlands mission (playfield "SL ACG(dng)"): you stand on the room's floor where you arrive, with walls and props round you, not over a flat yellow and blue plain with the dungeon floating in the air; the camera stays behind you (no white dome: that was your own helmet with the camera in your head)
+- [ ] Walk through the mission's doors to its other floors: each floor's rooms are there, and the doors the server places stand in their doorways
+- [ ] The monsters stand on the floors, not in the air
+- [ ] The game log has a line `a generated building: ... floor step 0 ... the message's N bytes: <hex>`: keep it (`MAO_GENERATED=<hex> mao-client <game> map 362 --image out.png` draws that very building off the game; the fix was checked only with a building made up for the test, since the 2026-12-05 log kept 28 of the message's 255 bytes)
+- [ ] A Rubi-Ka mission (floors stacked, floor step 128) is as before
