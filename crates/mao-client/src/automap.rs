@@ -379,7 +379,7 @@ fn save_prefs(at: Option<crate::layout::Spot>, land_control: bool, size: f32) {
         let _ = std::fs::create_dir_all(dir);
     }
     let place = at.map(|at| format!("{}\n", at.text())).unwrap_or_default();
-    let _ = std::fs::write(path, format!("{place}RenderLandControlData {}\nSize {size:.0}\n", land_control as u8));
+    let _ = crate::layout::write_whole(path, format!("{place}RenderLandControlData {}\nSize {size:.0}\n", land_control as u8));
 }
 
 impl AutoMap {

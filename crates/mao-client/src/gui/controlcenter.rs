@@ -1,7 +1,7 @@
 //! The control center as GUI.dll builds it (FUN_1006f911, `control_center_window`): the skin's `Views/ControlCenter.xml`
 //! over the whole screen, its views shown by their `activate_criteria` (FUN_1006f697) against the distributed values
-//! (`dvalue.rs`), and its `CCMenu` views — `ControlMenu_c`s of the skin's menu scripts (`menu.rs`) — as rows of
-//! buttons whose `<Menu>` entries open menus above them.
+//! (`dvalue.rs`), and its `CCMenu` views — `ControlMenu_c`s of the skin's menu scripts (`menu.rs`) — as columns of
+//! framed buttons whose `<Menu>` entries open menus above them.
 //!
 //! The docks the program fills itself (FUN_1006f911: `LeftWingDock`, `RightWingDock`, `LeftBarDock`, `RightBarDock`,
 //! `LeftTargetCtrlDock`, `RightTargetCtrlDock`, `RollupControllerDock`) take the size of what goes in them (the skin's
@@ -78,19 +78,46 @@ pub struct CCMenuView {
     pub shown: Vec<bool>,
 }
 
-/// A button's size: its `bgicon` picture's, else its label's text with 8 pixels each side and the strip's height.
+/// A button's size: its label's text between the frame's left and right pieces (one pixel less), and the frame's
+/// height. Every entry is a `Button_c` framed by the `GFX_GUI_CONTROLCENTER_BUTTON01` pieces (`CCMenuEntry_c`,
+/// FUN_10066412: `SetGfx` with a left, middle and right picture, `BorderView_c` layout mode 1, whose border sizes are
+/// the end pieces' widths, `CreateGfx`), its `bgicon` picture only a background (`SetBackgroundIcon`). Its preferred
+/// size (`Button_c::CalculatePreferredSize`, 0x10128396) takes its height from the frame whatever the picture's; and the
+/// picture does not widen it either, in the user's own screenshot of the original (AOU Slim CNI, 2026-12-05: 23-pixel
+/// buttons of the 12-pixel end pieces, with no label, around 13-pixel icons), which is why ndGUI pads its icon entries'
+/// labels with spaces. Until 2026-12-05 a pictured entry was its bare picture (ndGUI's 13-pixel icons made a row that
+/// hung off the screen's bottom, AOU Slim CNI's sat 4 pixels low) and a text one its label with 16 pixels (the AOU
+/// skins' end pieces make 23).
 fn button_size(m: &Measure, skin: Option<&crate::skin::Skin>, e: &Entry) -> egui::Vec2 {
-    if let Some(s) = skin.filter(|_| !e.icon.is_empty()).and_then(|s| s.get(&e.icon)) {
-        return s.size;
-    }
-    let height = skin.and_then(|s| s.get("GFX_GUI_CONTROLCENTER_BUTTON01_MIDDLE")).map_or(20.0, |s| s.size.y);
-    let view = TextView::new(&e.label);
-    let w = view.preferred(m, false).map_or(40.0, |p| p.x + 1.0);
-    egui::vec2(w + 16.0, height)
+    let piece = |name: &str| skin.and_then(|s| s.get(name)).map(|s| s.size);
+    let height = button_height(skin);
+    let ends = match (piece("GFX_GUI_CONTROLCENTER_BUTTON01_LEFT"), piece("GFX_GUI_CONTROLCENTER_BUTTON01_RIGHT")) {
+        (Some(l), Some(r)) => l.x + r.x - 1.0,
+        _ => 16.0,
+    };
+    let w = if e.label.is_empty() {
+        0.0
+    } else {
+        let view = TextView::new(&e.label);
+        view.preferred(m, false).map_or(40.0, |p| p.x + 1.0)
+    };
+    egui::vec2(w + ends, height)
 }
 
-/// The gap between a row's icon buttons.
-const ICON_GAP: f32 = 1.0;
+/// A menu button's height: its frame's (`BorderView_c::CalculatePreferredSize` in layout mode 1, 0x101269ee: the
+/// taller of the left and right pieces; the middle one is stretched to it). The same as the middle piece's in every
+/// skin here but AOU Translucent, whose ends are 32 pixels to its middle's 16.
+fn button_height(skin: Option<&crate::skin::Skin>) -> f32 {
+    let piece = |name: &str| skin.and_then(|s| s.get(name)).map(|s| s.size.y);
+    match (piece("GFX_GUI_CONTROLCENTER_BUTTON01_LEFT"), piece("GFX_GUI_CONTROLCENTER_BUTTON01_RIGHT")) {
+        (Some(l), Some(r)) => l.max(r),
+        _ => piece("GFX_GUI_CONTROLCENTER_BUTTON01_MIDDLE").unwrap_or(20.0),
+    }
+}
+
+/// The room `ControlMenu_c` leaves below each of its entries (FUN_1007100a and FUN_100710c8: an entry's height, plus 1
+/// and 4).
+const ENTRY_GAP: f32 = 4.0;
 
 /// `MiniToolbar_c` (the XML `CCMiniToolbar`, FUN_10072ced): toggle buttons (`ToolbarButton_c`, FUN_1007316d) for these
 /// windows' values, with their tips and pictures (off; on, also under the pointer: `SetGfx` 0, 1 and 2), side by side
@@ -133,6 +160,41 @@ impl Control for MiniToolbar {
 }
 
 impl CCMenuView {
+    /// Where each shown entry's button goes, from the view's top left, and the size of them all: `ControlMenu_c`'s
+    /// column (FUN_100710c8), each entry as wide as the widest (FUN_1007100a counts the hidden ones too) and
+    /// [`ENTRY_GAP`] below each. Every AOU and ndGUI menu view holds one entry; the game's own Default skin's hold
+    /// several, its two columns of pills. This client's own entries ([`super::menu::own_entry`], the Implant Designer
+    /// after AOU's Skills) go beside the entry they follow, where the user asked for them, not below it.
+    pub fn places(&self) -> (Vec<(usize, egui::Rect)>, egui::Vec2) {
+        // (the rows: a written entry and the own entries after it)
+        let mut rows: Vec<Vec<usize>> = Vec::new();
+        for (i, e) in self.entries.iter().enumerate().take(self.sizes.len()) {
+            match rows.last_mut() {
+                Some(row) if super::menu::is_own(e) => row.push(i),
+                _ => rows.push(vec![i]),
+            }
+        }
+        let on = |i: usize| self.shown.get(i).copied().unwrap_or(false);
+        let width = rows.iter().map(|row| row.iter().enumerate().filter(|&(k, &i)| k == 0 || on(i)).map(|(_, &i)| self.sizes[i].x).sum::<f32>()).fold(0.0, f32::max);
+        let mut places = Vec::new();
+        let mut y = 0.0;
+        for row in &rows {
+            let shown: Vec<usize> = row.iter().copied().filter(|&i| on(i)).collect();
+            if shown.is_empty() {
+                continue;
+            }
+            let height = shown.iter().map(|&i| self.sizes[i].y).fold(0.0, f32::max);
+            let mut x = 0.0;
+            for &i in &shown {
+                let w = if shown.len() == 1 { width } else { self.sizes[i].x };
+                places.push((i, egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, self.sizes[i].y))));
+                x += w;
+            }
+            y += height + ENTRY_GAP;
+        }
+        (places, egui::vec2(width, y))
+    }
+
     pub fn create(tree: &mut Tree, e: &Element) -> Id {
         let criteria = e.attribute("criteria").unwrap_or("").to_string();
         let view = CCMenuView { script: e.attribute("script").unwrap_or("").to_string(), criteria: criteria.clone(), entries: Vec::new(), sizes: Vec::new(), shown: Vec::new() };
@@ -149,11 +211,12 @@ impl Control for CCMenuView {
     fn class(&self) -> &'static str {
         "CCMenu"
     }
+    /// `ControlMenu_c::CalculatePreferredSize` (0x10072370, the size FUN_1007100a works out, the same for both): as wide
+    /// as its widest entry, shown or not, and as tall as its shown entries one above the other, each with
+    /// [`ENTRY_GAP`] under it ([`CCMenuView::places`]).
     fn preferred(&self, _m: &Measure, _max: bool) -> Option<super::geom::Point> {
-        let shown = || self.sizes.iter().zip(&self.entries).zip(&self.shown).filter(|(_, on)| **on).map(|(se, _)| se);
-        let w: f32 = shown().map(|(s, e)| s.x + if e.icon.is_empty() { 0.0 } else { ICON_GAP }).sum();
-        let h = shown().map(|(s, _)| s.y).fold(0.0, f32::max);
-        Some(super::geom::Point::new((w - 1.0).max(0.0), (h - 1.0).max(0.0)))
+        let (_, size) = self.places();
+        Some(super::geom::Point::new((size.x - 1.0).max(0.0), (size.y - 1.0).max(0.0)))
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -439,24 +502,21 @@ impl ControlCenter {
         for id in menus {
             let rect = super::host::screen_rect(&self.tree, id, screen.min);
             let Some(view) = self.tree.get(id).control.as_any().downcast_ref::<CCMenuView>() else { continue };
-            let entries: Vec<(Entry, egui::Vec2)> = view.entries.iter().zip(&view.sizes).zip(&view.shown).filter(|(_, on)| **on).map(|((e, s), _)| (e.clone(), *s)).collect();
+            let entries: Vec<(Entry, egui::Rect)> = view.places().0.into_iter().map(|(i, r)| (view.entries[i].clone(), r.translate(rect.min.to_vec2()))).collect();
             // (the control center is one window, put behind all the others: `ControlCenterModule_c::LoadMenues`,
             // 0x10068580, `Window::MoveToBack` after FUN_1006f911 made it. Its buttons on the background layer too, so a
             // window goes over all of it, not between its buttons and its strips.)
             let area = egui::Id::unique(("cc-menu", id));
             self.layers.push(egui::LayerId::new(egui::Order::Background, area));
             egui::Area::new(area).fixed_pos(rect.min).order(egui::Order::Background).show(ctx, |ui| {
-                let mut x = rect.left();
-                for (e, size) in &entries {
-                    let r = egui::Rect::from_min_size(egui::pos2(x, rect.bottom() - size.y), *size);
-                    let (click, drag) = self.button(ui, &env, e, r);
+                for (e, r) in &entries {
+                    let (click, drag) = self.button(ui, &env, e, *r);
                     if let Some(c) = click {
                         clicked = Some((e.clone(), c, false, 0));
                     }
                     if drag {
                         dragged = Some(e.clone());
                     }
-                    x += size.x + if e.icon.is_empty() { 0.0 } else { ICON_GAP };
                 }
             });
         }
@@ -498,7 +558,7 @@ impl ControlCenter {
         while depth < self.popups.len() {
             let p = &self.popups[depth];
             let entries: Vec<Entry> = p.entries.iter().filter(|e| self.store.criteria(&e.criteria, stats, &|n| counted(n, e))).cloned().collect();
-            let height = skin.as_ref().and_then(|s| s.get("GFX_GUI_CONTROLCENTER_BUTTON01_MIDDLE")).map_or(20.0, |s| s.size.y);
+            let height = button_height(skin.as_deref());
             // (a menu's entries are text buttons, its widest label's width; a perk menu's have the perk's icon at their
             // left, a square of the row's height)
             let pictured = if entries.iter().any(|e| e.perk().is_some()) { height } else { 0.0 };
@@ -627,13 +687,6 @@ impl ControlCenter {
         let response = ui.interact(r, ui.scope_id().with((&e.name, &e.label, r.min.x as i32, r.min.y as i32)), egui::Sense::click_and_drag());
         let drag = response.drag_started();
         let on = e.mode == Mode::Toggle && self.store.get_bool(&e.name);
-        // (an icon button: its picture, brighter under the pointer or while on)
-        if let Some(skin) = env.skin.filter(|s| !e.icon.is_empty() && s.has(&e.icon)) {
-            let tint = if on || response.is_pointer_button_down_on() { egui::Color32::WHITE } else if response.hovered() { egui::Color32::from_gray(235) } else { egui::Color32::from_gray(190) };
-            skin.draw_in(ui.painter(), &e.icon, r, tint);
-            tip(ui, env, &response, e);
-            return (response.clicked().then_some(r), drag);
-        }
         let strip = if response.is_pointer_button_down_on() || on {
             "GFX_GUI_CONTROLCENTER_BUTTON03"
         } else if response.hovered() {
@@ -644,6 +697,18 @@ impl ControlCenter {
         let painter = ui.painter();
         if !env.skin.is_some_and(|s| s.three_slice(painter, strip, r, egui::Color32::WHITE)) {
             painter.rect_filled(r.shrink(1.0), 2.0, if response.hovered() { egui::Color32::from_gray(70) } else { egui::Color32::from_gray(40) });
+        }
+        // (the `bgicon` picture, at its own size in the middle of the frame and under the label (`SetBackgroundIcon`),
+        // brighter under the pointer or while on; the label then shows only under the pointer (`UpdateBgIconFade`,
+        // 0x1012808f, shows the text view only while the pointer's fade is up): the Default skin's pictured pills read
+        // as pictures until pointed at)
+        let mut pictured = false;
+        if let Some(skin) = env.skin.filter(|s| !e.icon.is_empty() && s.has(&e.icon)) {
+            let tint = if on || response.is_pointer_button_down_on() { egui::Color32::WHITE } else if response.hovered() { egui::Color32::from_gray(235) } else { egui::Color32::from_gray(190) };
+            if let Some(size) = skin.get(&e.icon).map(|s| s.size) {
+                skin.draw_in(painter, &e.icon, egui::Rect::from_center_size(r.center(), size), tint);
+                pictured = true;
+            }
         }
         // (a perk menu's entry: the perk's icon in a square at the left, as its shortcut shows it; the label in the rest)
         let mut r = r;
@@ -660,7 +725,9 @@ impl ControlCenter {
         label.font = FontId::NORMAL;
         let text = label.preferred(env.measure, false).unwrap_or_default();
         let text_rect = egui::Rect::from_min_size(egui::pos2(r.center().x - (text.x + 1.0) / 2.0, r.center().y - (text.y + 1.0) / 2.0), egui::vec2(text.x + 1.0, text.y + 1.0));
-        label.paint(&Paint { painter, env, rect: text_rect, hovered: false, pressed: false, enabled: true });
+        if !pictured || response.hovered() {
+            label.paint(&Paint { painter, env, rect: text_rect, hovered: false, pressed: false, enabled: true });
+        }
         tip(ui, env, &response, e);
         (response.clicked().then_some(r), drag)
     }
@@ -787,6 +854,27 @@ mod tests {
         for name in names {
             assert!(WINDOWS.iter().any(|(dv, _)| *dv == name), "{name}");
         }
+    }
+
+    /// A menu view's entries one above the other, as wide as the widest (hidden ones count) with 4 pixels under each,
+    /// as `ControlMenu_c` lays them (the game's own Default skin's columns of pills); this client's own entry beside the
+    /// one it follows.
+    #[test]
+    fn a_menu_view_is_a_column_with_the_own_entries_beside() {
+        let doc = crate::gui::xml::parse(r#"<Menu><MenuEntry name="a" label="A"/><MenuEntry name="skill_window" label="Skills"/><MenuEntry name="c" label="C"/></Menu>"#);
+        let menu = doc.iter().find(|e| e.name.eq_ignore_ascii_case("menu")).unwrap();
+        let mut entries: Vec<Entry> = menu.children.iter().map(Entry::from_element).collect();
+        let own = crate::gui::menu::own_entry(&entries[1]).unwrap();
+        entries.insert(2, own);
+        let mut view = CCMenuView { script: String::new(), criteria: String::new(), entries, sizes: vec![egui::vec2(30.0, 20.0), egui::vec2(40.0, 20.0), egui::vec2(50.0, 20.0), egui::vec2(100.0, 22.0)], shown: vec![true, true, true, false] };
+        let (places, size) = view.places();
+        let at: Vec<(usize, [f32; 4])> = places.iter().map(|(i, r)| (*i, [r.min.x, r.min.y, r.width(), r.height()])).collect();
+        // (the hidden fourth entry still sets the width; the own entry goes beside "Skills")
+        assert_eq!(at, vec![(0, [0.0, 0.0, 100.0, 20.0]), (1, [0.0, 24.0, 40.0, 20.0]), (2, [40.0, 24.0, 50.0, 20.0])]);
+        assert_eq!(size, egui::vec2(100.0, 48.0));
+        assert_eq!(view.preferred(&Measure::default(), false).map(|p| (p.x, p.y)), Some((99.0, 47.0)));
+        view.shown = vec![false; 4];
+        assert_eq!(view.places().0.len(), 0);
     }
 
     /// The bundled AOU skins' control centers: their menu rows show (the values from the game's Default and the skin's

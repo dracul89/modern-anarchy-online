@@ -1585,6 +1585,18 @@ impl crate::spelllist::Scene for World {
 }
 
 impl World {
+    /// Whether a click on `who`'s target's target, `of`, selects it: Gamecode's `N3Msg_CanClickTargetTarget` (0x100164b9,
+    /// called by `TargetTargetButton_c`'s press, GUI.dll 0x10073b8e, with the bar's character first). Each is "a player's
+    /// side" when it is not an NPC (byte +0x21c, the NPC byte) or it is a pet (stat 196 `PetMaster`); when both are, it
+    /// is never clickable (one player cannot pick another's target that way); else it is, unless `who` is a tower (stat
+    /// 388 not 0). Here an NPC is a name not marked a player's (`names`), a pet one of one's own (`pets`): the client
+    /// keeps no other character's stat 196 (another player's pet counts as an NPC), nor another dynel's stat 388 (no
+    /// tower is refused).
+    pub(crate) fn can_click_target_target(&self, who: u32, of: u32) -> bool {
+        let players_side = |id: u32| id == self.own || self.names.get(&id).is_some_and(|n| n.1) || self.infos.contains_key(&id) || self.pets.values().any(|p| p.1 == id);
+        !(players_side(who) && players_side(of))
+    }
+
     /// Why an item cannot go to a wear place, as Gamecode's `N3Msg_IsItemPossibleToWear` (0x10026c57) decides before
     /// anything is sent or moved: `None` when it can; `Some` with nothing to say when it cannot and nothing is said
     /// (not a weapon, armour, implant or spirit by its class, stat 76; a place its placement mask, stat 298, does
@@ -13407,8 +13419,10 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                             let level = if t == own { Some(own_level) } else { state.levels.get(&t).map(|&l| l as i64) };
                             let fill = if character { crate::nametag::consider_colour(crate::nametag::consider(own_level, range, level.unwrap_or(0))) } else { 0xff_ffff };
                             let kind = if hostile { crate::automap::DotKind::Hostile } else { crate::automap::DotKind::Friendly };
-                            let target_of = state.fighting.get(&t).filter(|_| targets_target).and_then(|f| state.names.get(f).map(|n| n.0.clone()).or_else(|| state.infos.get(f).map(|i| i.name.clone())));
-                            Some(crate::ui::TargetBar { hostile, selected: target == Some(t), title: title.to_string(), name_colour: if hostile { 0xff_4444 } else { 0xff_ffff }, fill, target_of, name, level, hp, distance, kind })
+                            let of = state.fighting.get(&t).copied().filter(|&f| f != 0 && targets_target);
+                            let target_of = of.and_then(|f| state.names.get(&f).map(|n| n.0.clone()).or_else(|| state.infos.get(&f).map(|i| i.name.clone())));
+                            let target_of_select = of.filter(|&f| target_of.is_some() && state.can_click_target_target(t, f));
+                            Some(crate::ui::TargetBar { hostile, selected: target == Some(t), title: title.to_string(), name_colour: if hostile { 0xff_4444 } else { 0xff_ffff }, fill, target_of, target_of_select, name, level, hp, distance, kind })
                         };
                         let mut bars = Vec::new();
                         if let Some(s) = target.filter(|s| Some(*s) != fighting) {
@@ -14793,6 +14807,22 @@ fn parse_capture_world(log: &str) -> Result<World, String> {
 #[cfg(test)]
 mod door_tests {
     use super::*;
+
+    /// The target's target is clickable as `N3Msg_CanClickTargetTarget` says: a monster's target (a player) and a
+    /// player's target (a monster) are, a player fighting a player is not, nor a pet of one's own fighting a player.
+    #[test]
+    fn the_target_of_target_click_is_the_originals() {
+        let mut world = World { own: 1, ..World::default() };
+        world.names.insert(2, ("Friend".into(), true));
+        world.names.insert(3, ("Rollerrat".into(), false));
+        world.names.insert(4, ("My pet".into(), false));
+        world.pets.insert(1, (0, 4));
+        assert!(world.can_click_target_target(3, 2));
+        assert!(world.can_click_target_target(2, 3));
+        assert!(!world.can_click_target_target(2, 1));
+        assert!(!world.can_click_target_target(4, 2));
+        assert!(world.can_click_target_target(4, 3));
+    }
 
     /// One's own character with a place but no body yet (a zoning, before the new playfield's full update) is drawn as
     /// nothing, not as the red stand-in box; another character in the same state keeps its stand-in.

@@ -6,6 +6,15 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Interface
+
+- Fixed: with Interface size set above or below 100%, the windows placed by themselves at the start (the compass, the target bars, the control center's pieces, the chat) were pushed to the right and bottom edges of the screen. They now stand where they do at 100%, only larger or smaller
+- New: a click on the target's target under a target bar selects it, as in the original. As there, it works when a monster is one of the two (a monster's target, or what a player is fighting), not for a player's target when both are players
+- Changed: the window places, bars and corner map are now written so that a crash or a cut power while they are written leaves the last ones whole, where it could leave an empty file and every window back at its default place
+- Fixed: the control center's menu buttons are now framed and sized as in the original. Buttons with a picture (AOU Slim CNI, ndGUI) have their frame round the picture and stand where the original puts them; ndGUI's Char, Info and Misc row no longer hangs off the bottom of the screen; a pictured button shows its name under the pointer. The game's own skin shows its menus as two columns of buttons, as the original lays them out
+- Fixed: a skin with a picture larger than the graphics card can take (AOU Slim's 6,000-pixel strip) could stop the client. Such a picture is now shrunk to fit
+- Changed: the health, nano and experience bars stand in the control center's wings only where a wing is tall enough to hold them, else at the top of the screen until moved. The experience bar no longer stands across ndGUI's hotbar numbers
+
 ### Input
 
 - Changed: a game window that is not in front no longer takes key presses, mouse clicks, wheel steps or typed text. Tools that send one keyboard to many game windows at once (multi-boxing by broadcasting) no longer drive the windows behind; playing two characters by switching between their windows works as before

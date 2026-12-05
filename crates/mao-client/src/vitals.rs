@@ -532,7 +532,10 @@ pub fn show_docked(ctx: &egui::Context, yaw: f32, stats: &BTreeMap<u32, i64>, pa
             // that docks the strip elsewhere, the AOU mod's CYT at the top of the screen, leaves the wing its own floor:
             // the bars stood at the top of the screen there)
             let floor = (if left { d.left_bar } else { d.right_bar }).filter(|b| wing.is_some_and(|w| b.intersects(w) && b.top() > w.top())).map(|b| b.top());
-            let at = move |size: egui::Vec2| match wing {
+            // (only a wing the bar can stand in: ndGUI docks its 12-pixel hotbar number strip as the right wing, and
+            // AOU Slim's wings are 25-pixel strips; the experience bar stood across ndGUI's numbers. GUI.dll itself
+            // gives the bars no wing, only places from each other, SlotPlayerCharacterAlive 0x1006b8d1.)
+            let at = move |size: egui::Vec2| match wing.filter(|w| w.height() >= size.y) {
                 Some(w) if left => egui::pos2(w.left() + inset, floor.unwrap_or(w.bottom()) - size.y - 2.0),
                 Some(w) => egui::pos2(w.right() - (inset - 12.0) - size.x, floor.unwrap_or(w.bottom()) - size.y - 2.0),
                 None => egui::pos2(middle - 40.0 + i as f32 * 20.0, 80.0),

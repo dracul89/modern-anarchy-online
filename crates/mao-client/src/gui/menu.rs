@@ -68,7 +68,8 @@ pub enum Sub {
 pub struct Entry {
     pub name: String,
     pub label: String,
-    /// `bgicon`: the picture it is drawn as (an `id:<GFX name>` expression, whose DynamicID names the skin's picture).
+    /// `bgicon`: the picture drawn in its button, under its label, which then shows only under the pointer (an
+    /// `id:<GFX name>` expression, whose DynamicID names the skin's picture).
     pub icon: String,
     pub tooltip: String,
     pub tooltip_body: String,
@@ -179,6 +180,11 @@ const OWN_ENTRIES: &[(&str, &str, &str, &str, &str)] = &[
     ("stat_window", DAMAGE_WINDOW, "Stats", "Damage", "The damage meter: who did how much damage in your fights, to whom and with what."),
     ("skill_window", IMPLANT_WINDOW, "Skills", "Implant Designer", "Design a set of implants: the clusters for each place, what the set adds and asks of you, and the order to put it in."),
 ];
+
+/// Whether an entry is one of this client's own ([`own_entry`]).
+pub fn is_own(e: &Entry) -> bool {
+    OWN_ENTRIES.iter().any(|o| o.1 == e.name)
+}
 
 /// This client's own menu entry after a skin's (the user, 2026-11-25: "can we add a button for mission tracker";
 /// 2026-11-26: "add a damage button to the UI"; 2026-11-28: "add a button for implant designer"): where a skin's
