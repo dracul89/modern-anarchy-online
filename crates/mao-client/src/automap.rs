@@ -71,42 +71,74 @@ pub struct Ground {
     pub extent: [f32; 2],
 }
 
+/// The tile blocks [`ground_picture_with`] made, by tile texture and pixels a side: kept by the network thread from one
+/// playfield to the next (each a few hundred bytes), so a ground tile is decoded for the map once a session.
+pub type TileBlocks = std::sync::Mutex<std::collections::HashMap<(u32, usize), std::sync::Arc<Vec<[u8; 3]>>>>;
+
 /// The ground's picture: each cell's tile texture (the terrain's tile word: its index's texture, turned by its top two
 /// bits as the ground's model turns it) shrunk to a few pixels a side, so that the whole ground is at most 2048 pixels
 /// across. `tile` gives a ground texture by its instance: width, height and RGBA.
-pub fn ground_picture(terrain: &Terrain, mut tile: impl FnMut(u32) -> Option<(usize, usize, Vec<u8>)>) -> Ground {
+pub fn ground_picture(terrain: &Terrain, tile: impl Fn(u32) -> Option<(usize, usize, Vec<u8>)> + Sync) -> Ground {
+    ground_picture_with(terrain, tile, &TileBlocks::default())
+}
+
+/// [`ground_picture`] with the blocks already made (`known`, to which the new ones are added). The tiles not known yet
+/// are decoded on every core: one after another on the network thread they held a zoning up by 0.25 to 0.8 s (Nascense
+/// Frontier the most), before the new playfield went to the window.
+pub fn ground_picture_with(terrain: &Terrain, tile: impl Fn(u32) -> Option<(usize, usize, Vec<u8>)> + Sync, known: &TileBlocks) -> Ground {
     let (cw, ch) = (terrain.width - 1, terrain.height - 1);
     let side = [8usize, 4, 2, 1].into_iter().find(|s| cw.max(ch) * s <= 2048).unwrap_or(1);
     let (w, h) = (cw * side, ch * side);
     let mut rgba = vec![0u8; w * h * 4];
+    let instance_of = |index: u16| terrain.tile_types.get(index as usize).copied().unwrap_or(index) as u32;
     // (a tile's texture as a block of `side` by `side`, each pixel the mean of its part of the texture)
-    let mut blocks: std::collections::HashMap<u16, Vec<[u8; 3]>> = std::collections::HashMap::new();
+    let block_of = |instance: u32| -> Vec<[u8; 3]> {
+        match tile(instance).filter(|t| t.0 > 0 && t.1 > 0 && t.2.len() >= t.0 * t.1 * 4) {
+            Some((tw, th, pixels)) => (0..side * side)
+                .map(|k| {
+                    let (bx, by) = (k % side, k / side);
+                    let (x0, x1, y0, y1) = (bx * tw / side, ((bx + 1) * tw / side).max(bx * tw / side + 1).min(tw), by * th / side, ((by + 1) * th / side).max(by * th / side + 1).min(th));
+                    let mut sum = [0u32; 3];
+                    for y in y0..y1 {
+                        for x in x0..x1 {
+                            for c in 0..3 {
+                                sum[c] += pixels[(y * tw + x) * 4 + c] as u32;
+                            }
+                        }
+                    }
+                    let n = ((x1 - x0) * (y1 - y0)).max(1) as u32;
+                    [(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8]
+                })
+                .collect(),
+            None => vec![[70, 70, 70]; side * side],
+        }
+    };
+    let mut instances: Vec<u32> = terrain.tiles[..cw * ch].iter().map(|&word| instance_of(word & terrain.mask)).collect();
+    instances.sort_unstable();
+    instances.dedup();
+    {
+        let have = known.lock().unwrap_or_else(|e| e.into_inner());
+        instances.retain(|&i| !have.contains_key(&(i, side)));
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(16).min(instances.len());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(&instance) = instances.get(k) else { break };
+                let block = std::sync::Arc::new(block_of(instance));
+                known.lock().unwrap_or_else(|e| e.into_inner()).insert((instance, side), block);
+            });
+        }
+    });
+    let known = known.lock().unwrap_or_else(|e| e.into_inner());
+    let mut blocks: std::collections::HashMap<u16, &[[u8; 3]]> = std::collections::HashMap::new();
     for cy in 0..ch {
         for cx in 0..cw {
             let word = terrain.tiles[cy * cw + cx];
             let index = word & terrain.mask;
-            let block = blocks.entry(index).or_insert_with(|| {
-                let instance = terrain.tile_types.get(index as usize).copied().unwrap_or(index) as u32;
-                match tile(instance).filter(|t| t.0 > 0 && t.1 > 0 && t.2.len() >= t.0 * t.1 * 4) {
-                    Some((tw, th, pixels)) => (0..side * side)
-                        .map(|k| {
-                            let (bx, by) = (k % side, k / side);
-                            let (x0, x1, y0, y1) = (bx * tw / side, ((bx + 1) * tw / side).max(bx * tw / side + 1).min(tw), by * th / side, ((by + 1) * th / side).max(by * th / side + 1).min(th));
-                            let mut sum = [0u32; 3];
-                            for y in y0..y1 {
-                                for x in x0..x1 {
-                                    for c in 0..3 {
-                                        sum[c] += pixels[(y * tw + x) * 4 + c] as u32;
-                                    }
-                                }
-                            }
-                            let n = ((x1 - x0) * (y1 - y0)).max(1) as u32;
-                            [(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8]
-                        })
-                        .collect(),
-                    None => vec![[70, 70, 70]; side * side],
-                }
-            });
+            let block = *blocks.entry(index).or_insert_with(|| known[&(instance_of(index), side)].as_slice());
             for sy in 0..side {
                 for sx in 0..side {
                     // (the place in the cell, and the texture's by the tile's turn: `Terrain::model`'s four)
@@ -1128,6 +1160,25 @@ mod tower_tests {
         // (a tile without a texture is grey, and a big ground gets fewer pixels a cell)
         let bare = ground_picture(&Terrain { width: 601, height: 2, heights: vec![0; 1202], tiles: vec![0; 600], tile_types: vec![10], height_scale: 1.0, mask: 0x3fff, tile_size: 4.0 }, |_| None);
         assert_eq!((bare.size, &bare.rgba[..4]), ([1200, 2], &[70, 70, 70, 255][..]));
+    }
+
+    #[test]
+    fn the_ground_picture_from_known_tiles_is_the_same_picture() {
+        // (two grounds sharing tiles, the second made with the first's blocks: the same as each made afresh)
+        let texture = |instance: u32| -> Option<(usize, usize, Vec<u8>)> {
+            (instance % 7 != 3).then(|| (8, 8, (0..8 * 8 * 4).map(|k| ((k as u32 * 37 + instance * 101) % 251) as u8).collect()))
+        };
+        let ground = |width: usize, height: usize, seed: u32| {
+            let cells = (width - 1) * (height - 1);
+            let tiles = (0..cells as u32).map(|k| (((k * 2654435761u32 ^ seed) >> 7) % 9) as u16 | ((k % 4) as u16) << 14).collect();
+            Terrain { width, height, heights: vec![0; width * height], tiles, tile_types: (20..29).collect(), height_scale: 1.0, mask: 0x3fff, tile_size: 4.0 }
+        };
+        let (a, b) = (ground(40, 25, 1), ground(31, 52, 2));
+        let known = TileBlocks::default();
+        for t in [&a, &b] {
+            let (fresh, kept) = (ground_picture(t, texture), ground_picture_with(t, texture, &known));
+            assert_eq!((fresh.size, fresh.rgba), (kept.size, kept.rgba));
+        }
     }
 
     #[test]

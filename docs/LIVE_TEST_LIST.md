@@ -1848,3 +1848,13 @@ are about real key and button timing). One character unless said.
 - [ ] ICC's chimney smoke: dark, soft where it leaves the stack, lighter on its sunny side; the vents' steam as bright as before, soft against the ground
 - [ ] Settings, Water and Smoke and steam set to Original: the picture is the same as before this change; switching back and forth takes effect at once (also `/setoption water original`, `/setoption smoke modern`)
 - [ ] The frame rate at a sea view and in ICC is about the same with both looks (offline: up to half a millisecond a frame more at 1920x1080)
+
+## Zoning times (2026-12-05)
+
+Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfields entered in turn on a headless card, stage by stage; `MAO_PROFILE=1` for the stages within). Live, with `MAO_PROFILE=1`, the log's `[profile] area`, `surfaces of` and `upload` lines give the same stages.
+
+- [ ] Zone through a few whom-pahs (Newland City, Omni-1 Entertainment, Borealis): the loading picture stays up for about half as long as before; the new playfield looks the same as before (ground, buildings, water, the map's ground picture)
+- [ ] Go back to a playfield visited earlier in the session: the zoning is short (offline 0.1 to 0.2 s once the server has answered)
+- [ ] Into a shop and a mission or dungeon and out again: walls, floors and doors as before; walking into walls and up ramps as before (the collision is built the same, only quicker)
+- [ ] Into the Shadowlands (Nascense, Jobe): no stutter in the first seconds after the loading picture goes, and walking and the camera's lines of sight work as before
+- [ ] A city with houses: the houses are there after the zoning, as before

@@ -9,6 +9,37 @@ use std::collections::HashMap;
 
 pub type Triangle = [[f32; 3]; 3];
 
+/// A grid's cells by their (x, z) numbers, hashed by [`CellHasher`].
+pub type CellMap<V> = HashMap<(i32, i32), V, std::hash::BuildHasherDefault<CellHasher>>;
+
+/// A quick hash of a grid cell's two numbers (the multiply-and-rotate of rustc's own hasher). The grids are only looked
+/// up by cell, never walked in order, so the hash changes nothing found in them; the standard one made filling them most
+/// of a zoning's collision time (Jobe Research: 0.9 s for 215,000 triangles, a big ground triangle in hundreds of cells).
+#[derive(Default, Clone, Copy)]
+pub struct CellHasher(u64);
+
+impl CellHasher {
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl std::hash::Hasher for CellHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.add(b as u64);
+        }
+    }
+
+    fn write_i32(&mut self, i: i32) {
+        self.add(i as u32 as u64);
+    }
+}
+
 const CELL: f32 = 4.0;
 /// A triangle whose normal's z (up) is at least this, either way (the
 /// viewer's axis swap mirrors the meshes, so winding says nothing), is a
@@ -27,7 +58,7 @@ struct Tri {
 #[derive(Default)]
 pub struct Collision {
     tris: Vec<Tri>,
-    grid: HashMap<(i32, i32), Vec<u32>>,
+    grid: CellMap<Vec<u32>>,
 }
 
 fn cell(v: f32) -> i32 {

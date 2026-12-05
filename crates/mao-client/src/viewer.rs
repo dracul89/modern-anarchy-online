@@ -4108,7 +4108,7 @@ mod camera_tests {
 
 /// The liquid passes' textures, by the names the original loads (`VisualLiquid_t`'s frame: `water5.png`, `toxicwater.png`,
 /// `env_lava2.png`), given to the renderer.
-fn liquid_textures(renderer: &mut Renderer, gpu: &Gpu, textures: &Textures) {
+pub(crate) fn liquid_textures(renderer: &mut Renderer, gpu: &Gpu, textures: &Textures) {
     let [water, toxic, lava] = ["water5.png", "toxicwater.png", "env_lava2.png"].map(|n| textures.sheet(n));
     for (name, t) in [("water5.png", &water), ("toxicwater.png", &toxic), ("env_lava2.png", &lava)] {
         if t.is_none() {

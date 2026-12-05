@@ -2266,6 +2266,7 @@ impl Renderer {
     }
 
     pub fn upload(&self, gpu: &Gpu, model: &Model, texture: &mut dyn FnMut(u32, u32) -> Option<Texture>) -> Scene {
+        let fn_started = std::time::Instant::now();
         let mut draw_list = draws(model);
         let (center, radius) = world_matrix_bounds(model, &draw_list);
         // The low-detail twins of the watched meshes: a draw of each low part for every instance of its full mesh's first
@@ -2288,6 +2289,8 @@ impl Renderer {
         let mut cache = self.textures.borrow_mut();
         let (mut tex_time, mut geo_time, mut tex_count) = (std::time::Duration::ZERO, std::time::Duration::ZERO, 0u32);
         let upload_started = std::time::Instant::now();
+        let before_upload = fn_started.elapsed();
+        let fetched;
         // The textures this model needs that are not on the card yet: fetched here, then made on every core (the device takes calls from
         // any thread), which is most of an upload's time on a playfield with hundreds of them.
         {
@@ -2296,22 +2299,23 @@ impl Renderer {
             wanted.dedup();
             wanted.retain(|k| !cache.contains_key(k));
             let decoded: Vec<((u32, u32), Option<Texture>)> = wanted.into_iter().map(|(kind, instance)| ((kind, instance), texture(kind, instance))).collect();
-            // (whether each has a see-through pixel, for a material that goes by its texture: `blend_by_texture`; as
-            // the characters' uploads note it)
-            for (key, t) in &decoded {
-                if let Some(t) = t {
-                    note_see_through(&self.see_through, *key, t);
-                }
-            }
+            fetched = upload_started.elapsed();
             let next = std::sync::atomic::AtomicUsize::new(0);
             let made: std::sync::Mutex<Vec<((u32, u32), Option<wgpu::TextureView>)>> = std::sync::Mutex::new(Vec::new());
             let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(16).min(decoded.len().max(1));
             let compress = self.compress_textures;
+            let see_through = &self.see_through;
             std::thread::scope(|scope| {
                 for _ in 0..workers {
                     scope.spawn(|| loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some((key, t)) = decoded.get(i) else { break };
+                        // (whether it has a see-through pixel, for a material that goes by its texture: `blend_by_texture`;
+                        // as the characters' uploads note it. Looked at here, on every core: a pixel at a time on this
+                        // thread it was a fifth of a zoning's upload)
+                        if let Some(t) = t {
+                            note_see_through(see_through, *key, t);
+                        }
                         let view = t.as_ref().map(|t| upload_blocks(gpu, t, compress, false));
                         made.lock().unwrap().push((*key, view));
                     });
@@ -2319,6 +2323,11 @@ impl Renderer {
             });
             for (key, view) in made.into_inner().unwrap() {
                 cache.insert(key, view);
+            }
+            // (the decoded pictures, hundreds of megabytes on a big playfield, given back on a thread of their own: freed
+            // here they held the window a tenth of a second more)
+            if decoded.len() > 16 {
+                std::thread::spawn(move || drop(decoded));
             }
             tex_count = cache.len() as u32;
             tex_time = upload_started.elapsed();
@@ -2382,6 +2391,7 @@ impl Renderer {
             })
             .collect();
         let buffers = &buffers;
+        let buffers_done = upload_started.elapsed();
         // Each draw's own part (a playfield draws tens of thousands of props): made on every core.
         let see_through = &self.see_through;
         let geometry = &geometry;
@@ -2422,7 +2432,7 @@ impl Renderer {
             parts = results.into_iter().flatten().collect();
         }
         if std::env::var_os("MAO_PROFILE").is_some() && upload_started.elapsed() > std::time::Duration::from_millis(20) {
-            eprintln!("[profile] upload {:?}: textures {tex_count} in {tex_time:?}, geometry+textures {geo_time:?}, {} parts", upload_started.elapsed(), parts.len());
+            eprintln!("[profile] upload {:?}: textures {tex_count} in {tex_time:?}, geometry+textures {geo_time:?}, buffers by {buffers_done:?}, fetched by {fetched:?}, draw list {before_upload:?}, {} parts", upload_started.elapsed(), parts.len());
         }
         // The watched meshes: each instance's head takes the mesh's world sphere, the count of the instance's parts that
         // follow it, and the draws of its low-detail parts (each by its own world matrix, `low_twin_draws`).
@@ -2471,6 +2481,9 @@ impl Renderer {
             }
         }
         let liquid = model.water.as_ref().filter(|w| !w.surfaces.is_empty()).map(|w| LiquidMesh::new(gpu, &w.surfaces));
+        if std::env::var_os("MAO_PROFILE").is_some() && fn_started.elapsed() > std::time::Duration::from_millis(20) {
+            eprintln!("[profile] upload whole {:?}", fn_started.elapsed());
+        }
         Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false }
     }
 
