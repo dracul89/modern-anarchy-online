@@ -9808,3 +9808,31 @@ message's N bytes: <hex>`): the log of 2026-12-05 kept 28 of its 255 bytes, so t
 made up for the test (`the_shadowlands_floors_lie_side_by_side`, the user's header with three floors of one room).
 Static Shadowlands dungeons (the Elysium temple 4621, the Ely maze 4211) were already right. `--example pfhead`
 prints a playfield definition's header, environment kind and tile-map. Not tried live.
+
+### Shadowlands mission lifts: the mouse meets the button (2026-12-05)
+
+The user, live in a Shadowlands mission: the lift's button was hard to click, the click kept taking a platform. Their
+log has it: at each lift the line held two announced `0xc73d` things with ids two apart (`5996a0e2`, `5996a0e4`), the
+first under the pointer every time; twelve right clicks used `...e2` and the server answered each with a refusal
+(`52526858` with 2), then a left click went on to `...e4` (`GetNextTarget`) and its use moved the character to the next
+floor (x 133 to 427).
+
+The original client's capture of 2026-10-31 15:05 (an SL mission, playfield 0x20e027, lines 13423-14201) shows what
+they are: each lift is two `SimpleItemFullUpdate`s at one place with no turn, template 159862 "Platform 1" (mesh
+159489: a pad 1.23 m across, 0 to 0.34 m up; `Can` 0) and template 234528 "Button (down)" or 234529 "Button (up)"
+(meshes 233076 / 233073: an arrow 1.24 m wide floating 1.5 to 2.7 m up; `Can` 8). There the button was used with one
+click (line 14141).
+
+The original tries every dynel near the eye against the mouse's line by its own mesh
+(`n3VisualDynel_t::FineCollisionCheck` 0x10019452, `VisualMesh_t::IsLineIntersecting`). This client did that for the
+playfield's own table objects only (`table_pick_meshes`); what the server announces was an upright post of its kind's
+size, 0.8 m by 2.2 m from the floor for a `0xc73d`. The pad and the button were the same post at the same place, so
+the line met both at the same distance and the pad, sorted first, won; the button's arrow, mostly above 2.2 m, was
+hardly met at all. Announced things that are drawn with a model (`props`: terminals, booths, the generated missions'
+doors) are now met by that model, placed and turned as drawn (`World::prop_pick_shape`; each model read once,
+`prop_pick_meshes`). Test: `a_lifts_button_is_met_before_its_platform` (the capture's two announcements; lines at the
+arrow meet the button alone, at the pad the pad alone; the old posts met both, the pad first). Picture:
+`AnarchyReimagined/handoff/sl-lift-pick-before-after.png`.
+
+The pad stays pickable, as in the original (`IsVisible` is not ported; nothing marks it unpickable), but only where its
+model is. The places are the server's own, so the floors' new layout did not move them. Not tried live.

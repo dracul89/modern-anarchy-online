@@ -734,17 +734,27 @@ pub(crate) fn table_dynels(db: &ResourceDatabase, playfield: u32) -> Vec<(u32, u
 pub(crate) fn table_pick_meshes(db: &ResourceDatabase, playfield: u32) -> std::collections::HashMap<(u32, u32), (std::sync::Arc<picking::PickMesh>, mao_formats::model::Matrix)> {
     let Some(object) = db.get(Id { kind: mao_formats::dynels::KIND, instance: playfield }).ok().flatten() else { return Default::default() };
     let records = mao_formats::dynels::parse(&object);
-    let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
     let mut read: std::collections::HashMap<u32, Option<std::sync::Arc<picking::PickMesh>>> = std::collections::HashMap::new();
     static_props(db, playfield)
         .into_iter()
         .filter_map(|(key, (mesh, position, rotation), _)| {
             let d = records.get((key & 0x00ff_ffff) as usize)?;
-            let shape = read.entry(mesh).or_insert_with(|| Some(std::sync::Arc::new(picking::PickMesh::of(&load_model_dynel(db, Id { kind: 0xf6951, instance: mesh }).ok()?)))).clone()?;
-            let place = mao_formats::model::multiply(&mao_formats::model::trs_matrix(position, rotation, [1.0; 3]), &swap);
-            Some(((d.kind, d.instance), (shape, picking::invert(&place))))
+            let shape = read.entry(mesh).or_insert_with(|| pick_mesh(db, mesh)).clone()?;
+            Some(((d.kind, d.instance), (shape, pick_to_mesh(position, rotation))))
         })
         .collect()
+}
+
+/// A model (`0xf6951`) as the mouse meets it (`picking::PickMesh`).
+pub(crate) fn pick_mesh(db: &ResourceDatabase, mesh: u32) -> Option<std::sync::Arc<picking::PickMesh>> {
+    Some(std::sync::Arc::new(picking::PickMesh::of(&load_model_dynel(db, Id { kind: 0xf6951, instance: mesh }).ok()?)))
+}
+
+/// What takes the world (Z up) into the own space of a model standing at `position` (the game's axes, Y up) turned by
+/// `rotation`, as the props are drawn.
+pub(crate) fn pick_to_mesh(position: [f32; 3], rotation: [f32; 4]) -> mao_formats::model::Matrix {
+    let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    picking::invert(&mao_formats::model::multiply(&mao_formats::model::trs_matrix(position, rotation, [1.0; 3]), &swap))
 }
 
 /// The kind of mission each of a playfield's mission terminals gives (`QuestOriginator_e`, the terminal's stat 490: its

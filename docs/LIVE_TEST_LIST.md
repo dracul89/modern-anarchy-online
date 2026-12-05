@@ -1908,3 +1908,10 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] An item on a shortcut bar gets the lighter layer under its icon; an empty cell and a nano or action keep the skin's look
 - [ ] Under original and built-in every slot looks exactly as before
 
+## Shadowlands mission lifts (2026-12-05)
+
+- [ ] In a Shadowlands mission, right click the floating arrow of a lift ("Button (up)" or "Button (down)"): the first click uses the button and you change floors; no left click needed first
+- [ ] Hover over the arrow: the pointer and the name say "Button (up)" / "Button (down)", not "Platform 1"
+- [ ] Hover low over the round platform on the floor under it: that is "Platform 1" (as in the original, it can be pointed at; its use does nothing)
+- [ ] A shop booth and the doors of a Rubi-Ka mission are still easy to click (they are now met by their own shapes rather than a pillar)
+
