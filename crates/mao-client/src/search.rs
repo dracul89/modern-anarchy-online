@@ -172,6 +172,7 @@ pub const SETTINGS: &[(&str, &str, &str, bool)] = &[
     ("Antialiasing", "antialiasing", "aa smooth edges", false),
     ("Modern water", "modern_water", "water reflections sea lake original look", true),
     ("Modern smoke and steam", "modern_smoke", "smoke steam vapour chimney original look", true),
+    ("Modern lighting", "modern_lighting", "lamps lights light sources shops dungeons night original look", true),
     ("Camera mode", "camera_mode", "free rubber lock trail", false),
 ];
 
@@ -187,6 +188,7 @@ pub fn switched(settings: &Settings, name: &str) -> Option<bool> {
         "gamepad" => settings.gamepad,
         "modern_water" => settings.modern_water,
         "modern_smoke" => settings.modern_smoke,
+        "modern_lighting" => settings.modern_lighting,
         _ => return None,
     })
 }
@@ -203,6 +205,7 @@ pub fn switch(settings: &mut Settings, name: &str) -> Option<bool> {
         "gamepad" => &mut settings.gamepad,
         "modern_water" => &mut settings.modern_water,
         "modern_smoke" => &mut settings.modern_smoke,
+        "modern_lighting" => &mut settings.modern_lighting,
         _ => return None,
     };
     *flag = !*flag;

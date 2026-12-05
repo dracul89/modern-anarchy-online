@@ -149,6 +149,12 @@ fn fs_main_motion_show(in: VertexOut, @builtin(front_facing) front: bool) -> Sce
     return out;
 }
 
+// The share of the ambient light kept inside a playfield of rooms under the client's own lighting.
+const INDOOR_FILL: f32 = 0.3;
+// The share of a room's light map kept under the client's own lighting, and the flat light given in place of the rest.
+const LIGHT_MAP_SHARE: f32 = 0.35;
+const INDOOR_FLAT: f32 = 0.12;
+
 fn shade(in: VertexOut) -> vec4<f32> {
     let flags = parts[in.part].flags;
     let blend = parts[in.part].blend;
@@ -202,6 +208,19 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // (a highlight effect's emissive colour is added the same way: the original sets the frame's emissive material colour)
     let emissive = in.colour.rgb * in.colour.a + tint.rgb;
     var colour = base.rgb * min(ambient + sun_colour * diffuse + vec3<f32>(baked) + emissive, vec3<f32>(1.0));
+    // (the client's own lighting: the lamps' light on top, allowed a little past white so a lamp's pool shows on a lit floor)
+    // Inside a playfield of rooms the outdoor sun and sky are left out and the fill light lowered, so the rooms' own light
+    // maps and the lamps give the light and the shade.
+    if globals.lighting.z > 0.5 && globals.lighting.x > 0.5 {
+        var lit = ambient + sun_colour * diffuse + vec3<f32>(baked) + emissive;
+        if globals.lighting.y > 0.5 {
+            // (the light map, one colour a vertex over large triangles, kept at a share only: at its full strength its
+            // hard-edged triangles are the shade; a flat fill makes up the rest and the lamps give the pools)
+            let map = in.colour.rgb * in.colour.a;
+            lit = ambient * INDOOR_FILL + map * LIGHT_MAP_SHARE + vec3<f32>(INDOOR_FLAT + baked) + tint.rgb;
+        }
+        colour = base.rgb * min(lit + lamp_light(in.world, n), max(lit, vec3<f32>(1.6)));
+    }
     // The gathered fog (`VisualFog_t`: the area's fogs and the effect scripts' atmosphere) fades the distance into its
     // colour, linearly as Direct3D's did; with none the world is drawn clear to the far plane.
     let far = globals.horizon.w;

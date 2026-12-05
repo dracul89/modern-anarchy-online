@@ -204,6 +204,35 @@ struct Globals {
     previous_vp: [f32; 16],
     /// x: the textures' mip bias ([`mip_bias`]).
     detail: [f32; 4],
+    /// The client's own lighting ([`Renderer::modern_lighting`]): x the lamps given in `lights`, y 1 inside a playfield
+    /// made of rooms (no sun shadows there: the original draws none), z 1 when the lamps light the scene, w how much
+    /// of their light shows (1 inside; outdoors more as the day fades).
+    lighting: [f32; 4],
+    /// The lamps ([`PointLight`]), two entries each: the place (world, Z up) and the reach; the colour and the strength.
+    lights: [[f32; 4]; MAX_LIGHTS * 2],
+}
+
+/// The most lamps lighting a frame (the nearest to the eye): [`Scene::lights`].
+pub const MAX_LIGHTS: usize = 32;
+
+/// A light of the client's own lighting ([`Renderer::modern_lighting`]): a lamp the playfield's statels place, shining
+/// round it to `reach`, fading smoothly to nothing there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointLight {
+    /// World, Z up.
+    pub at: Vec3,
+    pub reach: f32,
+    /// Light, not as shown (0 to 1 a channel).
+    pub colour: [f32; 3],
+    pub strength: f32,
+}
+
+/// The lamps that light a frame: those whose light reaches the eye's surroundings, the nearest first, at most
+/// [`MAX_LIGHTS`].
+pub fn nearest_lights(lights: &[PointLight], eye: Vec3, view: f32) -> Vec<PointLight> {
+    let mut near: Vec<(f32, PointLight)> = lights.iter().map(|l| ((l.at - eye).length() - l.reach, *l)).filter(|(d, _)| *d < view).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter().take(MAX_LIGHTS).map(|(_, l)| l).collect()
 }
 
 #[repr(C)]
@@ -545,6 +574,11 @@ pub struct Scene {
     pub backdrops: Vec<Backdrop>,
     /// The way to the sun (world, Z up) when the effect scripts give it: the light and its shadow map follow it.
     pub sun: Option<Vec3>,
+    /// The playfield's lamps for the client's own lighting ([`Renderer::modern_lighting`]). Set by the caller.
+    pub lights: Vec<PointLight>,
+    /// A playfield made of rooms (shops, dungeons, missions): lit by its rooms' light maps and lamps, not the sun, so the
+    /// sun's shadows are not drawn there (the original draws no shadows at all; outdoors this client's are kept).
+    pub interior: bool,
     /// The effect scripts' lighting when they give it: the ambient colour and the ground light's colour, in place of the
     /// fixed sky and sun colours scaled by the day.
     pub lighting: Option<([f32; 3], [f32; 3])>,
@@ -1697,6 +1731,9 @@ pub struct Renderer {
     /// and steam (`vapour.wgsl`) for the sprites marked [`Puff`]: on by default; off, the original's look.
     pub modern_water: bool,
     pub modern_vapour: bool,
+    /// The client's own lighting: the playfield's lamps ([`Scene::lights`]) light what is round them, per pixel; off, the
+    /// original's light alone (the sun, the ambient and the rooms' light maps).
+    pub modern_lighting: bool,
     /// The depth copy's layouts and pipelines: for a depth of one sample a pixel, and of several.
     depth_copy: [(wgpu::BindGroupLayout, wgpu::RenderPipeline); 2],
     /// The vapour's own group's layout and uniform buffer, and the client's noise.
@@ -2137,7 +2174,7 @@ impl Renderer {
         };
         let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout, &noise);
         let vapour_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vapour"), size: std::mem::size_of::<VapourUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, depth_copy, vapour_bind_layout, vapour_buffer, noise }
+        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, depth_copy, vapour_bind_layout, vapour_buffer, noise }
     }
 
     /// Puts a model on the GPU. `texture` finds a texture by (type, instance).
@@ -2484,7 +2521,7 @@ impl Renderer {
         if std::env::var_os("MAO_PROFILE").is_some() && fn_started.elapsed() > std::time::Duration::from_millis(20) {
             eprintln!("[profile] upload whole {:?}", fn_started.elapsed());
         }
-        Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false }
+        Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lights: Vec::new(), interior: false, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false }
     }
 
     fn depth_view(&mut self, gpu: &Gpu, size: (u32, u32), samples: u32) {
@@ -2692,13 +2729,23 @@ impl Renderer {
         let previous_vp = self.previous.unwrap_or(unjittered);
         self.previous = Some(unjittered);
         let backdrops_follow = scene.backdrops.iter().any(|b| !b.vertices.is_empty());
+        // (the lamps nearest the eye whose light reaches within the view; outdoors they show as the day fades)
+        let mut lights = [[0.0f32; 4]; MAX_LIGHTS * 2];
+        let lamps = if self.modern_lighting { nearest_lights(&scene.lights, eye, scene.fog.1.min(400.0)) } else { Vec::new() };
+        for (k, l) in lamps.iter().enumerate() {
+            lights[2 * k] = [l.at.x, l.at.y, l.at.z, l.reach];
+            lights[2 * k + 1] = [l.colour[0], l.colour[1], l.colour[2], l.strength];
+        }
+        let lamp_share = if scene.interior { 1.0 } else { 1.0 - 0.85 * scene.daylight.clamp(0.0, 1.0) };
         let globals = Globals {
+            lighting: [lamps.len() as f32, scene.interior as u32 as f32, self.modern_lighting as u32 as f32, lamp_share],
+            lights,
             view_proj: view_proj.to_cols_array(),
             current_vp: unjittered.to_cols_array(),
             previous_vp: previous_vp.to_cols_array(),
             detail: [if self.mip_bias { mip_bias(scale) } else { 0.0 }, 0.0, 0.0, 0.0],
             light_vp: light_vp.to_cols_array(),
-            params: [self.shadows as u32 as f32, texel, water.map_or(0.0, |w| w.level), water.is_some() as u32 as f32],
+            params: [(self.shadows && !scene.interior) as u32 as f32, texel, water.map_or(0.0, |w| w.level), water.is_some() as u32 as f32],
             rect: water.map_or([0.0; 4], |w| [w.min[0], w.min[1], w.max[0], w.max[1]]),
             light: [lit_sun.x, lit_sun.y, lit_sun.z, 0.0],
             player: player_now,
@@ -2776,7 +2823,7 @@ impl Renderer {
         // overlay and the followers) throw the original's blob shadows instead (`Scene::blobs`), and nothing else in the
         // original throws one.
         let reach = extent * 1.6;
-        let mut casters: Vec<&GpuPart> = if redraw_shadows && self.shadows { scene.parts.iter().enumerate().filter(|(k, p)| lod_draw[*k] && (p.center + p.shift - focus).truncate().length() <= reach + p.radius).map(|(_, p)| p).collect() } else { Vec::new() };
+        let mut casters: Vec<&GpuPart> = if redraw_shadows && self.shadows && !scene.interior { scene.parts.iter().enumerate().filter(|(k, p)| lod_draw[*k] && (p.center + p.shift - focus).truncate().length() <= reach + p.radius).map(|(_, p)| p).collect() } else { Vec::new() };
         // The scene's: the parts in view. (the parts under a translucent tint, a highlighted character's, are drawn blended
         // after the opaque parts; at alpha 0 not at all. The opaque pipeline writes the fragment's alpha to the target, so a
         // tinted part must not go through it. The same goes for the parts of blended materials, as randy31 draws its

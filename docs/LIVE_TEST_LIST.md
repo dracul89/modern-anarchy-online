@@ -1861,6 +1861,18 @@ are about real key and button timing). One character unless said.
 - [ ] Under aou_slim_cni (and aou_cyt, aou_translucent) the chat window's closed tabs (Combat, Chat) read in light grey; under original and built-in they stay black on the lighter tabs
 - [ ] The compass stays at the screen's middle after switching between skins whose compass frames differ (original <-> AOU_CYT); a compass you dragged elsewhere keeps its middle where you put it
 
+## Lighting in shops and dungeons (2026-12-05)
+
+Checked offline with `mao-client map <pf> --image` and `MAO_LIGHTING=original|modern` (the clan shop 1180, the Condemned Subway 127, Newland's plaza at `MAO_DAYLIGHT=0.1`); `MAO_LAMPS_LIST=1` lists the lamps found and where they fall on the picture, `MAO_LAMP_GAIN=<times>` makes them stronger to see their reach.
+
+- [ ] Into a shop (any clan or omni shop): no long dark diagonal wedges across the floor and walls, with Lamps set either way and with shadows on
+- [ ] Lamps: Modern, in a shop: a warm pool of light round the orange wall lamps and under the ceiling plates, the corners darker; no hard-edged light triangles on the floor
+- [ ] Lamps: Modern, in the Condemned Subway (or another dungeon with lamps): the tunnels tinted green and orange near their floor lamps, not washed white where many stand in a row
+- [ ] Lamps: Modern, a city at night (Newland, Omni-1): the street lamps light the ground and walls round them; by day they hardly show
+- [ ] Lamps: Original (settings, launcher, `/setoption lighting original`): rooms lit as before, no lamp light; switching takes effect at once
+- [ ] Zoning from a lit shop into another playfield and back: the new playfield's lamps light it (none left over from the last)
+- [ ] The frame rate in a shop and in the subway is about the same with both looks
+
 ## Zoning times (2026-12-05)
 
 Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfields entered in turn on a headless card, stage by stage; `MAO_PROFILE=1` for the stages within). Live, with `MAO_PROFILE=1`, the log's `[profile] area`, `surfaces of` and `upload` lines give the same stages.

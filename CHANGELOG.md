@@ -6,6 +6,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Lighting in shops and dungeons
+
+- Fixed: shops, dungeons and mission rooms were crossed by long diagonal dark wedges, the sun's shadows cast through their walls, which looked like stray triangles on the floors and walls. No sun shadows are drawn inside them now; they are lit as the original lights them
+- New: a modern look for light. The lamps, torches, fires and candles placed in a playfield now light what is round them, in their own colour: warm pools under a shop's lamps, the Condemned Subway's green and orange floor lamps along its tunnels, street lamps lighting a plaza at night. Indoors the rooms' own light is softened so its hard-edged triangles no longer show, and the corners away from the lamps fall darker. The original's look is kept as a setting (Lamps: Original, or `/setoption lighting original`)
+
 ### Item slots on dark skins
 
 - Under dark skins (AOU CYT, Slim and Translucent) item slots are a shade lighter under the icon, in the skin's own colour, so black items no longer vanish into them: the inventory, bags, bank, loot, the wear window, the trade, mail, market deposit and tradeskill slots, and items on the shortcut bars. The game's own skin looks as before

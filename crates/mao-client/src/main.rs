@@ -29,6 +29,7 @@ macro_rules! profile {
 }
 
 mod actions;
+mod lamps;
 mod afk;
 mod chatfilter;
 mod macros;
@@ -870,6 +871,8 @@ pub(crate) fn add_props(game: &str, db: &ResourceDatabase, playfield: u32, model
 
 /// The statels' effects of the playfield an offline picture is made of (`map`), for `MAO_STATEL_EFFECTS`.
 pub(crate) static STATEL_EFFECTS: std::sync::Mutex<Vec<(mao_formats::attractors::Effect, crate::effects::Stand)>> = std::sync::Mutex::new(Vec::new());
+/// The lamps of the playfield an offline picture is made of (`map`), for the client's own lighting.
+pub(crate) static PREVIEW_LAMPS: std::sync::Mutex<Vec<mao_render::PointLight>> = std::sync::Mutex::new(Vec::new());
 
 /// The effects the playfield's statels carry on their meshes' connectors (`mao_formats::attractors`: a campfire's fire,
 /// a lamp's halo, a chimney's smoke): each with its place in the viewer's world (Z up) and its connector's axes there,
@@ -1871,6 +1874,7 @@ fn run(args: &[String]) -> Result<(), String> {
             if std::env::var_os("MAO_NO_PROPS").is_none() {
                 add_props(game, &db, number, &mut model);
                 *STATEL_EFFECTS.lock().unwrap() = statel_effects(game, &db, number);
+                *PREVIEW_LAMPS.lock().unwrap() = lamps::lights(game, &db, number);
             }
             if std::env::var_os("MAO_NO_PROPS").is_none() {
                 if model.instances.is_empty() {
