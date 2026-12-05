@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 159 | 64 | 27 | 39 | 29 | 0 | **0** |
+| **medium** | 160 | 64 | 27 | 39 | 30 | 0 | **0** |
 | **low** | 727 | 224 | 53 | 394 | 56 | 0 | **0** |
-| **all** | 940 | 342 | 80 | 433 | 85 | 0 | **0** |
+| **all** | 941 | 342 | 80 | 433 | 86 | 0 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 194 | 47 | 13 | 125 | 9 | 0 | **0** |
+| Rendering and world (`RND`) | 195 | 47 | 13 | 125 | 10 | 0 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -8849,7 +8849,7 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Looked at, left (2026-11-20, long tail): Notes only: what sets the frame block's byte 0x188 (which skips the refraction pass) was not found, so there is no rule to follow yet.
 - Looked at, left (2026-11-19, overnight): Notes only: what sets the frame block's byte 0x188 was not found, so there is no rule to follow yet. Left.
 
-### Rendering and world: the client has it, the original does not (12)
+### Rendering and world: the client has it, the original does not (13)
 
 #### `RND-183` Anti-aliasing, anisotropic filtering, mips and hemisphere light
 
@@ -8917,6 +8917,7 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Decision: [x] keep  [ ] remove
 - Recommendation (2026-11-19, overnight): Addition: recommend KEEP: it is an option and `shadows` off gives the original's blob shadows only (GfxVisualSimpleShadow_c); suggest it default to off if the original's look is wanted out of the box.
 - Decided (2026-11-19): kept, as recommended (your answer: "Apply as recommended")
+- Changed (2026-12-05): no shadow pass inside a playfield of rooms (shops, dungeons, missions): the sun's shadow map, cast through their walls, drew long diagonal wedges across the floors and walls that read as stray triangles. Rooms are lit by their light maps as in the original (and the lamps under RND-195)
 
 #### `RND-189` Drawing scale with FSR 1 upscaling and a mip bias
 
@@ -8983,6 +8984,16 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Decision: [x] keep  [ ] remove
 - Recommendation (2026-11-19, overnight): Addition: recommend KEEP: the original has a view distance setting of its own in its options; the character distance is a performance option.
 - Decided (2026-11-19): kept, as recommended (your answer: "Apply as recommended")
+
+#### `RND-195` Modern lighting: the lamps of a playfield light what is round them
+
+- ADDITION, medium
+- Original: rooms are lit by their light maps alone (`VisualRoom_t`: the vertex colour as the emissive term, DisplaySystem FUN_1006e486), the outdoors by the sun and ambient; lamps, torches and fires are only meshes, they light nothing
+- Client: under "Lamps: Modern" (the default) every statel whose mesh name says it is a lamp, torch, fire or candle (`lamps::lamp_of`: `hitech_omnilamp_orange_on`, `lamp_bigwhiteplate_square`, `torch_with_fire`, a fireplace; a lamp switched off, a sword or an armour called "light" are not) is a point light at the top of its mesh, coloured and sized by its name; the nearest 32 to the eye light the scene with a soft fall-off (`lamp_light` in the shaders); many in reach add up to a glow, not to white. Inside a playfield of rooms the outdoor sky light is lowered and the room's light map kept at a third, so its large one-colour triangles no longer show and the lamps give the pools of light and the shade; outdoors the lamps show as the day darkens. "Lamps: Original" (launcher, settings window, `/setoption lighting original`) draws the original's light maps and sun as before
+- A player notices: warm and coloured pools of light round the lamps in shops and dungeons, darker corners away from them; lit streets at night
+- Where: `crates/mao-client/src/lamps.rs:1`; `crates/mao-render/src/globals.wgsl`; `crates/mao-render/src/mesh.wgsl`; `crates/mao-render/src/lib.rs`; `crates/mao-client/src/settings.rs`
+- Decision: [x] keep  [ ] remove
+- Decided (2026-12-05): kept: asked for by the user ("I would like modern lighting (light sources)"), as modern water and smoke were
 
 ## Sound and music
 

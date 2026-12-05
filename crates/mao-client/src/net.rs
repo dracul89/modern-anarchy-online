@@ -8664,6 +8664,8 @@ pub(crate) struct Area {
     /// The statels' own effects (`crate::statel_effects`): each one's template, with the colour and size its
     /// connector's name gives it, and its place in the viewer's world.
     pub(crate) statel_effects: Vec<(mao_formats::attractors::Effect, crate::effects::Stand)>,
+    /// The lamps, for the client's own lighting (`crate::lamps`).
+    pub(crate) lamps: Vec<mao_render::PointLight>,
 }
 
 /// The statels' effects grouped for the viewer: one effect for each template in each colour and size, with its places.
@@ -8798,7 +8800,9 @@ pub(crate) fn load_area_with(game: &str, db: &Arc<ResourceDatabase>, playfield: 
     if let Some(e) = &base_environment {
         eprintln!("playfield {playfield}: environment weather {:?} ambient {:?} fog {:?} density {}", &e[..8], &e[19..22], &e[22..25], e[25]);
     }
-    let mut area = Area { scene, terrain, collision, booths, booth_signs, areas, base_environment, teleportals, zones, animated, interior, falls, statel_effects };
+    // (the lamps, for the client's own lighting)
+    let lamps = crate::lamps::lights(game, db, playfield);
+    let mut area = Area { scene, terrain, collision, booths, booth_signs, areas, base_environment, teleportals, zones, animated, interior, falls, statel_effects, lamps };
     // (`MAO_HOUSES=<hex>`: a city's houses for the offline views, `crate::houses::from_env`)
     if let Some(houses) = crate::houses::from_env() {
         crate::houses::add(db, &houses, &mut area.scene, &mut area.collision, area.zones.as_mut().and_then(Arc::get_mut));
@@ -8854,7 +8858,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
     let _ = ITEM_DB.set(db.clone());
     crate::effects::load_calibration(game);
     let textures = crate::Textures::new(db.clone());
-    let Area { scene, terrain, collision, booths, booth_signs, areas, base_environment, teleportals, zones, animated, interior, falls, statel_effects } = load_area_with(game, &db, playfield, Some(&textures))?;
+    let Area { scene, terrain, collision, booths, booth_signs, areas, base_environment, teleportals, zones, animated, interior, falls, statel_effects, lamps } = load_area_with(game, &db, playfield, Some(&textures))?;
     // The rooms of an interior: where the character is among them, which doors it may pass, which rooms are drawn.
     let mut interior = interior;
     let mut room_state = crate::interior::RoomState::default();
@@ -9466,6 +9470,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
         // (the new playfield's waterfalls' feet, for the viewer's fall effects)
         let mut pending_falls: Option<Vec<[f32; 3]>> = Some(falls);
         let mut pending_statel_effects: Option<Vec<(mao_formats::attractors::Effect, crate::effects::Stand)>> = Some(statel_effects);
+        let mut pending_lamps: Option<Vec<mao_render::PointLight>> = Some(lamps);
         let first_inventory = state.inventory.take();
         // (the backpack as the login gave it, for the log: place, item, quality, count and the flags; a loot of 2026-11-15
         // found the client's list one entry longer than the server's)
@@ -10209,6 +10214,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                             booth_signs = area.booth_signs;
                             pending_falls = Some(area.falls);
                             pending_statel_effects = Some(area.statel_effects);
+                            pending_lamps = Some(area.lamps);
                             areas = area.areas;
                             state.grid = is_grid(&areas);
                             base_environment = area.base_environment;
@@ -10222,6 +10228,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                             pending_scene = Some(Model::default());
                             pending_falls = Some(Vec::new());
                             pending_statel_effects = Some(Vec::new());
+                            pending_lamps = Some(Vec::new());
                             booths = Vec::new();
                             booth_signs = Vec::new();
                             pending_labels = Some(Vec::new());
@@ -13094,6 +13101,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     // (grouped by template and by the colour and size of their own, each with the effect itself when
                     // the effects' file has it)
                     statel_effects: pending_statel_effects.take().map(|list| group_statel_effects(list, gfx.as_ref())),
+                    lamps: pending_lamps.take(),
                     falls: pending_falls.take().map(|feet| (feet, gfx.as_ref().and_then(|g| g.visual(0x30d6)))),
                     interior: pending_interior.take(),
                     rooms_shown: pending_rooms_shown.take(),

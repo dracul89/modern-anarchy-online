@@ -840,6 +840,11 @@ impl Dialog {
                 ui.radio_value(&mut self.settings.modern_smoke, true, "Modern").on_hover_text("Soft, lit puffs that fade where they meet the ground.");
                 ui.radio_value(&mut self.settings.modern_smoke, false, "Original").on_hover_text("The original game's sprites.");
             });
+            ui.horizontal(|ui| {
+                ui.label("Lamps");
+                ui.radio_value(&mut self.settings.modern_lighting, true, "Modern").on_hover_text("Every lamp, lantern and fire lights what is round it, in its own colour, fading softly; outdoors more as night falls.");
+                ui.radio_value(&mut self.settings.modern_lighting, false, "Original").on_hover_text("The original game's light only: the sun, the area's ambient and the rooms' baked light.");
+            });
             ui.checkbox(&mut self.settings.texture_compression, "Compressed textures").on_hover_text("Keeps the textures on the graphics card in compressed blocks: about a quarter of the video memory, for a little longer loading. Off: as the files are.");
             ui.horizontal(|ui| {
                 ui.label("Drawing scale");

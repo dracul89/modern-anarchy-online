@@ -201,6 +201,8 @@ pub struct Update {
     /// With a new playfield: its statels' own effects (`crate::statel_effects`: a campfire's fire, a chimney's smoke, a
     /// lamp's halo), each effect with the places it burns at (the viewer's world, Z up).
     pub statel_effects: Option<Vec<(mao_formats::gfx::Visual, Vec<crate::effects::Stand>)>>,
+    /// With a new playfield: its lamps for the client's own lighting (`crate::lamps`).
+    pub lamps: Option<Vec<mao_render::PointLight>>,
     /// The eye's jolts from strikes near (the quake's kick, `Quake::jolt`).
     pub jolts: Vec<f32>,
     /// The characters' landings (server coordinates, Y up): the environment's effect 0x2c at each (`Sky::landing`).
@@ -394,6 +396,10 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     if let Some(m) = std::env::var("MAO_SMOKE").ok().and_then(|v| crate::settings::modern_look(&v)) {
         renderer.modern_vapour = m;
     }
+    // `MAO_LIGHTING=original|modern`: the lamps' light (modern without)
+    if let Some(m) = std::env::var("MAO_LIGHTING").ok().and_then(|v| crate::settings::modern_look(&v)) {
+        renderer.modern_lighting = m;
+    }
     let decoding = std::time::Instant::now();
     textures.prefetch(model);
     profile!("[profile] textures decoded in {:?}", decoding.elapsed());
@@ -403,6 +409,21 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     if PREVIEW_INTERIOR.load(std::sync::atomic::Ordering::Relaxed) {
         scene.sky = mao_render::DARK_SKY;
         scene.daylight = 1.0;
+        scene.interior = true;
+    }
+    scene.lights = crate::PREVIEW_LAMPS.lock().unwrap().clone();
+    // (`MAO_LAMP_GAIN=<times>`: the lamps that much stronger, to see where they reach)
+    if let Some(g) = std::env::var("MAO_LAMP_GAIN").ok().and_then(|v| v.parse::<f32>().ok()) {
+        scene.lights.iter_mut().for_each(|l| l.strength *= g);
+    }
+    if !scene.lights.is_empty() {
+        eprintln!("{} lamps", scene.lights.len());
+        // (`MAO_LAMPS_LIST=1`: each lamp's place, reach and colour)
+        if std::env::var_os("MAO_LAMPS_LIST").is_some() {
+            for l in &scene.lights {
+                eprintln!("lamp at {:.1?} reach {:.1} colour {:.2?}", l.at.to_array(), l.reach, l.colour);
+            }
+        }
     }
     // `MAO_AURA=<effect id>` (with `MAO_GFX=<gfxtweak.bin>`, `MAO_AURA_AT=x,y,z` for the feet, `MAO_AURA_TIME=seconds`): the running
     // effect of a nano program round that point, for pictures of it.
@@ -526,6 +547,14 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     }
     let mut camera = Camera::fit(&scene);
     camera_override(&mut camera);
+    // (`MAO_LAMPS_LIST=1`: where each lamp lands in the picture, 0..1 from the top left)
+    if std::env::var_os("MAO_LAMPS_LIST").is_some() {
+        for l in &scene.lights {
+            if let Some(p) = camera.project(l.at, 4.0 / 3.0, scene.radius) {
+                eprintln!("lamp at {:.1?} on the picture at {:.2?}", l.at.to_array(), p);
+            }
+        }
+    }
     // (the camera under a liquid: the liquid raised 0.2 and the view fogged in its colour, as the live client has it)
     if let Some(kind) = under_water(camera.eye()) {
         scene.under_water = true;
@@ -770,6 +799,8 @@ struct App {
     falls: Option<(std::time::Instant, Vec<[f32; 3]>, mao_formats::gfx::Visual)>,
     /// The playfield's statels' own effects: when they began, the effect, its places.
     statel_effects: Vec<(std::time::Instant, mao_formats::gfx::Visual, Vec<crate::effects::Stand>)>,
+    /// The playfield's lamps for the client's own lighting (`crate::lamps`).
+    lamps: Vec<mao_render::PointLight>,
     /// The area's fog as the environment gives it, before the camera's own (under a liquid) is gathered into it.
     area_fog_base: Option<([f32; 3], f32)>,
     /// The lightning's flashes and bolts under way.
@@ -1199,7 +1230,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -2430,6 +2461,9 @@ impl ApplicationHandler for App {
                                 self.flare1s.push((std::time::Instant::now(), at, flare, salt));
                             }
                         }
+                        if let Some(lamps) = u.lamps.take() {
+                            self.lamps = lamps;
+                        }
                         if let Some(list) = u.statel_effects.take() {
                             self.statel_effects = list.into_iter().map(|(visual, places)| (std::time::Instant::now(), visual, places)).collect();
                         }
@@ -3244,6 +3278,12 @@ impl ApplicationHandler for App {
                     // (the clouds' `1 − [2] / 2.333`, `environment::Environment::sky`, reaches only the effect scripts'
                     // `CloudTranspariency`: the light and the sky are not dimmed by it)
                     w.scene.daylight = if interior { 1.0 } else { self.daylight };
+                    // (a playfield of rooms takes no sun shadows: its light is its rooms' own)
+                    w.scene.interior = interior || self.interior.is_some();
+                    // (the playfield's lamps, given again to a scene uploaded anew)
+                    if w.scene.lights.len() != self.lamps.len() {
+                        w.scene.lights = self.lamps.clone();
+                    }
                     w.scene.ambient = e.ambient;
                     // (the atmosphere's `AddFog` is gathered with the area's into the one `VisualFog_t` fog, lit by the
                     // same fog light: the original hazes every outdoor playfield whose scripts add one, the Shadowlands at
@@ -3263,6 +3303,7 @@ impl ApplicationHandler for App {
                 w.renderer.antialiasing = self.settings.antialiasing;
                 w.renderer.modern_water = self.settings.modern_water;
                 w.renderer.modern_vapour = self.settings.modern_smoke;
+                w.renderer.modern_lighting = self.settings.modern_lighting;
                 // (the options window's other choices, each as it changes: the shadow map made anew at its size, the
                 // textures uploaded from now on in blocks or plain, the wait for the monitor's refresh)
                 if self.applied_shadows != self.settings.shadows {
