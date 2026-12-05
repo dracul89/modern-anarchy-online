@@ -100,27 +100,43 @@ pub fn prefs_dirs(character: u32) -> Option<(PathBuf, PathBuf)> {
 
 /// [`prefs_dirs`] under these `Prefs` folders. The user's folder is the account's name, or `derived` for the
 /// characters an older client kept apart from their accounts (the current client writes the account's: most
-/// characters are there). Where more than one has the character, the one whose `Prefs.xml` was written last, as
-/// [`character_prefs_in`] and the import pick; a folder without one only when none has it. Until 2026-12-04 only
-/// `derived` was looked in, so a character the original keeps under its account got no window places, and after an
-/// import (which drops the client's own) the default layout.
+/// characters are there). Where more than one has the character, the best by [`rank`], as [`character_prefs_in`]
+/// and the import pick; a folder without a `Prefs.xml` only when none has one. Until 2026-12-04 only `derived` was
+/// looked in, so a character the original keeps under its account got no window places, and after an import (which
+/// drops the client's own) the default layout.
 pub fn prefs_dirs_in(roots: &[PathBuf], character: u32) -> Option<(PathBuf, PathBuf)> {
     let own = format!("Char{character}");
-    // (the newest written; ties and folders without a `Prefs.xml` keep the roots' order, the first found)
-    let mut best: Option<(Option<std::time::SystemTime>, PathBuf, PathBuf)> = None;
+    // (ties keep the roots' order, the first found)
+    let mut best: Option<((bool, Option<std::time::SystemTime>), PathBuf, PathBuf)> = None;
     for root in roots {
         for user in folders(root) {
             let dir = user.join(&own);
             if !dir.is_dir() {
                 continue;
             }
-            let written = std::fs::metadata(dir.join("Prefs.xml")).ok().and_then(|m| m.modified().ok());
-            if best.as_ref().is_none_or(|b| written > b.0) {
-                best = Some((written, root.clone(), dir));
+            let rank = rank(&dir);
+            if best.as_ref().is_none_or(|b| rank > b.0) {
+                best = Some((rank, root.clone(), dir));
             }
         }
     }
     best.map(|(_, root, dir)| (root, dir))
+}
+
+/// How a copy of a character's folder ranks against another of the same character (in another install, or another
+/// backup): first whether the player laid its windows out there, then when its `Prefs.xml` was written. Laid out is a
+/// dock area besides the rollup area's (`DockAreas/*.xml` other than `RollupArea.xml`): the original writes only that
+/// one for a character it ran once, its windows where they start, and such a copy, though written last, would
+/// otherwise stand in for the player's real layout in an install played longer (2026-12-04: a character run once in a
+/// new install in October, against its layout of 208 dock areas in an older one).
+pub fn rank(dir: &Path) -> (bool, Option<std::time::SystemTime>) {
+    let laid_out = std::fs::read_dir(dir.join("DockAreas")).is_ok_and(|areas| {
+        areas.flatten().any(|e| {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            name.ends_with(".xml") && name != "rolluparea.xml"
+        })
+    });
+    (laid_out, std::fs::metadata(dir.join("Prefs.xml")).ok().and_then(|m| m.modified().ok()))
 }
 
 /// The Prefs folder the player's original client wrote last (the one holding the most recently written character
@@ -153,7 +169,7 @@ fn folders(dir: &Path) -> Vec<PathBuf> {
 /// (`ControlCenterModule_c::LoadUserConfig` 0x1006c3b1; the user's folder is an account's name or `derived`), for
 /// what has to be this character's and no other's: its keys (`keybindings.rs`). Looked for under `MAO_AO_PREFS`,
 /// else under every `%LOCALAPPDATA%/Funcom/Anarchy Online/*/*/Prefs`; where more than one install has the
-/// character, the file written last. None when the original has not played the character on this machine: no
+/// character, the best by [`rank`]. None when the original has not played the character on this machine: no
 /// other character's file stands in.
 pub fn character_prefs(character: u32) -> Option<PathBuf> {
     let roots: Vec<PathBuf> = match std::env::var("MAO_AO_PREFS") {
@@ -175,9 +191,11 @@ pub fn character_prefs_in(roots: &[PathBuf], character: u32) -> Option<PathBuf> 
     roots
         .iter()
         .flat_map(|root| folders(root))
-        .map(|user| user.join(&own).join("Prefs.xml"))
-        .filter_map(|file| Some((std::fs::metadata(&file).ok()?.modified().ok()?, file)))
-        .max_by_key(|(written, _)| *written)
+        .map(|user| user.join(&own))
+        .filter(|dir| dir.join("Prefs.xml").is_file())
+        .map(|dir| (rank(&dir), dir.join("Prefs.xml")))
+        // (the first of equals, as [`prefs_dirs_in`])
+        .fold(None, |best: Option<(_, PathBuf)>, (r, file)| if best.as_ref().is_none_or(|b| r > b.0) { Some((r, file)) } else { best })
         .map(|(_, file)| file)
 }
 
@@ -530,6 +548,13 @@ mod tests {
         std::fs::File::options().write(true).open(root.join("derived/Char5/Prefs.xml")).unwrap().set_modified(old).unwrap();
         std::fs::write(root.join("aaa/Char5/Prefs.xml"), "<Root />").unwrap();
         assert_eq!(prefs_dirs_in(&roots, 5), Some((root.clone(), root.join("aaa/Char5"))));
+        // (a copy laid out, with a dock area besides the rollup's, wins over one run once, though written later)
+        std::fs::create_dir_all(root.join("derived/Char5/DockAreas")).unwrap();
+        std::fs::create_dir_all(root.join("aaa/Char5/DockAreas")).unwrap();
+        std::fs::write(root.join("derived/Char5/DockAreas/DockArea0.xml"), "<Root />").unwrap();
+        std::fs::write(root.join("aaa/Char5/DockAreas/RollupArea.xml"), "<Root />").unwrap();
+        assert_eq!(prefs_dirs_in(&roots, 5), Some((root.clone(), root.join("derived/Char5"))));
+        assert_eq!(character_prefs_in(&roots, 5), Some(root.join("derived/Char5/Prefs.xml")));
         let _ = std::fs::remove_dir_all(&base);
     }
 

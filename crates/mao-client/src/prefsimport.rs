@@ -241,10 +241,11 @@ fn written(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).ok()?.modified().ok()
 }
 
-/// The newest of each: the account `Prefs.xml` written last, and each character's.
+/// The newest of each: the account `Prefs.xml` written last, and each character's best by `aoprefs::rank` (the copy
+/// its windows were laid out in, then the newest), the copy the client reads its layout from too.
 fn newest(roots: &[PathBuf]) -> (Option<(String, PathBuf)>, BTreeMap<u32, PathBuf>) {
     let mut account: Option<(SystemTime, String, PathBuf)> = None;
-    let mut characters: BTreeMap<u32, (SystemTime, PathBuf)> = BTreeMap::new();
+    let mut characters: BTreeMap<u32, ((bool, Option<SystemTime>), PathBuf)> = BTreeMap::new();
     for root in roots {
         for user in subfolders(root) {
             let file = user.join("Prefs.xml");
@@ -259,10 +260,9 @@ fn newest(roots: &[PathBuf]) -> (Option<(String, PathBuf)>, BTreeMap<u32, PathBu
         // (a character is a folder with its `Prefs.xml`: some accounts hold `Char0`/`Char1` with only macros in them)
         for (id, dir) in character_folders(root) {
             let file = dir.join("Prefs.xml");
-            if let Some(t) = written(&file)
-                && characters.get(&id).is_none_or(|(at, _)| t > *at)
-            {
-                characters.insert(id, (t, file));
+            let rank = crate::aoprefs::rank(&dir);
+            if file.is_file() && characters.get(&id).is_none_or(|(at, _)| rank > *at) {
+                characters.insert(id, (rank, file));
             }
         }
     }
