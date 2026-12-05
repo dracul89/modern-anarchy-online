@@ -1896,7 +1896,7 @@ Checked offline only: `MAO_STRIKE=<dx>,<dy>[,<seconds>[,soft]]` (or `ahead,<metr
 
 ## Storms (2026-12-05)
 
-Checked offline only, with `mao-client map <pf> --image`, `MAO_WEATHER=<entry>:<value>,...` (`0:0.8,8:6` a downpour, `3:1,7:1` a sand storm, `4:1`, `5:1`, `6:1` the dust storm and the fallouts, `0:1,8:-2` snow) and `MAO_STORMS=original|modern` (the offline picture now shows the weather's fog for both, as the game does). The live storms come from the weather the server sends; Mort and the deserts have sand storms, the fallout comes in the wastelands.
+Checked offline only, with `mao-client map <pf> --image`, `MAO_WEATHER=<entry>:<value>,...` (`0:0.8,8:6` a downpour, `3:1,7:1` a sand storm, `4:1`, `5:1`, `6:1` the dust storm and the fallouts, `0:1,8:-2` snow) and `MAO_STORMS=original|modern` (the offline picture now shows the weather's fog for both, as the game does). The live storms come from the weather the server sends; Mort and the deserts have sand storms, the fallout comes in the wastelands. In the game `/fxscript weather <entry>:<value>,...` holds any of these by hand (`/fxscript weather off` lets the server's weather back).
 
 - [ ] Rain (Storms: Modern): dense streaks slanting with the wind round you and curtains of rain in the distance; far hills and buildings grey out; the ground, roofs and roads darken and gleam at a low angle; puddles only on flat ground near you, with rings and small splashes; the sea is roughened
 - [ ] Walk and turn in the rain: the streaks stay round you, no gap or edge of a box shows, none of them pop in or out at once
