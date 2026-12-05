@@ -1170,7 +1170,7 @@ mod tower_tests {
         };
         let ground = |width: usize, height: usize, seed: u32| {
             let cells = (width - 1) * (height - 1);
-            let tiles = (0..cells as u32).map(|k| (((k * 2654435761u32 ^ seed) >> 7) % 9) as u16 | ((k % 4) as u16) << 14).collect();
+            let tiles = (0..cells as u32).map(|k| ((((k.wrapping_mul(2654435761u32)) ^ seed) >> 7) % 9) as u16 | ((k % 4) as u16) << 14).collect();
             Terrain { width, height, heights: vec![0; width * height], tiles, tile_types: (20..29).collect(), height_scale: 1.0, mask: 0x3fff, tile_size: 4.0 }
         };
         let (a, b) = (ground(40, 25, 1), ground(31, 52, 2));
