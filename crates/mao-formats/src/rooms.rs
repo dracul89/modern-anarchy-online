@@ -36,7 +36,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
-use crate::dungeon::{self, Cells, Laid, Piece, Surface, Tables};
+use crate::dungeon::{self, Cells, Laid, Piece, PieceTile, Surface, Tables};
 use crate::model::{Material, Model, Part, Vertex, IDENTITY};
 use crate::texture::OBJECT_HEAD;
 use crate::tilemap::NewTilemap;
@@ -599,6 +599,10 @@ impl Grid {
         let tables = Tables::new(&map.tile_types, &map.type_tables, lists);
         let images = dungeon::CellImages { width, height, places: &cells, doors: &doors, choices: choices.as_deref() };
         let words = dungeon::cells(&images, &tables);
+        // (`MAO_TILEMAP_DUMP=<file>`: the input and the cell words for `ao-difftest`'s replay of N3.dll's builder)
+        if let Some(path) = std::env::var_os("MAO_TILEMAP_DUMP") {
+            let _ = std::fs::write(path, dungeon::replay_dump(&images, &tables, &words));
+        }
         let type_heights = chunk(b"HSTA").map(|c| c.body.chunks_exact(2).take(map.tile_types.len()).map(|b| u16::from_le_bytes([b[0], b[1]]) as f32 / 10.0).collect()).unwrap_or_default();
         Some(Grid { width, height, cells, heights: heights.into_raw(), codes, layers, tiles, scale: map.scale, step: map.second, palette, tables, words, type_heights })
     }
@@ -793,6 +797,31 @@ pub fn room_parts(grid: &Grid, room: &Room, material: &Material, pieces: &HashMa
     groups.into_values().flatten().collect()
 }
 
+/// The tiles a cell lays, in order, each with its index in its piece (the cell's texture layer it takes) and its turn
+/// (FUN_10001a91, then FUN_10001c3b): the walls of the cell's wall bits, then its own piece. A cell whose own piece has no
+/// floor (no tiles, or none of its first tile's triangles: the edge and diagonal pieces, whose first tile is empty) takes
+/// the floor of its type's piece beside its own type (FUN_10016967(type, type, 0): the type's own tile, slot 5), laid
+/// unturned between the walls and its own piece; of that piece only the first tile is laid, wherever it comes in the cell
+/// (the original compares the piece objects). A tile without vertices lays nothing.
+fn cell_tiles<'p>(grid: &Grid, pieces: &'p HashMap<u16, Piece>, place: u8, cx: i64, cy: i64) -> Vec<(usize, u8, &'p PieceTile)> {
+    let mut list = dungeon::cell_pieces(&grid.words, &grid.tables, place, cx as usize, cy as usize);
+    let floorless = list.last().and_then(|(id, _)| pieces.get(id)).is_some_and(|p| p.tiles.first().is_none_or(|t| t.indices.is_empty()));
+    let fallback = floorless.then(|| dungeon::fallback_piece(&grid.tables, place)).filter(|&f| f != 0);
+    if let Some(f) = fallback {
+        list.insert(list.len() - 1, (f, 0));
+    }
+    let mut out = Vec::new();
+    for (id, turn) in list {
+        let Some(piece) = pieces.get(&id) else { continue };
+        for (k, tile) in piece.tiles.iter().enumerate() {
+            if !tile.vertices.is_empty() && (fallback != Some(id) || k == 0) {
+                out.push((k, turn, tile));
+            }
+        }
+    }
+    out
+}
+
 /// The room's pieces' vertices in its own frame (Y-up about the centre, the floor `floor_base` up), one stream for the whole
 /// room as the original's `CreateDungeonRoom` fills it — cell by cell along the rows, each tile's vertices welded onto the
 /// earlier ones they coincide with — and its triangles by texture, as indices into the stream. The tiles are laid whether or
@@ -833,19 +862,12 @@ fn lay_room(grid: &Grid, room: &Room, pieces: &HashMap<u16, Piece>) -> (Vec<Laid
                 }
             };
             let tile = grid.tile(cx, cy);
-            // The pieces: each tile of each with the cell's texture layer of its place.
-            for (id, turn) in dungeon::cell_pieces(&grid.words, &grid.tables, place, cx as usize, cy as usize) {
-                let Some(piece) = pieces.get(&id) else { continue };
-                for (k, tile_mesh) in piece.tiles.iter().enumerate() {
-                    if tile_mesh.vertices.is_empty() {
-                        continue;
-                    }
-                    let texture = tile.get(k).and_then(|&v| grid.texture(v));
-                    let laid = dungeon::lay(&surface, cx as usize, cy as usize, tile_mesh, turn, [mx, base, mz]);
-                    let count = laid.len();
-                    let triangles: Vec<u16> = tile_mesh.indices.iter().copied().filter(|&i| (i as usize) < count).collect();
-                    add(texture, laid, &triangles[..triangles.len() / 3 * 3], texture.is_some());
-                }
+            for (k, turn, tile_mesh) in cell_tiles(grid, pieces, place, cx, cy) {
+                let texture = tile.get(k).and_then(|&v| grid.texture(v));
+                let laid = dungeon::lay(&surface, cx as usize, cy as usize, tile_mesh, turn, [mx, base, mz]);
+                let count = laid.len();
+                let triangles: Vec<u16> = tile_mesh.indices.iter().copied().filter(|&i| (i as usize) < count).collect();
+                add(texture, laid, &triangles[..triangles.len() / 3 * 3], texture.is_some());
             }
         }
     }
@@ -1187,48 +1209,81 @@ mod tests {
                     continue;
                 }
                 let (mx, mz) = centre(cx, cy);
-                for (id, turn) in dungeon::cell_pieces(&grid.words, &grid.tables, place, cx as usize, cy as usize) {
-                    let Some(piece) = pieces.get(&id) else { continue };
-                    for tile_mesh in &piece.tiles {
-                        if tile_mesh.vertices.is_empty() {
-                            continue;
-                        }
-                        let laid = dungeon::lay(&surface, cx as usize, cy as usize, tile_mesh, turn, [mx, base, mz]);
-                        let count = laid.len();
-                        let begin = vertices.len();
-                        let mut indices: Vec<u32> = tile_mesh.indices.iter().copied().filter(|&i| (i as usize) < count).map(|i| (begin + i as usize) as u32).collect();
-                        indices.truncate(indices.len() / 3 * 3);
-                        for v in [begin, k as usize, w as usize, count] {
-                            out.extend_from_slice(&(v as u32).to_le_bytes());
-                        }
-                        for v in &laid {
-                            put_vertex(out, v);
-                        }
-                        out.extend_from_slice(&(indices.len() as u32).to_le_bytes());
-                        for &i in &indices {
-                            out.extend_from_slice(&(i as u16).to_le_bytes());
-                        }
-                        vertices.extend(laid);
-                        dungeon::weld(&mut vertices, &mut indices, begin, above.clone(), left);
-                        out.extend_from_slice(&((vertices.len() - begin) as u32).to_le_bytes());
-                        for v in &vertices[begin..] {
-                            put_vertex(out, v);
-                        }
-                        for &i in &indices {
-                            out.extend_from_slice(&(i as u16).to_le_bytes());
-                        }
-                        tiles += 1;
+                for (_, turn, tile_mesh) in cell_tiles(grid, pieces, place, cx, cy) {
+                    let laid = dungeon::lay(&surface, cx as usize, cy as usize, tile_mesh, turn, [mx, base, mz]);
+                    let count = laid.len();
+                    let begin = vertices.len();
+                    let mut indices: Vec<u32> = tile_mesh.indices.iter().copied().filter(|&i| (i as usize) < count).map(|i| (begin + i as usize) as u32).collect();
+                    indices.truncate(indices.len() / 3 * 3);
+                    for v in [begin, k as usize, w as usize, count] {
+                        out.extend_from_slice(&(v as u32).to_le_bytes());
                     }
+                    for v in &laid {
+                        put_vertex(out, v);
+                    }
+                    out.extend_from_slice(&(indices.len() as u32).to_le_bytes());
+                    for &i in &indices {
+                        out.extend_from_slice(&(i as u16).to_le_bytes());
+                    }
+                    vertices.extend(laid);
+                    dungeon::weld(&mut vertices, &mut indices, begin, above.clone(), left);
+                    out.extend_from_slice(&((vertices.len() - begin) as u32).to_le_bytes());
+                    for v in &vertices[begin..] {
+                        put_vertex(out, v);
+                    }
+                    for &i in &indices {
+                        out.extend_from_slice(&(i as u16).to_le_bytes());
+                    }
+                    tiles += 1;
                 }
             }
         }
         tiles
     }
 
-    /// With `MAO_GAME`: the shop's rooms weld to the counts N3.dll's own weld gives over the same tiles (`ao-difftest`'s
-    /// `n3_weld` replay, which `MAO_WELD_DUMP=<file>` here feeds). Their light maps hold more colours than that (416, 646,
-    /// 132, 132, 705, 132 and 2382): they were baked from other geometry, and the original colours its vertices from the
-    /// start of the map just the same.
+    /// With `MAO_GAME` and `MAO_ROOMS_CHECK=<first>-<last>` (playfield numbers): each room's welded vertex count against
+    /// its light map's colours (the original's welded stream has one colour a vertex), the rooms that differ printed.
+    #[test]
+    fn rooms_against_their_light_maps() {
+        let (Some(game), Some(range)) = (std::env::var_os("MAO_GAME"), std::env::var("MAO_ROOMS_CHECK").ok()) else { return };
+        let (first, last) = range.split_once('-').map(|(a, b)| (a.parse::<u32>().unwrap(), b.parse::<u32>().unwrap())).unwrap();
+        use crate::resource::{Id, ResourceDatabase};
+        let db = ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        let (mut same, mut differ) = (0, 0);
+        for pf in first..=last {
+            let Some(rooms) = db.get(Id { kind: KIND, instance: pf }).ok().flatten().and_then(|d| parse(&d).ok().flatten()) else { continue };
+            let Some(map) = db.get(Id { kind: 0xf4249, instance: rooms.tilemap }).ok().flatten().and_then(|d| crate::tilemap::parse_new(&d).ok()) else { continue };
+            let Some(grid) = Grid::new(&map) else { continue };
+            let mut pieces = HashMap::new();
+            for id in grid.pieces_needed(&rooms) {
+                if let Ok(Some(o)) = db.get(Id { kind: dungeon::PIECE, instance: id as u32 })
+                    && let Some(p) = dungeon::parse_piece(&o)
+                {
+                    pieces.insert(id, p);
+                }
+            }
+            for (i, room) in rooms.rooms.iter().enumerate() {
+                let (ours, theirs) = (lay_room(&grid, room, &pieces).0.len(), room.light.len() / 2);
+                if theirs == 0 {
+                    continue;
+                }
+                if ours == theirs {
+                    same += 1;
+                } else {
+                    differ += 1;
+                    eprintln!("playfield {pf} room {i} {:?}: {ours} vertices, light map {theirs}", room.name);
+                }
+            }
+        }
+        eprintln!("{same} rooms match their light maps, {differ} differ");
+    }
+
+    /// With `MAO_GAME`: the clan shop's rooms (playfield 1180) weld to exactly as many vertices as their light maps hold
+    /// colours, one a vertex of the original's welded stream (416, 646, 132, 132, 705, 132 and 2382). The tiles go through
+    /// `ao-difftest`'s `n3_weld` replay of N3.dll's weld with `MAO_WELD_DUMP=<file>`, the cells' pieces through its
+    /// `n3_tilemap` replay of the builder (`MAO_TILEMAP_DUMP` on [`Grid::new`]). Until 2026-12-04 they came to 226, 349,
+    /// 108, 108, 515, 108 and 941: no piece for a corner cell of a diagonal wall (slot 5 of the table), no fallback floor
+    /// under a floorless piece, and the z slopes of a ramp at the wrong edges.
     #[test]
     fn the_shops_rooms_weld_as_the_original_does() {
         let Some(game) = std::env::var_os("MAO_GAME") else { return };
@@ -1246,7 +1301,7 @@ mod tests {
             }
         }
         let counts: Vec<usize> = rooms.rooms.iter().map(|room| lay_room(&grid, room, &pieces).0.len()).collect();
-        assert_eq!(counts, [226, 349, 108, 108, 515, 108, 941]);
+        assert_eq!(counts, [416, 646, 132, 132, 705, 132, 2382]);
         let colours: Vec<usize> = rooms.rooms.iter().map(|room| room.light.len() / 2).collect();
         assert_eq!(colours, [416, 646, 132, 132, 705, 132, 2382]);
         // every room is coloured (the map is never short), and a wall vertex takes the map's colour with full alpha

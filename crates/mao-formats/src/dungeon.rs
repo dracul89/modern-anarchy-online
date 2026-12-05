@@ -137,9 +137,28 @@ impl Tables {
         let mut heights = Vec::new();
         for table in tables {
             let at = place(table.tile);
+            // (the reader writes the type's own tile into slot 5, the pattern of no walls, beside its own type, before
+            // the stream's slots, which never fill slot 5: DisplaySystem's FUN_10077aaa, `*(this + at * 0x420 + 0x246) =
+            // tile`. A cell with no walls beside its own type is laid that piece, a corner cell of a diagonal step among
+            // them, and with it the walls of its wall bits, which close the step. Until 2026-12-04 it stayed 0: no piece,
+            // and a slit at every step of a diagonal wall)
+            flat[(at * 32 + at) * 16 + 5] = table.tile;
             for (other, slots) in &table.neighbours {
                 let nb = place(*other);
-                flat[(at * 32 + nb) * 16..(at * 32 + nb) * 16 + 16].copy_from_slice(slots);
+                // (slot 5 is left as it is: the tile above when the type lists itself, 0 otherwise)
+                for (k, &v) in slots.iter().enumerate() {
+                    if k != 5 {
+                        flat[(at * 32 + nb) * 16 + k] = v;
+                    }
+                }
+            }
+            // The count, the tile and the heights go over the slots of the type's last neighbour (`this + at * 0x400 +
+            // 0x61c`), as the original's object keeps them: a lookup there reads them as pieces just the same.
+            let over = (at * 32 + 31) * 16;
+            for (k, v) in [table.heights.len() as u16, table.tile].into_iter().chain(table.heights.iter().copied()).enumerate() {
+                if let Some(slot) = flat.get_mut(over + k) {
+                    *slot = v;
+                }
             }
             heights.push((table.tile, table.heights.clone()));
         }
@@ -177,6 +196,59 @@ pub struct CellImages<'a> {
     pub places: &'a [u8],
     pub doors: &'a [u32],
     pub choices: Option<&'a [u8]>,
+}
+
+/// The constructor's input and this port's output for a replay of N3.dll's own builder (`ao-difftest`'s `n3_tilemap`):
+/// "TMD1", the width and height, the type image, the choices image (a flag, then the bytes), the doors, the piece
+/// table (`RDBTilemap_t` +0x23c: 32 × 32 × 16 words), each of 32 types' heights (+0x61c: a count and up to 0x1ff words,
+/// the type's tile first), each type's explicit list (+0x28: a count and its words), then the cell words and infos
+/// this port worked out. Little-endian throughout.
+pub fn replay_dump(images: &CellImages, tables: &Tables, cells: &Cells) -> Vec<u8> {
+    let mut out = b"TMD1".to_vec();
+    let u32s = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
+    u32s(&mut out, images.width as u32);
+    u32s(&mut out, images.height as u32);
+    out.extend_from_slice(images.places);
+    match images.choices {
+        Some(c) => {
+            u32s(&mut out, 1);
+            out.extend_from_slice(c);
+        }
+        None => u32s(&mut out, 0),
+    }
+    u32s(&mut out, images.doors.len() as u32);
+    for d in images.doors {
+        u32s(&mut out, *d);
+    }
+    for v in &tables.flat {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for p in 0..32 {
+        let (tile, list) = tables.heights.get(p).cloned().unwrap_or((0, Vec::new()));
+        let mut words = vec![0u16; 0x1ff];
+        words[0] = tile;
+        for (k, h) in list.iter().take(0x1fe).enumerate() {
+            words[k + 1] = *h;
+        }
+        out.extend_from_slice(&(list.len() as u16).to_le_bytes());
+        for w in words {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+    }
+    for p in 0..32u8 {
+        let list = tables.lists.get(&p).cloned().unwrap_or_default();
+        u32s(&mut out, list.len() as u32);
+        for w in list {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+    }
+    for w in &cells.words {
+        out.extend_from_slice(&w.to_le_bytes());
+    }
+    for i in &cells.info {
+        u32s(&mut out, *i);
+    }
+    out
 }
 
 /// The cell words of a tile-map (`n3Tilemap_t` +0x10 and +0x14).
@@ -511,12 +583,23 @@ pub fn cell_pieces(cells: &Cells, tables: &Tables, place: u8, x: usize, y: usize
     list
 }
 
-/// Every piece a rectangle of cells needs.
+/// The piece whose floor a cell takes when its own piece has none (FUN_10001a91: FUN_10016967 for the cell's type beside
+/// its own type, no walls), 0 for none.
+pub fn fallback_piece(tables: &Tables, place: u8) -> u16 {
+    tables.piece(place & 0x7f, place & 0x7f, 0).0
+}
+
+/// Every piece a rectangle of cells needs (a cell's fallback floor's too, [`fallback_piece`]).
 pub fn pieces_needed(cells: &Cells, tables: &Tables, places: &[u8], rect: [usize; 4]) -> BTreeSet<u16> {
     let mut set = BTreeSet::new();
     for y in rect[1]..rect[3].min(cells.height) {
         for x in rect[0]..rect[2].min(cells.width) {
-            for (piece, _) in cell_pieces(cells, tables, places[y * cells.width + x], x, y) {
+            let place = places[y * cells.width + x];
+            let list = cell_pieces(cells, tables, place, x, y);
+            if !list.is_empty() && fallback_piece(tables, place) != 0 {
+                set.insert(fallback_piece(tables, place));
+            }
+            for (piece, _) in list {
                 set.insert(piece);
             }
         }
@@ -636,12 +719,16 @@ pub fn lay(surface: &Surface, x: usize, y: usize, tile: &PieceTile, turn_by: u8,
     let bilinear = [(a(2, 2) - a(2, 1)) as f64, (a(1, 1) - a(2, 1)) as f64, base as f64, 0.0];
     let bilinear = [bilinear[0], bilinear[1], bilinear[2], ((a(1, 2) - base) as f64 - bilinear[0]) - bilinear[1]];
     let ax = cubic_x([a(2, 2) - a(2, 0), a(2, 3) - a(2, 1), a(1, 2) - a(1, 0), a(1, 3) - a(1, 1)], bilinear);
-    let az = cubic_z([a(0, 2) - a(2, 2), a(0, 1) - a(2, 1), a(1, 2) - a(3, 2), a(1, 1) - a(3, 1)], bilinear);
+    // (FUN_10002479 takes the central differences at the near row's two corners first, then the far row's: the call
+    // passes `a(1,1)-a(3,1), a(1,2)-a(3,2), a(0,1)-a(2,1), a(0,2)-a(2,2)`, the slope at w = 0 being the one about row y-1.
+    // Until 2026-12-04 they went in reversed, which put each row's slope at the other edge: the normals of two cells of a
+    // ramp disagreed where they meet and their floors never welded)
+    let az = cubic_z([a(1, 1) - a(3, 1), a(1, 2) - a(3, 2), a(0, 1) - a(2, 1), a(0, 2) - a(2, 2)], bilinear);
     let code_base = b(2, 1);
     let codes = [(b(2, 2) - b(2, 1)) as f64, (b(1, 1) - b(2, 1)) as f64, code_base as f64, 0.0];
     let codes = [codes[0], codes[1], codes[2], ((b(1, 2) - code_base) as f64 - codes[0]) - codes[1]];
     let bx = cubic_x([b(2, 2) - b(2, 0), b(2, 3) - b(2, 1), b(1, 2) - b(1, 0), b(1, 3) - b(1, 1)], codes);
-    let bz = cubic_z([b(0, 2) - b(2, 2), b(0, 1) - b(2, 1), b(1, 2) - b(3, 2), b(1, 1) - b(3, 1)], codes);
+    let bz = cubic_z([b(1, 1) - b(3, 1), b(1, 2) - b(3, 2), b(0, 1) - b(2, 1), b(0, 2) - b(2, 2)], codes);
     let angle = turn_by as f32 * std::f32::consts::FRAC_PI_2 + std::f32::consts::PI;
     let (s, c) = (angle * 0.5).sin_cos();
     let q = [0.0, s, 0.0, c];
@@ -847,8 +934,9 @@ mod tests {
         }
         let images = CellImages { width: 7, height: 7, places: &places, doors: &[], choices: None };
         let cells = super::cells(&images, &shop_tables());
-        // the middle has no walls: no piece; the edges one wall; the corners two (the corner piece), each turned its own way
-        assert_eq!(cells.piece(3, 3).0, 0);
+        // the middle has no walls: the type's own tile, which the reader puts in slot 5 beside its own type; the edges one
+        // wall; the corners two (the corner piece), each turned its own way
+        assert_eq!(cells.piece(3, 3).0, 85);
         assert_eq!(cells.piece(3, 2).0, 84);
         assert_eq!(cells.piece(2, 3).0, 84);
         assert_eq!(cells.piece(4, 3).0, 84);

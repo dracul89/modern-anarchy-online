@@ -120,8 +120,9 @@ pub struct NewTilemap {
 /// furnish a cell of this type beside one of that type, by wall pattern, and a list of heights (the type's alternative floor
 /// pieces, picked at random where the pattern allows any turn).
 ///
-/// The stream carries 16 words per neighbour; the original stores the first five in slots 0-4, the next ten in slots 6-15 (slot 5,
-/// the pattern of no walls, stays 0, so a cell without walls gets no piece) and drops the last. `slots` is that stored table.
+/// The stream carries 16 words per neighbour; the original stores the first five in slots 0-4, the next ten in slots 6-15 and
+/// drops the last. `slots` is that stored table. Slot 5, the pattern of no walls, is not in the stream: the reader fills it
+/// with the type's own tile beside its own type ([`crate::dungeon::Tables::new`]).
 #[derive(Debug, Clone)]
 pub struct TypeTable {
     pub tile: u16,
