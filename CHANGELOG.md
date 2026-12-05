@@ -9,7 +9,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 ### Lighting in shops and dungeons
 
 - Fixed: shops, dungeons and mission rooms were crossed by long diagonal dark wedges, the sun's shadows cast through their walls, which looked like stray triangles on the floors and walls. No sun shadows are drawn inside them now; they are lit as the original lights them
-- New: a modern look for light. The lamps, torches, fires and candles placed in a playfield now light what is round them, in their own colour: warm pools under a shop's lamps, the Condemned Subway's green and orange floor lamps along its tunnels, street lamps lighting a plaza at night. Indoors the rooms' own light is softened so its hard-edged triangles no longer show, and the corners away from the lamps fall darker. The original's look is kept as a setting (Lamps: Original, or `/setoption lighting original`)
+- New: a modern look for light. The lamps, torches, fires and candles placed in a playfield now light what is round them, in their own colour: warm pools under a shop's lamps, the Condemned Subway's green and orange floor lamps along its tunnels, street lamps lighting a plaza at night. Indoors the rooms keep the original's light, a little lowered so the lamps' pools stand out from it. The original's look is kept as a setting (Lamps: Original, or `/setoption lighting original`)
+
+### Web pages in the game
+
+- Fixed: a web page opened in the game (the daily rewards, the item store) took the keyboard as it opened, so the game ignored every key until the page was shut. The game keeps the keyboard now; click into the page to type in it
 
 ### Item slots on dark skins
 
