@@ -477,6 +477,9 @@ impl Page {
             // `awe_webcore_clear_cookies` in GUI.dll's `Reinitialize` 0x1010bbd7. The market answers "403 Invalid session"
             // to a cookie of an earlier game session.)
             .with_incognito(true)
+            // (the keyboard stays with the game when a page opens: WebView2 takes it by default, and a page left open
+            // then swallowed every key until it was shut; a click into the page gives it the keyboard)
+            .with_focused(false)
             .with_bounds(rect(bounds))
             .with_initialization_script(page_script(locale_name().as_deref()))
             .with_initialization_script(if matches!(request.mode, Mode::Market) { INPUT_WIDTHS } else { "" })
