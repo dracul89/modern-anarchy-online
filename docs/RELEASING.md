@@ -31,11 +31,15 @@ Two workflows in `.github/workflows`:
    - `ModernAnarchyOnline-0.2.0-linux-x86_64.AppImage`, with it: the client, its skins, icon and menu entry in one
      file to make executable and run (`tools/package-appimage.sh`; the system's own glibc, ALSA and Vulkan are used;
      both Linux files need glibc 2.35 or newer, the build machine being Ubuntu 22.04)
+   - `ModernAnarchyOnline-0.2.0-linux-aarch64.tar.gz` and `...-linux-aarch64.AppImage` (when the Linux ARM64 build went
+     through): the same two for ARM64 Linux machines, built on GitHub's `ubuntu-22.04-arm`
    - `ModernAnarchyOnline-0.2.0-macos-arm64.tar.gz` (while the repository variable `RELEASE_MACOS` is `true`, below)
    - `ModernAnarchyOnline-0.2.0-macos-arm64.dmg`, with it: the application (`Modern Anarchy Online.app`, icon and
      all) in a disk image to drag onto Applications, made by `tools/package-macos.sh`; signed with the
      Developer ID certificate and notarized while the repository has the signing secrets ("Signing the macOS
      application", below), else signed ad hoc
+   - `ModernAnarchyOnline-0.2.0-macos-x86_64.tar.gz` and `...-macos-x86_64.dmg` (with the arm64 ones, when the Intel
+     build went through): the same two for Intel Macs, built on GitHub's `macos-26-intel`
    - `SHA256SUMS.txt`
    - notes: a few lines of ours, then the version's section of `CHANGELOG.md` as the tag has it ("What is new in
      0.2.0"; left out when the file has no such section), then GitHub's link to the commits since the last release.
@@ -82,11 +86,19 @@ build machines only have what is committed.
 - **Linux x86-64** is built and tested in both workflows, but the client has not been played there
   (`docs/PLATFORMS.md`). Its jobs may fail without failing the run or stopping a release: a release then simply has
   no Linux archive. Look at the job's log the first times.
+- **Linux ARM64** (`aarch64-unknown-linux-gnu`) is built and tested in the Release workflow only, beside Linux x86-64
+  and under the same box, on GitHub's ARM machine (`ubuntu-22.04-arm`, free for a public repository). Not played; its
+  job may fail without stopping a release.
 - **macOS (Apple silicon)** is built in every CI run, without its tests (the box of a run started by hand adds
   them), and its job may fail without failing the run. Every tagged release packages it while the repository variable
   `RELEASE_MACOS` is `true` (Settings, Secrets and variables, Actions, Variables), as it is set now; a Release run
   started by hand packages it when the box is ticked. On a private repository a macOS minute counts as ten: there,
   clear the variable and take the macOS entry out of `ci.yml`'s matrix.
+- **macOS (Intel)** (`x86_64-apple-darwin`) is packaged in the Release workflow only, beside Apple silicon and under the
+  same variable and box, on GitHub's Intel machine (`macos-26-intel`), without its tests. Not played; its job may fail
+  without stopping a release. GitHub keeps Intel macOS machines until August 2027; after that the Intel package would
+  be built on the Apple-silicon machine for the other processor (`rustup target add x86_64-apple-darwin`, and
+  `tools/package.sh` and `tools/package-macos.sh` taught a target, as `tools/package.ps1` has `-Target`).
 
 ## Signing the macOS application
 

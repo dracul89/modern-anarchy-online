@@ -10,11 +10,17 @@
 #   Windows x64   always; it has to build and pass its tests, or there is no release.
 #   Windows ARM64 for a tag, or when ticked in a run started by hand: built on the x64 machine for the other processor
 #                 (aarch64-pc-windows-msvc), so its tests are not run. May fail without stopping the release.
-#   Linux x86-64  for a tag, or when ticked in a run started by hand; may fail without stopping the release. Built on
-#                 Ubuntu 22.04, so that it runs on a glibc of 2.35 or newer.
-#   macOS arm64   only when the repository variable RELEASE_MACOS is "true" (Settings, Secrets and variables, Actions,
-#                 Variables), or when ticked in a run started by hand: its minutes count ten times on a private
-#                 repository. May fail without stopping the release.
+#   Linux x86-64 and ARM64
+#                 for a tag, or when ticked in a run started by hand; each may fail without stopping the release. Built
+#                 on Ubuntu 22.04 (ARM64: GitHub's ubuntu-22.04-arm machine, free for a public repository), so that
+#                 they run on a glibc of 2.35 or newer; both run their tests.
+#   macOS arm64 and x86-64
+#                 only when the repository variable RELEASE_MACOS is "true" (Settings, Secrets and variables, Actions,
+#                 Variables), or when ticked in a run started by hand: their minutes count ten times on a private
+#                 repository. Each may fail without stopping the release. x86-64 (Intel Macs) is built on GitHub's
+#                 Intel machine, macos-26-intel; GitHub keeps Intel macOS machines until August 2027, after which the
+#                 x86-64 build would have to be made on the arm64 machine for the other processor
+#                 (rustup target add x86_64-apple-darwin, cargo build --target x86_64-apple-darwin).
 #
 # Started by hand (Actions tab, "Run workflow") it builds the same packages from the chosen branch and keeps them with
 # the run for two weeks ("Artifacts"), without a release: to try the process or to hand someone a build.
@@ -26,7 +32,7 @@ on:
   workflow_dispatch:
     inputs:
       linux:
-        description: Build the Linux package
+        description: Build the Linux packages (x86-64 and ARM64)
         type: boolean
         default: true
       windows_arm64:
@@ -34,7 +40,7 @@ on:
         type: boolean
         default: true
       macos:
-        description: Build the macOS package (ten times the minutes on a private repository)
+        description: Build the macOS packages, Apple silicon and Intel (ten times the minutes on a private repository)
         type: boolean
         default: false
 
@@ -111,10 +117,14 @@ jobs:
             # was built against, and 22.04's is 2.35, which Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3 and
             # everything newer have. When that machine is withdrawn, the next oldest, or a container of it.)
             matrix="$matrix,"'{"id":"linux-x86_64","name":"Linux x86-64","os":"ubuntu-22.04","required":false,"tests":true}'
+            # (ARM64 on GitHub's own ARM machine of the same Ubuntu: built and tested there, as x86-64 is)
+            matrix="$matrix,"'{"id":"linux-aarch64","name":"Linux ARM64","os":"ubuntu-22.04-arm","required":false,"tests":true}'
           fi
           if [ "$macos" = true ]; then
             # (no tests there: the Windows and Linux jobs run them, and a macOS minute is ten)
             matrix="$matrix,"'{"id":"macos-arm64","name":"macOS arm64","os":"macos-latest","required":false,"tests":false}'
+            # (Intel Macs, on GitHub's Intel machine: the package's names take the machine's processor, x86_64)
+            matrix="$matrix,"'{"id":"macos-x86_64","name":"macOS x86-64","os":"macos-26-intel","required":false,"tests":false}'
           fi
           {
             echo "version=$version"
@@ -303,6 +313,9 @@ jobs:
               if ls ModernAnarchyOnline-*.AppImage > /dev/null 2>&1; then
                 echo
                 echo "On Linux the .AppImage is one file: make it executable (chmod +x) and start it."
+                if ls ModernAnarchyOnline-*-linux-aarch64* > /dev/null 2>&1; then
+                  echo "The linux-aarch64 files are for ARM64 machines (a Raspberry Pi 5, an Ampere or Snapdragon machine, an Asahi Mac); every other PC takes linux-x86_64. The ARM64 build has not been played."
+                fi
               fi
               echo
               echo "The files' SHA-256 sums are in SHA256SUMS.txt."
@@ -312,6 +325,10 @@ jobs:
                   echo "On macOS the .dmg holds the application: open it and drag the application onto Applications. It is signed with a Developer ID and notarized by Apple, so it opens like any downloaded application. (The .tar.gz for a terminal is not signed so.)"
                 else
                   echo "On macOS the .dmg holds the application: open it and drag the application onto Applications. It is not signed with a developer's certificate, so the first time open it with a right click, Open."
+                fi
+                if ls ModernAnarchyOnline-*-macos-x86_64* > /dev/null 2>&1; then
+                  echo
+                  echo "The macos-arm64 files are for Macs with Apple silicon (M1 and later), the macos-x86_64 files for Intel Macs. The Intel build has not been played."
                 fi
                 echo
                 echo "The Linux and macOS archives come from the same build process as the Windows one but have seen little or no play."

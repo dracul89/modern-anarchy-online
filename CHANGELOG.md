@@ -6,6 +6,12 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### More downloads
+
+The releases now also carry a Linux build for ARM64 machines (`linux-aarch64`: an archive and an AppImage) and a macOS
+build for Intel Macs (`macos-x86_64`: an archive and a disk image), beside the x86-64 Linux and Apple-silicon macOS
+ones. Neither has been played yet.
+
 ### Under water
 
 Under a water surface the game now looks like being under water (Settings and the launcher: "Under water", Modern by

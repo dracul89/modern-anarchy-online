@@ -3,7 +3,9 @@
 The client is developed and played on Windows. It also builds for Linux x86-64 (`x86_64-unknown-linux-gnu`) and
 Apple-silicon macOS (`aarch64-apple-darwin`): both type-check clean (`cargo check --workspace --all-targets`, the same
 warnings as on Windows), but **neither has been linked, run or played on a real Linux or Mac machine yet**. Everything
-below that is about run time is what the code does, not something seen working.
+below that is about run time is what the code does, not something seen working. The releases also carry Linux ARM64
+(`aarch64-unknown-linux-gnu`) and Intel macOS (`x86_64-apple-darwin`) packages, built on GitHub's machines of those
+kinds (`docs/RELEASING.md`); what is said here of Linux and macOS holds for them too, and they are not played either.
 
 ## What differs by platform
 
