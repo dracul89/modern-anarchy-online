@@ -276,8 +276,20 @@ pub fn shell(vertices: Vec<ShellVertex>) -> Option<mao_render::Shell> {
     (!vertices.is_empty()).then(|| mao_render::Shell { sprite: NO_SPRITE, additive: false, vertices })
 }
 
-/// `MAO_WEATHER=<entry>:<value>,…`: the weather table's entries set by hand, for a picture of the rain or a storm.
+/// The weather table held by `/fxscript storm` or `/fxscript weather` (`crate::fxtest`), over the game's.
+static HELD: std::sync::Mutex<Option<[f32; 14]>> = std::sync::Mutex::new(None);
+
+/// The weather table held by hand (`crate::fxtest`), or let go (`None`).
+pub fn hold(v: Option<[f32; 14]>) {
+    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = v;
+}
+
+/// The weather table held by `/fxscript` ([`hold`]), or `MAO_WEATHER=<entry>:<value>,…`'s entries set by hand, for a
+/// picture of the rain or a storm.
 pub fn forced() -> Option<[f32; 14]> {
+    if let Some(v) = *HELD.lock().unwrap_or_else(|e| e.into_inner()) {
+        return Some(v);
+    }
     let text = std::env::var("MAO_WEATHER").ok()?;
     let mut v = [0.0f32; 14];
     for (k, x) in text.split(',').filter_map(|p| p.split_once(':')).filter_map(|(k, x)| Some((k.trim().parse::<usize>().ok()?, x.trim().parse::<f32>().ok()?))) {

@@ -44,8 +44,8 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
 | **medium** | 163 | 64 | 27 | 39 | 31 | 2 | **0** |
-| **low** | 727 | 224 | 53 | 394 | 56 | 0 | **0** |
-| **all** | 944 | 342 | 80 | 433 | 87 | 2 | **0** |
+| **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
+| **all** | 945 | 342 | 80 | 433 | 87 | 3 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 198 | 47 | 13 | 125 | 11 | 2 | **0** |
+| Rendering and world (`RND`) | 199 | 47 | 13 | 125 | 11 | 3 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 15 | 197 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 16 | 198 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 118 | 941 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 119 | 942 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9005,12 +9005,12 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Decision: [x] keep  [ ] remove
 - Decided (2026-12-05): kept: asked for by the user ("Adonis Under water feel", then "Underwater first"), as modern water, smoke and lighting were
 
-#### `RND-197` Modern lightning: a strike lights the ground, the buildings and the sky round it
+#### `RND-197` Modern lightning: a strike lights the ground, the buildings and the sky round it, and its bolts come down from the clouds
 
 - ADDITION, medium
-- Original: a strike of the rain's lightning (Gamecode FUN_100b9da8) shows only its own effects: the cloud light's ten additive flashes in the sky (`VisualCloudlight_t`), its bolts (`VisualLightning_t`), the rocks and splashes at their tips, and the thunder deferred by its distance; nothing else in the scene is lit by it
-- Client: under "Lightning: Modern" (the default) each strike lit also lights the world for a moment (`lightning::flash_level`, `mao_render::Scene::flash`): two to four quick strokes with a short afterglow, a cold white, from the cloud's place over the ground. The whole sky's light falls on everything from above, and the strike's own light on what faces it, fading with the distance (half at 140 m); the sky brightens, more overhead, and glows toward the strike (the scripts' sky domes too); the rain's fog flashes with it. It is weaker by day and the farther the strike is from the eye; under water it is dimmed by the water above. The original's own effects and the thunder are unchanged. "Lightning: Original" (launcher, settings window, `/setoption lightning original`) draws the original's effects only
-- A player notices: in a thunderstorm at night the world flashes bright with each strike, the buildings and the clouds lit, then dark again
+- Original: a strike of the rain's lightning (Gamecode FUN_100b9da8) shows only its own effects: the cloud light's ten additive flashes in the sky (`VisualCloudlight_t`), its bolts (`VisualLightning_t`), the rocks and splashes at their tips, and the thunder deferred by its distance; nothing else in the scene is lit by it. The cloud light is 30 over the eye and its bolts, a metre wide, fall 70 from there (FUN_100afc4c), so a strike a few hundred metres off (most fall up to half of six zones' sides away, FUN_100b1bff) shows as a speck on the horizon, and one past the view distance is cut away
+- Client: under "Lightning: Modern" (the default) each strike lit also lights the world for a moment (`lightning::flash_level`, `mao_render::Scene::flash`): two to four quick strokes with a short afterglow, a cold white, from the cloud's place over the ground. The whole sky's light falls on everything from above, and the strike's own light on what faces it, fading with the distance (half at 140 m); the sky brightens, more overhead, and glows toward the strike (the scripts' sky domes too); the rain's fog flashes with it. It is weaker by day and the farther the strike is from the eye; under water it is dimmed by the water above. Its bolts are drawn as real lightning looks (`lightning::Channel`) instead of the original's: one channel from the cloud base, 260 over the ground (`lightning::BOLT_RISE`, the cloud light up there with it, its flashes four times as wide), to the ground, crooked at every scale, with four to nine branches (and forks off them) that narrow and fade before the ground. A dim leader forks down from the cloud over a tenth of a second; when it reaches the ground the channel blazes (and the world flashes, a tenth of a second later than without it), flashes again with each of the strike's two to four strokes, and glows between and after them; its branches show with the leader and the first stroke only. It is drawn as a white core in three layers of blue glare, facing the eye, the core kept about five pixels wide however far it is; past the view distance it is drawn in toward the eye to within it, the same on the screen. The sky's glow toward the strike is broader and stronger. The strikes fall nearer the character than the original's schedule puts them (a third of the way, `viewer::MODERN_NEARER`), and a little over half of them bring a second strike close by up to two seconds later, with its own thunder (`fxtest::queue`). The original's bolts are still made from the same random numbers and still throw their rocks, but are not drawn; the thunder is unchanged. "Lightning: Original" (launcher, settings window, `/setoption lightning original`) draws the original's effects only
+- A player notices: in a thunderstorm at night the world flashes bright with each strike, the buildings and the clouds lit, then dark again; a branching bolt forks down from the clouds and blazes to the ground, flickering, near and far, more often and closer than before
 - Where: `crates/mao-client/src/lightning.rs`; `crates/mao-client/src/viewer.rs` (`strike_flash`); `crates/mao-render/src/globals.wgsl` (`flash_light`, `sky_flash`); `crates/mao-render/src/mesh.wgsl`; `crates/mao-render/src/particle.wgsl`; `crates/mao-render/src/lib.rs`; `crates/mao-client/src/settings.rs`
 - Decision: [ ] keep  [ ] remove
 
@@ -9021,6 +9021,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: three settings for players sensitive to flashing or motion (launcher, settings search, `/setoption`): "Lightning flashes" 0 to 100% scales the cloud lights' alpha and the modern strike light (at 0 the bolts still show, with no flash); "Soft lightning flashes" holds the cloud lights' flicker at its middle (the random number is still drawn) and makes the strike light one smooth rise and fall; "Lightning shakes the view" off drops the jolt. The defaults (100%, off, on) are the original's
 - A player notices: nothing unless they change them; then a calmer storm
 - Where: `crates/mao-client/src/lightning.rs` (`Sky::dim`, `Sky::steady`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-199` `/fxscript` takes test words for trying weather and lightning in the game
+
+- ADDITION, low
+- Original: `/fxscript <script> [parameters] #` hands the line to the effect scripts' engine (GUI.dll FUN_100b70be) to run a script of `cd_image/twk`; nothing else
+- Client: the names `strike`, `storm`, `weather` and `test`, which no script of the game has, are the client's own (`crate::fxtest`): `/fxscript strike [metres] [count]` makes lightning strike that far ahead of the camera (150 by default), with its thunder; `/fxscript storm [off]` holds the weather at a thunderstorm (`precipitation::hold`), or lets it go; `/fxscript weather <entry>:<value>,… | off` holds the weather table's entries by hand, as `MAO_WEATHER` does for a picture; `/fxscript test` lists them. The chat says what each did. Any other name is a script, as before
+- A player notices: nothing unless they type them
+- Where: `crates/mao-client/src/fxtest.rs`; `crates/mao-client/src/chatwindow.rs`; `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/precipitation.rs` (`hold`, `forced`)
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music
