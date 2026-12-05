@@ -6,6 +6,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+## 0.1.19 (2026-12-05)
+
+A modern look under water, with light rippling over the sea floor and shafts of sunlight slanting down through it; and
+downloads for Linux on ARM64 and for Intel Macs.
+
 ### More downloads
 
 The releases now also carry a Linux build for ARM64 machines (`linux-aarch64`: an archive and an AppImage) and a macOS
@@ -20,6 +25,12 @@ the distance; the sunlight ripples across the ground in moving caustics and slan
 dimmer the deeper you go; the surface overhead shows the sky in a bright circle, as from under real water. Silt drifts
 in the water, and your character breathes out bubbles. Adonis Abyss's sea floor looks this way too: the original showed
 the open sky over it.
+
+### Not yet seen in a live game
+
+The look under water was checked in offline pictures only (Adonis Abyss, and from above the water); how it plays and how
+fast it draws in a played game is not yet known. The Linux ARM64 build passed the tests on an ARM64 machine and the
+Intel Mac build was built, but neither has been played.
 
 ## 0.1.18 (2026-12-05)
 
