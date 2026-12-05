@@ -52,6 +52,11 @@ struct Globals {
     medium: vec4<f32>,
     // This frame's view and projection without the jitter, inverted (a sky pixel's way into the world).
     inverse_vp: mat4x4<f32>,
+    // The client's own storms (`Scene::storm`): x how hard it rains (0 to 1), y how thick the blown dust is, zw the wind
+    // over the ground (world x and y, metres a second).
+    storm: vec4<f32>,
+    // rgb: the storm's haze colour (as light, lit by the day); w: the ground's height round the eye.
+    storm_haze: vec4<f32>,
 }
 
 // The lamps' light at a point with that normal (the client's own lighting): each fades smoothly from its middle to its
@@ -305,4 +310,193 @@ fn through_water(colour: vec3<f32>, world: vec3<f32>, grain: f32) -> vec3<f32> {
 fn water_beyond(dir: vec3<f32>, grain: f32) -> vec3<f32> {
     let glow = water_glow(water_depth(globals.eye.xyz + dir * globals.water.z * 0.3));
     return glow + light_shafts(dir, 1.0e6, grain);
+}
+
+// ---- The client's own storms (`Scene::storm`) ----
+//
+// Rain wets what it falls on (darker, glossy, puddles in the low places, rings and splashes near the eye where the drops
+// land) and hangs a grey haze in drifting curtains; blown dust (a sand storm, the dust storm, fallout) hangs a haze that
+// is thickest at the ground, billows as the wind drives it and streams over the ground in snakes of sand. Both take the
+// sun's light away and colour what is left.
+
+fn storm_on() -> bool {
+    return globals.storm.x > 0.001 || globals.storm.y > 0.001;
+}
+
+// Smooth noise 0..1 over whole-numbered cells, and three octaves of it.
+fn storm_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = water_hash(i).x;
+    let b = water_hash(i + vec2<f32>(1.0, 0.0)).x;
+    let c = water_hash(i + vec2<f32>(0.0, 1.0)).x;
+    let d = water_hash(i + vec2<f32>(1.0, 1.0)).x;
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn storm_fbm(p: vec2<f32>) -> f32 {
+    return storm_noise(p) * 0.55 + storm_noise(p * 2.13 + vec2<f32>(5.2, 1.3)) * 0.3 + storm_noise(p * 4.37 + vec2<f32>(1.7, 9.2)) * 0.15;
+}
+
+// How much haze lies along `d` metres from the eye the way `dir` in a layer `k` thick a metre at the ground, thinning
+// upward by e every `h` metres (the integral of the layer's density along the line).
+fn storm_depth(k: f32, h: f32, dir: vec3<f32>, d: f32) -> f32 {
+    let h0 = globals.eye.z - globals.storm_haze.w;
+    let start = exp(-clamp(h0, -5.0, 2000.0) / h);
+    let rise = dir.z * d;
+    if abs(rise) < 0.01 * h {
+        return k * start * d;
+    }
+    let end = exp(-clamp(h0 + rise, -5.0, 2000.0) / h);
+    return k * h * d / rise * (start - end);
+}
+
+// The dust's two layers (a thick one low down that the wind drags along the ground, a thinner one reaching high) and the
+// rain's, how much of each lies along a line of sight.
+fn storm_dust_depth(dir: vec3<f32>, d: f32) -> f32 {
+    let dust = globals.storm.y;
+    return storm_depth(dust * 0.016, 14.0, dir, d) + storm_depth(dust * 0.006, 220.0, dir, d);
+}
+
+fn storm_rain_depth(dir: vec3<f32>, d: f32) -> f32 {
+    return storm_depth(globals.storm.x * 0.0065, 170.0, dir, d);
+}
+
+// The haze's colour looking along `dir`: its own, lit, brighter toward the sun (it scatters the light forward).
+fn storm_haze_colour(dir: vec3<f32>) -> vec3<f32> {
+    let toward = max(dot(dir, normalize(globals.light.xyz)), 0.0);
+    let glow = 1.0 + (0.45 * pow(toward, 4.0) + 0.7 * pow(toward, 32.0)) * globals.ambient.w;
+    return globals.storm_haze.rgb * glow;
+}
+
+// The storm between the eye and a point `d` away along `dir`: rgb the haze's colour, a how much of the point it hides.
+// The haze drifts with the wind: billows of dust and curtains of rain, sampled halfway along the line and at its end.
+fn storm_haze(dir: vec3<f32>, d: f32) -> vec4<f32> {
+    let t = globals.player.w;
+    let drift = globals.storm.zw * t;
+    let reach = min(d, 260.0);
+    // (the points' heights skew the noise, so a column of the screen does not share one value; far off, where many billows
+    // lie along the line, they even out)
+    let m = globals.eye.xyz + dir * reach * 0.5;
+    let e = globals.eye.xyz + dir * reach;
+    let mid = m.xy - drift + vec2<f32>(m.z * 1.7, -m.z * 1.3);
+    let end = e.xy - drift + vec2<f32>(e.z * 1.7, -e.z * 1.3);
+    let even = smoothstep(120.0, 500.0, d);
+    let billow = mix(0.2 + 1.6 * smoothstep(0.2, 0.8, storm_fbm(mid * 0.022) * 0.5 + storm_fbm(end * 0.03 + vec2<f32>(3.1, 7.7)) * 0.5), 1.0, even);
+    let curtains = mix(0.55 + 0.9 * storm_fbm(vec2<f32>((mid.x + mid.y) * 0.025, t * 0.04 + m.z * 0.01)), 1.0, even);
+    let depth = storm_dust_depth(dir, d) * billow + storm_rain_depth(dir, d) * curtains;
+    return vec4<f32>(storm_haze_colour(dir), 1.0 - exp(-depth));
+}
+
+// The storm looking at the sky along `dir` (no billows: the sky's draws and backdrops agree with one another).
+fn storm_sky_haze(dir: vec3<f32>) -> vec4<f32> {
+    let depth = storm_dust_depth(dir, 1.0e5) + storm_rain_depth(dir, 1.0e5);
+    return vec4<f32>(storm_haze_colour(dir), 1.0 - exp(-depth));
+}
+
+// The sun's light as the storm lets it through: the rain's clouds take most of it, the dust more and tints the rest.
+fn storm_sun() -> vec3<f32> {
+    let haze = globals.storm_haze.rgb;
+    let hue = haze / max(max(haze.r, max(haze.g, haze.b)), 0.001);
+    return (1.0 - 0.6 * globals.storm.x) * mix(vec3<f32>(1.0), hue, globals.storm.y) * (1.0 - 0.7 * globals.storm.y);
+}
+
+// The sky's light as the storm lets it through: tinted by the dust, a little dimmer under the rain.
+fn storm_ambient(ambient: vec3<f32>) -> vec3<f32> {
+    let haze = globals.storm_haze.rgb;
+    let hue = haze / max(max(haze.r, max(haze.g, haze.b)), 0.001);
+    let level = dot(ambient, vec3<f32>(0.3, 0.55, 0.15));
+    return mix(ambient, level * hue * 1.15, 0.65 * globals.storm.y) * (1.0 - 0.15 * globals.storm.x);
+}
+
+// How wet a surface is: x the whole (what faces up soaked, walls a little), y the puddles (the low, flat places).
+fn rain_wetness(world: vec3<f32>, n: vec3<f32>) -> vec2<f32> {
+    let rain = globals.storm.x;
+    let up = smoothstep(0.35, 0.85, n.z);
+    // (puddles lie only on the flat, and are not drawn far off, where they would read as patches of snow)
+    let flat_ = smoothstep(0.93, 0.98, n.z) * (1.0 - smoothstep(35.0, 90.0, distance(world, globals.eye.xyz)));
+    let puddle = smoothstep(0.56, 0.66, storm_fbm(world.xy * 0.3)) * flat_ * smoothstep(0.25, 0.8, rain);
+    return vec2<f32>(rain * mix(0.4, 1.0, up), puddle);
+}
+
+// The drops landing round a point (on a flat surface): xy the tilt of the rings they spread in, z the splashes' light.
+// One drop a cell of a third of a metre in a little under a second, fewer in lighter rain.
+fn rain_drops(p: vec2<f32>, t: f32) -> vec3<f32> {
+    let g = p * 3.0;
+    let c = floor(g);
+    var tilt = vec2<f32>(0.0);
+    var splash = 0.0;
+    for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+            let o = c + vec2<f32>(f32(i), f32(j));
+            let h = water_hash(o);
+            let h2 = water_hash(o + vec2<f32>(31.0, 17.0));
+            if h2.x > globals.storm.x * 1.1 {
+                continue;
+            }
+            let rate = 0.9 + 0.5 * h2.x;
+            let age = fract(t * rate + h2.y);
+            let off = g - (o + h);
+            let r = length(off);
+            let x = (r - age * 1.1) / 0.09;
+            let ring = exp(-x * x) * (1.0 - age) * (1.0 - age);
+            tilt = tilt + off / max(r, 0.001) * ring;
+            splash = splash + exp(-r * r / 0.04) * (1.0 - smoothstep(0.0, 0.12, age));
+        }
+    }
+    return vec3<f32>(tilt, splash);
+}
+
+// The sky's light along `dir` (what a wet surface mirrors): the day's sky, under the storm's haze.
+fn storm_sky_light(dir: vec3<f32>) -> vec3<f32> {
+    var sky = mix(globals.horizon.rgb, globals.zenith.rgb, pow(clamp(dir.z, 0.0, 1.0), 0.8)) * day();
+    if scripted() {
+        sky = shown_to_light(globals.horizon.rgb) * 0.8;
+    }
+    let haze = storm_sky_haze(vec3<f32>(dir.xy, max(dir.z, 0.02)));
+    return mix(sky, haze.rgb, haze.a);
+}
+
+// A surface's colour under the rain: its wet gloss mirroring the sky (strongest at grazing angles and in the puddles,
+// whose rings tilt it), and the splashes. `colour` is lit; `wet` from `rain_wetness`.
+fn rain_on(colour: vec3<f32>, world: vec3<f32>, n: vec3<f32>, wet: vec2<f32>) -> vec3<f32> {
+    let to_eye = globals.eye.xyz - world;
+    let dist = length(to_eye);
+    let v = to_eye / max(dist, 0.001);
+    let near = 1.0 - smoothstep(18.0, 45.0, dist);
+    var drops = vec3<f32>(0.0);
+    if near > 0.0 && n.z > 0.35 {
+        drops = rain_drops(world.xy, globals.player.w) * near;
+    }
+    let flat_ = normalize(vec3<f32>(-drops.xy * 0.5, 1.0));
+    let surface = normalize(mix(n, flat_, wet.y));
+    let facing = max(dot(surface, v), 0.0);
+    let fresnel = max(0.04 + 0.96 * pow(1.0 - facing, 5.0), 0.2 * wet.y);
+    let gloss = clamp(wet.x * 0.6 + wet.y, 0.0, 1.0);
+    let mirrored = storm_sky_light(reflect(-v, surface));
+    let shine = fresnel * gloss;
+    return colour * (1.0 - shine) + mirrored * shine + storm_haze_colour(-v) * (2.5 * min(drops.z, 1.0) + 0.6 * wet.y * min(length(drops.xy), 1.0)) * smoothstep(0.35, 0.85, n.z);
+}
+
+// Sand blown over the ground at a point: long streaks along the wind racing with it, on what faces up, near the eye.
+fn sand_streams(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    let dust = globals.storm.y;
+    if dust <= 0.001 {
+        return 0.0;
+    }
+    let w = globals.storm.zw;
+    let speed = length(w);
+    let along = select(vec2<f32>(1.0, 0.0), w / speed, speed > 0.01);
+    let across = vec2<f32>(-along.y, along.x);
+    let t = globals.player.w;
+    let u = dot(world.xy, along) - t * speed * 1.3;
+    let v = dot(world.xy, across);
+    let s = storm_noise(vec2<f32>(u * 0.2, v * 1.7)) * 0.6 + storm_noise(vec2<f32>(u * 0.45 + 4.0, v * 3.9)) * 0.4;
+    // (in gusts: patches of the ground where it streams, drifting with the wind)
+    let gust = smoothstep(0.4, 0.75, storm_noise((world.xy - w * t * 0.6) * 0.045));
+    let streak = smoothstep(0.5, 0.85, s) * gust;
+    let up = smoothstep(0.3, 0.75, n.z);
+    let near = 1.0 - smoothstep(30.0, 110.0, distance(world, globals.eye.xyz));
+    return streak * up * near * dust * 0.6;
 }

@@ -188,6 +188,14 @@ fn shade(in: VertexOut) -> vec4<f32> {
         alpha = alpha * blend.z;
     }
     let n = normalize(in.normal);
+    // (the client's own storms, `globals.wgsl`: the rain wets what it falls on, darker)
+    // (the normal turned to the eye: the meshes' winding is not relied on, so a floor's may point down)
+    let seen = select(n, -n, dot(n, globals.eye.xyz - in.world) < 0.0);
+    var wet = vec2<f32>(0.0);
+    if globals.storm.x > 0.001 && !under_water() {
+        wet = rain_wetness(in.world, seen);
+        base = vec4<f32>(base.rgb * (1.0 - 0.4 * wet.x - 0.4 * wet.y), base.a);
+    }
     // Lit from both sides: the winding of the original's meshes isn't
     // relied on. Sky light from above, a warmer bounce from below, and a sun.
     let sun = normalize(globals.light.xyz);
@@ -202,6 +210,11 @@ fn shade(in: VertexOut) -> vec4<f32> {
     if scripted() {
         ambient = max(globals.script_ambient.rgb, globals.ambient.rgb);
         sun_colour = globals.script_sun.rgb;
+    }
+    // (the client's own storms: the sun's light taken by the rain's clouds and the dust, the sky's tinted)
+    if storm_on() {
+        sun_colour = sun_colour * storm_sun();
+        ambient = storm_ambient(ambient);
     }
     // (under the water, the client's own look: the sun's and the sky's light dimmed by the water they come down through;
     // the sun's is rippled into caustics after the clamp below, so they show on ground the original's light already
@@ -236,6 +249,13 @@ fn shade(in: VertexOut) -> vec4<f32> {
         flash = flash * light_at_depth(water_depth(in.world));
     }
     colour = colour + base.rgb * flash;
+    // (the client's own storms: the wet gloss, the puddles' rings and the splashes; sand streaming over the ground)
+    if storm_on() && !under_water() {
+        if wet.x > 0.0 {
+            colour = rain_on(colour, in.world, seen, wet);
+        }
+        colour = mix(colour, globals.storm_haze.rgb * 1.2, sand_streams(in.world, seen));
+    }
     // The gathered fog (`VisualFog_t`: the area's fogs and the effect scripts' atmosphere) fades the distance into its
     // colour, linearly as Direct3D's did; with none the world is drawn clear to the far plane.
     let far = globals.horizon.w;
@@ -245,6 +265,12 @@ fn shade(in: VertexOut) -> vec4<f32> {
     colour = fogged_by(colour, amount);
     // (the fog itself lit by a strike: the rain's haze flashes with it)
     colour = colour + globals.flash.rgb * 0.3 * amount * globals.flash.w;
+    // (the client's own storms: their haze between the eye and the surface)
+    if storm_on() && !under_water() && flags.z < 0.5 {
+        let to = in.world - globals.eye.xyz;
+        let haze = storm_haze(to / max(length(to), 0.001), length(to));
+        colour = mix(colour, haze.rgb, haze.a);
+    }
     if under_water() {
         colour = through_water(colour, in.world, water_grain(in.clip.xy));
         if globals.medium.w > 0.5 && globals.medium.w < 1.5 {
@@ -296,7 +322,12 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     }
     // (a lightning strike lights the sky, the client's own)
     sky = sky + sky_flash(dir);
-    let light = fogged_by(sky, globals.fog.w * (1.0 - smoothstep(0.5, 1.0, t))) + globals.flash.rgb * 0.3 * globals.fog.w * globals.flash.w;
+    var light = fogged_by(sky, globals.fog.w * (1.0 - smoothstep(0.5, 1.0, t))) + globals.flash.rgb * 0.3 * globals.fog.w * globals.flash.w;
+    // (the client's own storms: their haze over the sky, the sun's way glowing through it)
+    if storm_on() {
+        let haze = storm_sky_haze(dir);
+        light = mix(light, haze.rgb, haze.a);
+    }
     // (backdrops follow: the picture holds the light's square roots until they are drawn, `particle.wgsl`)
     if globals.zenith.w > 0.5 {
         return vec4<f32>(sqrt(max(light, vec3<f32>(0.0))), 1.0);
@@ -396,5 +427,10 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     let fog = clamp((distance(in.world, globals.eye.xyz) - near) / max(far - near, 1.0), 0.0, 1.0);
     let amount = fog * globals.fog.w;
     colour = fogged_by(colour, amount);
+    if storm_on() {
+        let to = in.world - globals.eye.xyz;
+        let haze = storm_haze(to / max(length(to), 0.001), length(to));
+        colour = mix(colour, haze.rgb, haze.a);
+    }
     return vec4<f32>(colour, mix(0.62, 0.94, fresnel));
 }
