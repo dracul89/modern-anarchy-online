@@ -1866,7 +1866,7 @@ are about real key and button timing). One character unless said.
 Checked offline with `mao-client map <pf> --image` and `MAO_LIGHTING=original|modern` (the clan shop 1180, the Condemned Subway 127, Newland's plaza at `MAO_DAYLIGHT=0.1`); `MAO_LAMPS_LIST=1` lists the lamps found and where they fall on the picture, `MAO_LAMP_GAIN=<times>` makes them stronger to see their reach.
 
 - [ ] Into a shop (any clan or omni shop): no long dark diagonal wedges across the floor and walls, with Lamps set either way and with shadows on
-- [ ] Lamps: Modern, in a shop: a warm pool of light round the orange wall lamps and under the ceiling plates, the corners darker; no hard-edged light triangles on the floor
+- [ ] Lamps: Modern, in a shop: a warm pool of light round the orange wall lamps and under the ceiling plates; no dark diagonal wedges or light triangles across the floor (the Clan superior market's middle aisle showed them in the first build)
 - [ ] Lamps: Modern, in the Condemned Subway (or another dungeon with lamps): the tunnels tinted green and orange near their floor lamps, not washed white where many stand in a row
 - [ ] Lamps: Modern, a city at night (Newland, Omni-1): the street lamps light the ground and walls round them; by day they hardly show
 - [ ] Lamps: Original (settings, launcher, `/setoption lighting original`): rooms lit as before, no lamp light; switching takes effect at once
