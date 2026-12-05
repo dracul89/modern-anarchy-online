@@ -723,6 +723,11 @@ pub struct Settings {
     pub sharpness: f32,
     /// How the scene's edges are smoothed: off, 4x multisampling or temporal (jittered frames blended by their motion).
     pub antialiasing: mao_render::Antialiasing,
+    /// The water drawn the client's own modern way (what lies under it seen through it, the world mirrored in it, the sun's
+    /// glint, foam at the shore; `mao_render::Renderer::modern_water`), or as the original drew it.
+    pub modern_water: bool,
+    /// Smoke and steam drawn as soft, lit puffs (`mao_render::Renderer::modern_vapour`), or as the original's sprites.
+    pub modern_smoke: bool,
     /// The interface's size (1.0 is as large as the window's scale makes it).
     pub ui_scale: f32,
     /// How far the world is seen: where the fog ends (the live view).
@@ -786,12 +791,26 @@ const CHARACTER_SETTINGS: &[&str] = &["hotbars", "lock_hotbars", "smart_hotbar",
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mode: WindowMode::Windowed, width: 1280, height: 800, adapter: String::new(), game_dir: String::new(), fps_limit: 0, background_fps: 30, shadows: mao_render::Shadows::High, texture_compression: true, monitor: 0, vsync: false, render_scale: 1.0, sharpness: 0.2, antialiasing: mao_render::Antialiasing::default(), ui_scale: 1.0, view_distance: 1800.0, char_distance: 0.0, auto_loot: false, theme: "original".into(), aou_mod: String::new(), gui_dir: String::new(), debug_overlay: false, perf_overlay: false, log_messages: false, original_font: true, own_map: true, smart_hotbar: false, hotbars: 1, lock_hotbars: false, camera_mode: "lock".into(), planet_map: DEFAULT_PLANET_MAP.into(), shadowlands_map: DEFAULT_SHADOWLANDS_MAP.into(), pet_buttons: true, fixed_pet_buttons: false, remember_pet_names: true, gamepad: true, keymap: Keymap::default() }
+        Settings { mode: WindowMode::Windowed, width: 1280, height: 800, adapter: String::new(), game_dir: String::new(), fps_limit: 0, background_fps: 30, shadows: mao_render::Shadows::High, texture_compression: true, monitor: 0, vsync: false, render_scale: 1.0, sharpness: 0.2, antialiasing: mao_render::Antialiasing::default(), modern_water: true, modern_smoke: true, ui_scale: 1.0, view_distance: 1800.0, char_distance: 0.0, auto_loot: false, theme: "original".into(), aou_mod: String::new(), gui_dir: String::new(), debug_overlay: false, perf_overlay: false, log_messages: false, original_font: true, own_map: true, smart_hotbar: false, hotbars: 1, lock_hotbars: false, camera_mode: "lock".into(), planet_map: DEFAULT_PLANET_MAP.into(), shadowlands_map: DEFAULT_SHADOWLANDS_MAP.into(), pet_buttons: true, fixed_pet_buttons: false, remember_pet_names: true, gamepad: true, keymap: Keymap::default() }
     }
 }
 
 /// How long before a limited frame is due the window's thread stops sleeping and waits awake (`viewer.rs`).
 pub const LIMIT_SPIN_MICROS: u64 = 2000;
+
+/// A look's setting (`water`, `smoke`): modern (or on) is true, original (or off) false; none for anything else.
+pub fn modern_look(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "modern" | "on" | "true" | "1" | "yes" => Some(true),
+        "original" | "off" | "false" | "0" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// A look's setting as the file writes it.
+fn look_name(modern: bool) -> &'static str {
+    if modern { "modern" } else { "original" }
+}
 
 /// The frame limit in force: the background's while the window is not in front and has one, else the general one; none
 /// when that is 0.
@@ -870,10 +889,22 @@ impl Settings {
             "render_scale" => number(value, 0.4, 1.0).map(|n| self.render_scale = n).is_some(),
             "sharpness" => number(value, 0.0, 2.0).map(|n| self.sharpness = n).is_some(),
             "antialiasing" | "aa" => mao_render::Antialiasing::from_name(value).map(|a| self.antialiasing = a).is_some(),
+            // (the client's modern water and smoke, or the original's look)
+            "water" | "smoke" | "steam" => match modern_look(value) {
+                Some(m) => {
+                    if name.eq_ignore_ascii_case("water") {
+                        self.modern_water = m;
+                    } else {
+                        self.modern_smoke = m;
+                    }
+                    true
+                }
+                None => return format!("{name} needs modern or original."),
+            },
             "ui_scale" => number(value, 0.6, 2.0).map(|n| self.ui_scale = n).is_some(),
             "view_distance" | "viewdist" => number(value, 200.0, 4000.0).map(|n| self.view_distance = n).is_some(),
             "char_distance" | "chardist" => number(value, 0.0, 4000.0).map(|n| self.char_distance = n).is_some(),
-            _ => return format!("No setting called {name:?} (vsync, render_scale, sharpness, antialiasing, ui_scale, view_distance, char_distance, auto_loot, gamepad, camera_mode, log_messages)."),
+            _ => return format!("No setting called {name:?} (vsync, render_scale, sharpness, antialiasing, water, smoke, ui_scale, view_distance, char_distance, auto_loot, gamepad, camera_mode, log_messages)."),
         };
         if done {
             format!("{name} is now {value}.")
@@ -885,7 +916,7 @@ impl Settings {
     /// The settings text: the window options, then every action's keys.
     pub fn to_text(&self) -> String {
         let mut out = String::from("; Modern Anarchy Online settings\n[window]\n; windowed | borderless | fullscreen (F11 / Alt+Enter change it while playing)\n");
-        out += &format!("mode = {}\nwidth = {}\nheight = {}\n; the graphics device (empty: the system's choice; the launcher's settings list them)\nadapter = {}\nvsync = {}\n; the most frames a second (0: no limit), and while the window is not in front (0: the same)\nfps_limit = {}\nbackground_fps = {}\n; off | low | medium | high\nshadows = {}\n; the textures block-compressed on the graphics card (a quarter of the video memory, a little longer to load)\ntexture_compression = {}\n; the monitor a borderless or full-screen window covers (0: the window's own)\nmonitor = {}\nrender_scale = {}\nsharpness = {}\nantialiasing = {}\nui_scale = {}\nview_distance = {}\nchar_distance = {}\nauto_loot = {}\n\n", self.mode.name(), self.width, self.height, self.adapter, if self.vsync { "on" } else { "off" }, self.fps_limit, self.background_fps, self.shadows.name(), if self.texture_compression { "on" } else { "off" }, self.monitor, self.render_scale, self.sharpness, self.antialiasing.name(), self.ui_scale, self.view_distance, self.char_distance, if self.auto_loot { "on" } else { "off" });
+        out += &format!("mode = {}\nwidth = {}\nheight = {}\n; the graphics device (empty: the system's choice; the launcher's settings list them)\nadapter = {}\nvsync = {}\n; the most frames a second (0: no limit), and while the window is not in front (0: the same)\nfps_limit = {}\nbackground_fps = {}\n; off | low | medium | high\nshadows = {}\n; the textures block-compressed on the graphics card (a quarter of the video memory, a little longer to load)\ntexture_compression = {}\n; the monitor a borderless or full-screen window covers (0: the window's own)\nmonitor = {}\nrender_scale = {}\nsharpness = {}\nantialiasing = {}\n; the water: modern (seen into, mirroring the world, the sun's glint, foam) | original (the original's look)\nwater = {}\n; smoke and steam: modern (soft, lit puffs) | original\nsmoke = {}\nui_scale = {}\nview_distance = {}\nchar_distance = {}\nauto_loot = {}\n\n", self.mode.name(), self.width, self.height, self.adapter, if self.vsync { "on" } else { "off" }, self.fps_limit, self.background_fps, self.shadows.name(), if self.texture_compression { "on" } else { "off" }, self.monitor, self.render_scale, self.sharpness, self.antialiasing.name(), look_name(self.modern_water), look_name(self.modern_smoke), self.ui_scale, self.view_distance, self.char_distance, if self.auto_loot { "on" } else { "off" });
         out += &format!("[interface]\n; built-in | original | aou_translucent | aou_cyt | aou_slim_cni | aou_slim_cnt | a folder with GUIColors.xml\ntheme = {}\n; the AOU mod's folder (the one with Gui in it), for its themes\naou_mod = {}\n; a skin folder (Graphics.uvga and Graphics.uvgi, as the original's Gui/<skin> folders), used before the theme's and the game's own pictures\ngui_dir = {}\n; show the location and coordinates, the frame rate and key hints over the game (for developers)\ndebug_overlay = {}\n; the frame rate, processor, memory and graphics card over the game (/perf)\nperf_overlay = {}\n; the chat lines in the original's own bitmap font\noriginal_font = {}\n; the third-person camera: lock (stays behind the character), rubber (swings round behind it), trail (slowly)\ncamera_mode = {}\n; the planet maps: an index file under a maps' folder (the client's PlanetMap folder, then the game's textures/PlanetMap)\nplanet_map = {}\nshadowlands_map = {}\n; the shortcut bars: the original's (smart_hotbar = off; how many show, 1 to 10, and whether they are locked: each character keeps its own in chars/<id>/character.ini, these start a new character) or this client's smart hotbars\nsmart_hotbar = {}\nhotbars = {}\nlock_hotbars = {}\n; this client's own round corner map and its overlay (on), beside the original's square playfield map window (the Map menu)\nround_map = {}\n\n", self.theme, self.aou_mod, self.gui_dir, if self.debug_overlay { "on" } else { "off" }, if self.perf_overlay { "on" } else { "off" }, if self.original_font { "on" } else { "off" }, self.camera_mode, self.planet_map, self.shadowlands_map, if self.smart_hotbar { "on" } else { "off" }, self.hotbars, if self.lock_hotbars { "on" } else { "off" }, if self.own_map { "on" } else { "off" });
         out += &format!("; the pet window: the buttons beside each pet's bar, and the pets in fixed rows by their kind\npet_buttons = {}\nfixed_pet_buttons = {}\n; a pet that comes is given the name last kept for its kind\nremember_pet_names = {}\n; a controller (an Xbox-style pad, a Steam Deck's own) is read and plays\ngamepad = {}\n\n", if self.pet_buttons { "on" } else { "off" }, if self.fixed_pet_buttons { "on" } else { "off" }, if self.remember_pet_names { "on" } else { "off" }, if self.gamepad { "on" } else { "off" });
         out += &format!("[game]\n; the original game's folder (the one with cd_image in it); the launcher's settings set it\ndir = {}\n\n", self.game_dir);
@@ -940,6 +971,8 @@ impl Settings {
                 ("window", "width") => settings.width = value.parse().unwrap_or(settings.width).clamp(320, 16384),
                 ("window", "render_scale") => settings.render_scale = value.parse().unwrap_or(settings.render_scale).clamp(0.4, 1.0),
                 ("window", "antialiasing") => settings.antialiasing = mao_render::Antialiasing::from_name(value).unwrap_or(settings.antialiasing),
+                ("window", "water") => settings.modern_water = modern_look(value).unwrap_or(settings.modern_water),
+                ("window", "smoke") => settings.modern_smoke = modern_look(value).unwrap_or(settings.modern_smoke),
                 ("window", "sharpness") => settings.sharpness = value.parse().unwrap_or(settings.sharpness).clamp(0.0, 4.0),
                 ("window", "auto_loot") => settings.auto_loot = value == "on" || value == "true",
                 ("window", "char_distance") => settings.char_distance = value.parse().unwrap_or(settings.char_distance).clamp(0.0, 4000.0),

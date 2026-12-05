@@ -1837,3 +1837,14 @@ are about real key and button timing). One character unless said.
 
 - [ ] Run forward and turn with the right mouse button: the way you run turns with the body at once, no swing round; the same with the turn keys, and running backwards
 - [ ] Other players see the turn where you made it (the server is told by the same messages as before)
+
+## Modern water, smoke and steam (2026-12-04)
+
+- [ ] A lake by day (Borealis, south of the whom-pah): the sky's clouds are mirrored in it, the bed shows in the shallows, the sun glints off it; no hard white rim along the shore
+- [ ] The sea at a beach (The Coast of Peace): the island across the water is mirrored under it, and the mirror ripples as you move
+- [ ] A waterfall (Borealis): streaked white water down the fall, the pool above it see-through
+- [ ] Turning the camera: no mirror image sticks at the screen's edge or jumps as things come into view (the mirror is traced across the picture, so what is off screen cannot show)
+- [ ] Under water the picture is the same as with the original look
+- [ ] ICC's chimney smoke: dark, soft where it leaves the stack, lighter on its sunny side; the vents' steam as bright as before, soft against the ground
+- [ ] Settings, Water and Smoke and steam set to Original: the picture is the same as before this change; switching back and forth takes effect at once (also `/setoption water original`, `/setoption smoke modern`)
+- [ ] The frame rate at a sea view and in ICC is about the same with both looks (offline: up to half a millisecond a frame more at 1920x1080)

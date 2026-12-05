@@ -35,6 +35,10 @@ struct Liquid {
     // x, y: the picture's size in pixels; z: the camera's tilt (its forward's up component): the refraction pass; w: the surfaces'
     // raise (0.2 with the camera under a liquid).
     screen: vec4<f32>,
+    // The modern water (pass 8, `fs_water_modern`): the frame's view and projection inverted (a pixel and its depth back to
+    // the world), and x: the seconds the renderer has run, y: how strong the waves are (1 as made).
+    inverse: mat4x4<f32>,
+    modern: vec4<f32>,
 }
 
 @group(1) @binding(0) var<uniform> liquid: Liquid;
@@ -45,6 +49,10 @@ struct Liquid {
 // The picture so far (the renderer's screen copy), clamped and unfiltered.
 @group(1) @binding(5) var screen_tex: texture_2d<f32>;
 @group(1) @binding(6) var screen_samp: sampler;
+// The modern water's: the frame's depth as it stood before the liquids (a copy, one sample a pixel), and the client's own
+// noise (`noise.rs`: the normal in rgb, the height in alpha).
+@group(1) @binding(7) var depth_tex: texture_2d<f32>;
+@group(1) @binding(8) var noise_tex: texture_2d<f32>;
 
 struct LiquidOut {
     @builtin(position) clip: vec4<f32>,
@@ -175,4 +183,229 @@ fn fs_liquid(in: LiquidOut) -> @location(0) vec4<f32> {
         alpha = near.a * far.a;
     }
     return vec4<f32>(fogged(rgb, in.world), alpha);
+}
+
+// ---- The modern water (pass 8): the client's own look, drawn from the same surfaces, colours, light and flow ----
+//
+// Not the original's: the water is a body, not a tinted sheet. What lies under it is seen through it (the picture so far,
+// bent by the waves) and fades into the water's own colour with the depth it is seen through (the type's colour as the
+// colour that survives: each channel absorbed by how little of it the colour has, as strongly as its alpha says); the
+// sky and what stands round it are mirrored in it (traced across the picture so far, else the sky's colour), more so at a
+// grazing look; the water light glints off the waves; and a line of foam marks the shallows. The waves are the client's
+// noise in three layers, the finest two drifting with the original's flow phase; a falling sheet (a waterfall) keeps the
+// original's texture running down it as white water. The camera under a liquid is drawn the original's way.
+
+// The world's place behind a pixel (its depth from the copy; none drawn there: the far plane).
+fn modern_world_at(pixel: vec2<i32>) -> vec4<f32> {
+    let size = vec2<i32>(textureDimensions(depth_tex));
+    let p = clamp(pixel, vec2<i32>(0), size - vec2<i32>(1));
+    let d = textureLoad(depth_tex, p, 0).r;
+    let ndc = vec2<f32>((f32(p.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(p.y) + 0.5) / f32(size.y) * 2.0);
+    let w = liquid.inverse * vec4<f32>(ndc, d, 1.0);
+    return vec4<f32>(w.xyz / w.w, d);
+}
+
+// A world point on the screen: its pixel (xy, unclamped) and its depth (z); w < 0 behind the camera.
+fn modern_project(p: vec3<f32>) -> vec4<f32> {
+    let c = globals.view_proj * vec4<f32>(p, 1.0);
+    let size = vec2<f32>(textureDimensions(depth_tex));
+    let ndc = c.xyz / c.w;
+    return vec4<f32>((ndc.x * 0.5 + 0.5) * size.x, (0.5 - ndc.y * 0.5) * size.y, ndc.z, c.w);
+}
+
+// The sky's colour the way `dir` looks (the sky pass's gradient; under the scripts their haze), faded as the sky is.
+fn modern_sky(dir: vec3<f32>) -> vec3<f32> {
+    let t = clamp(dir.z, 0.0, 1.0) * 0.5 + 0.5;
+    var sky = mix(globals.horizon.rgb, globals.zenith.rgb, pow(t, 0.8)) * day();
+    if scripted() {
+        sky = shown_to_light(globals.horizon.rgb);
+    }
+    return fogged_by(sky, globals.fog.w * (1.0 - smoothstep(0.5, 1.0, t)));
+}
+
+// The reflection along `dir` from `origin`: marched across the picture so far in even steps of a few pixels (the ray's
+// world place found again for each, the picture being its perspective), the hit refined by halves; a miss is the picture's
+// sky where the ray's far end shows sky, else the sky's colour. `wobble` moves the place the mirror is read from (the fine
+// waves: they ripple the mirrored picture rather than scatter each pixel's ray). w: 1 traced, 2 the picture's sky, 3 the
+// sky's colour.
+fn modern_reflection(origin: vec3<f32>, dir: vec3<f32>, jitter: f32, wobble: vec2<f32>) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(depth_tex));
+    let c0 = globals.view_proj * vec4<f32>(origin, 1.0);
+    let towards = globals.view_proj * vec4<f32>(dir, 0.0);
+    // (as far as 600 units, kept in front of the eye)
+    var length_ = 600.0;
+    if towards.w < 0.0 {
+        length_ = min(length_, (c0.w - 0.3) / -towards.w);
+    }
+    let c1 = c0 + towards * length_;
+    let a = vec2<f32>((c0.x / c0.w * 0.5 + 0.5) * size.x, (0.5 - c0.y / c0.w * 0.5) * size.y);
+    let b = vec2<f32>((c1.x / c1.w * 0.5 + 0.5) * size.x, (0.5 - c1.y / c1.w * 0.5) * size.y);
+    let count = i32(clamp(distance(a, b) / 5.0, 4.0, 40.0));
+    var before = 0.0;
+    var hit = -1.0;
+    var last = 0.0;
+    for (var i = 1; i <= count; i = i + 1) {
+        // (an even share of the way across the screen, as a share of the ray's length: perspective-correct)
+        let f = min((f32(i) - 1.0 + jitter) / f32(count) + 0.5 / f32(count), 1.0);
+        let t = (f / c1.w) / ((1.0 - f) / c0.w + f / c1.w);
+        let pixel = mix(a, b, f);
+        if pixel.x < 0.0 || pixel.y < 0.0 || pixel.x >= size.x || pixel.y >= size.y {
+            break;
+        }
+        let p = origin + dir * (length_ * t);
+        let behind = modern_world_at(vec2<i32>(pixel));
+        let ray = distance(p, globals.eye.xyz);
+        if behind.w < 1.0 {
+            let scene = distance(behind.xyz, globals.eye.xyz);
+            // (passed behind what the picture shows there, by less than a thick thing's depth: the step's length or so)
+            if ray > scene && ray - scene < max(abs(ray - last) * 1.5, max(1.0, scene * 0.03)) {
+                hit = f;
+                break;
+            }
+        }
+        before = f;
+        last = ray;
+    }
+    if hit > 0.0 {
+        var lo = before;
+        var hi = hit;
+        for (var k = 0; k < 6; k = k + 1) {
+            let mid = (lo + hi) * 0.5;
+            let t = (mid / c1.w) / ((1.0 - mid) / c0.w + mid / c1.w);
+            let p = origin + dir * (length_ * t);
+            let behind = modern_world_at(vec2<i32>(mix(a, b, mid)));
+            if behind.w < 1.0 && distance(p, globals.eye.xyz) > distance(behind.xyz, globals.eye.xyz) {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        let uv = mix(a, b, hi) / size + wobble;
+        // (faded towards the picture's edges, where the trace runs out of picture, and towards the ray's far end)
+        let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+        let fade = smoothstep(0.0, 0.08, edge) * (1.0 - smoothstep(0.8, 1.0, hi));
+        let traced = textureSampleLevel(screen_tex, screen_samp, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        return vec4<f32>(mix(modern_sky(dir), traced, fade), 1.0);
+    }
+    // (the sky as the picture has it, domes and clouds and all, where the ray's far end lands on sky; a far end past the
+    // picture's edge takes the sky at the edge, eased towards the sky's colour the further past it lies)
+    let far = modern_project(origin + dir * 3000.0);
+    if far.w > 0.0 {
+        let inside = clamp(far.xy, vec2<f32>(0.0), size - vec2<f32>(1.0));
+        if modern_world_at(vec2<i32>(inside)).w >= 1.0 {
+            let past = length(far.xy - inside) / size.y;
+            let edge_sky = textureSampleLevel(screen_tex, screen_samp, clamp(inside / size + wobble, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+            return vec4<f32>(mix(edge_sky, modern_sky(dir), clamp(past * 0.5, 0.0, 0.6)), 2.0);
+        }
+    }
+    return vec4<f32>(modern_sky(dir), 3.0);
+}
+
+@fragment
+fn fs_water_modern(in: LiquidOut) -> @location(0) vec4<f32> {
+    let time = liquid.modern.x;
+    let surface = normalize(in.normal);
+    let xy = in.world.xy;
+    let to_eye = globals.eye.xyz - in.world;
+    let eye_distance = length(to_eye);
+    let v = to_eye / max(eye_distance, 1e-4);
+    // The waves: the noise's normals in three layers, the two fine ones drifting with the original's flow (its phase is a
+    // texture offset over 40-unit tiles) and across each other, the wide swell slowly; quieter with the distance.
+    let flow = vec2<f32>(liquid.phases.x, -liquid.phases.x) * 40.0;
+    let a = textureSample(noise_tex, liquid_samp, (xy + flow) / 13.0).xyz * 2.0 - 1.0;
+    let b = textureSample(noise_tex, liquid_samp, (vec2<f32>(xy.y, -xy.x) - flow * 0.6 + vec2<f32>(time * 0.11, 0.0)) / 8.0).xyz * 2.0 - 1.0;
+    let c = textureSample(noise_tex, liquid_samp, (xy + vec2<f32>(time * 0.25, time * 0.13)) / 70.0).xyz * 2.0 - 1.0;
+    let foam_noise = textureSample(noise_tex, liquid_samp, (xy - flow * 1.5 + vec2<f32>(0.0, time * 0.05)) / 5.0).a;
+    // (a falling sheet: the original's water texture running down its slope, as its rippling pass runs it, faster)
+    let steep = clamp((1.0 - surface.z) * 2.0, 0.0, 1.0);
+    var down = vec2<f32>(0.0);
+    if surface.z < 0.9999 {
+        down = slope(surface);
+    }
+    let fall_tex = textureSample(water_tex, liquid_samp, xy / 40.0 - liquid.phases.y * 4.0 * down).rgb;
+    let calm = liquid.modern.y / (1.0 + eye_distance / 120.0);
+    let tilt = (a.xy / max(a.z, 0.2) + b.xy / max(b.z, 0.2) * 0.7 + c.xy / max(c.z, 0.2) * 1.4) * 0.22 * calm;
+    // (the bent normal in the surface's own frame, so a falling sheet's waves lie along it)
+    var across = cross(surface, vec3<f32>(0.0, 1.0, 0.0));
+    if length(across) < 0.01 {
+        across = vec3<f32>(1.0, 0.0, 0.0);
+    }
+    across = normalize(across);
+    let along = cross(across, surface);
+    let n = normalize(surface + across * tilt.x + along * tilt.y);
+
+    // What lies behind the surface, and how much water the eye looks through to it.
+    let pixel = vec2<i32>(in.clip.xy);
+    let size = vec2<f32>(textureDimensions(depth_tex));
+    let straight = modern_world_at(pixel);
+    var thickness = 400.0;
+    var depth_below = 400.0;
+    if straight.w < 1.0 {
+        thickness = max(distance(straight.xyz, globals.eye.xyz) - eye_distance, 0.0);
+        depth_below = max(in.world.z - straight.z, 0.0);
+    }
+    // The refraction: the picture so far bent by the waves (less in the shallows), unless what lands there stands in front
+    // of the water.
+    let bend = n.xy * 0.035 * clamp(thickness / 3.0, 0.0, 1.0) * clamp(1.0 - eye_distance / 400.0, 0.2, 1.0);
+    var uv = in.clip.xy / size + vec2<f32>(bend.x, -bend.y);
+    var seen = modern_world_at(vec2<i32>(uv * size));
+    if seen.w < 1.0 && distance(seen.xyz, globals.eye.xyz) < eye_distance {
+        uv = in.clip.xy / size;
+        seen = straight;
+    }
+    var through = 400.0;
+    if seen.w < 1.0 {
+        through = max(distance(seen.xyz, globals.eye.xyz) - eye_distance, 0.0);
+    }
+    let below = textureSampleLevel(screen_tex, screen_samp, uv, 0.0).rgb;
+    // The water's body: the colour the original gives a deep sheet of it (its first pass: the water texture in the type's
+    // colour, lit by the water light and the ambient), seen through more of it the deeper the eye looks; each channel
+    // absorbed by how little of it the type's colour has (its hue), as strongly as the type is opaque.
+    let tint = clamp(in.colour.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    let hue = tint / max(max(tint.r, max(tint.g, tint.b)), 0.02);
+    let density = 0.22 * (in.colour.a / 0.8);
+    let survives = exp(-(vec3<f32>(1.15) - hue) * density * through);
+    let l = normalize(liquid.to_light.xyz);
+    let sheet = textureSample(water_tex, liquid_samp, xy / 40.0 + vec2<f32>(liquid.phases.x, -liquid.phases.x)).rgb;
+    let body = sheet * lit(surface, tint);
+    // (never quite clear: even the shallows keep a veil of the water's own colour)
+    let veil = max(vec3<f32>(1.0) - survives, vec3<f32>(0.42));
+    let refracted = below * (vec3<f32>(1.0) - veil) + body * veil;
+    // The mirror: the reflected ray traced across the picture, weighted by Fresnel (Schlick's, water's 2% head-on).
+    // (the mirror's ray off the swell and a little of the fine waves; the rest of the fine waves ripple where it is read)
+    let smooth_n = normalize(surface + (across * tilt.x + along * tilt.y) * 0.3);
+    let r = reflect(-v, smooth_n);
+    let jitter = fract(textureLoad(noise_tex, vec2<i32>(in.clip.xy) % vec2<i32>(256), 0).a * 37.0) * 0.5;
+    let wobble = vec2<f32>(tilt.x, -tilt.y) * 0.025 * clamp(1.0 - eye_distance / 300.0, 0.2, 1.0);
+    let traced = modern_reflection(in.world + surface * 0.05, normalize(vec3<f32>(r.xy, abs(r.z))), jitter, wobble);
+    let reflected = traced.rgb;
+    let facing = clamp(dot(n, v), 0.0, 1.0);
+    let fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+    var colour = mix(refracted, reflected, fresnel);
+    // The glint: the water light off the waves, a sharp sun and a broad sheen.
+    let h = normalize(l + v);
+    let nh = max(dot(n, h), 0.0);
+    let glint = liquid.specular.rgb * (pow(nh, 700.0) * 3.0 + pow(nh, 90.0) * 0.3) * select(0.0, 1.0, l.z > -0.05);
+    // The foam: broken patches along the shallows, worn into the noise, and the white water down a falling sheet (the
+    // original's texture running down it as streaks).
+    let shallow = 1.0 - clamp(depth_below / 0.7, 0.0, 1.0);
+    let shore = smoothstep(0.58, 0.78, foam_noise) * shallow * shallow * 0.7;
+    let streaks = dot(fall_tex, vec3<f32>(0.333));
+    let white = clamp(steep * (0.45 + streaks * 0.6), 0.0, 1.0);
+    let foam = max(shore, white) * liquid.modern.y;
+    let foam_lit = (liquid.ambient.rgb + liquid.light.rgb * max(dot(surface, l), 0.0) * 0.8) * mix(1.0, 0.8 + streaks * 0.4, steep);
+    colour = mix(colour + glint * (1.0 - foam), foam_lit, foam * 0.9);
+    let debug = liquid.modern.z;
+    if debug > 0.5 && debug < 1.5 {
+        colour = reflected;
+    } else if debug > 1.5 && debug < 2.5 {
+        colour = refracted;
+    } else if debug > 2.5 && debug < 3.5 {
+        colour = vec3<f32>(foam);
+    } else if debug > 3.5 {
+        colour = select(select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 1.0, 0.0), traced.w < 2.5), vec3<f32>(1.0, 0.0, 0.0), traced.w < 1.5);
+    }
+    // (the edge where the water meets the ground blended in over a few centimetres)
+    let edge = smoothstep(0.0, 0.12, thickness);
+    return vec4<f32>(fogged(colour, in.world), edge);
 }
