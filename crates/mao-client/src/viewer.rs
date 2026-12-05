@@ -589,16 +589,50 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         }
         eprintln!("camera: under a liquid of type {kind}");
     }
-    // `MAO_STRIKE=<dx>,<dy>[,<seconds>[,soft]]`: a lightning strike's light on the world (the client's own), struck that far
-    // across the ground from the camera's target and 30 above it, as it shines that long after (default: at its brightest)
+    // `MAO_STRIKE=<dx>,<dy>[,<seconds>[,soft]]`: a lightning strike's light on the world (the client's own) and its bolts,
+    // struck that far across the ground from the camera's target and 30 above it, as it shines that long after (default: at
+    // its brightest); `MAO_STRIKE=ahead,<metres>,…` that far beyond the target along the view. `MAO_LIGHTNING=original`: the
+    // original's bolts.
     if let Ok(v) = std::env::var("MAO_STRIKE") {
         let parts: Vec<&str> = v.split(',').collect();
         let num = |i: usize, d: f32| parts.get(i).and_then(|p| p.trim().parse::<f32>().ok()).unwrap_or(d);
         let soft = parts.get(3).is_some_and(|p| p.trim() == "soft");
-        let at = camera.target + mao_render::glam::Vec3::new(num(0, 0.0), num(1, 0.0), 30.0);
-        let level = crate::lightning::flash_level(num(2, 0.012), 0x1234, soft);
+        let across = if parts.first().is_some_and(|p| p.trim() == "ahead") {
+            let ahead = (camera.target - camera.eye()).truncate().normalize_or_zero() * num(1, 0.0);
+            mao_render::glam::Vec3::new(ahead.x, ahead.y, 30.0)
+        } else {
+            mao_render::glam::Vec3::new(num(0, 0.0), num(1, 0.0), 30.0)
+        };
+        let at = camera.target + across;
+        // (the client's own lightning's leader comes first: the times are after the strike, the default the first stroke's
+        // brightest)
+        let modern = std::env::var("MAO_LIGHTNING").map_or(true, |v| v != "original");
+        let lead = if modern { crate::lightning::LEADER } else { 0.0 };
+        let seconds = num(2, lead + 0.012);
+        let level = crate::lightning::flash_level(seconds - lead, 0x1234, soft);
         scene.flash = Some(strike_flash(at.to_array(), level, scene.daylight, camera.eye()));
         eprintln!("strike: at {:.1?}, level {level:.2}", at.to_array());
+        // (and the original's own: the cloud light's flashes and its bolts, as they stand that long after, a frame at a time)
+        let mut sky = crate::lightning::Sky::default();
+        sky.modern = modern;
+        sky.steady = soft;
+        let ground = |_: f32, _: f32| -> Option<f32> { None };
+        sky.strike([at.x, at.z, at.y], 0x1234, &ground);
+        let mut t = 0.0;
+        while t < seconds {
+            sky.step(1.0 / 60.0, &ground);
+            t += 1.0 / 60.0;
+        }
+        for (id, name) in [(BOLT_SHEET, "newsun_frame01.png"), (CLOUD_SHEET, "dustcloud.png")] {
+            match textures.sheet(name) {
+                Some(texture) => renderer.add_sprite(&gpu, id, &texture),
+                None => eprintln!("strike: no sheet {name}"),
+            }
+        }
+        renderer.add_sprite(&gpu, crate::lightning::LINE_SHEET, &crate::lightning::line_texture());
+        let shells = sky.shells(BOLT_SHEET, CLOUD_SHEET, camera.eye().to_array(), scene.clip.map_or(camera.distance + scene.radius * 4.0, |c| c.1));
+        eprintln!("strike: {} shells, {} vertices", shells.len(), shells.iter().map(|s| s.vertices.len()).sum::<usize>());
+        scene.shells.extend(shells);
     }
     // `MAO_WEATHER=<entry>:<value>,…`: the weather's rain, snow or storms as they stand after two seconds of frames.
     if let Some(v) = crate::precipitation::forced() {
@@ -1012,7 +1046,10 @@ pub fn strike_flash(at: [f32; 3], level: f32, daylight: f32, eye: mao_render::gl
 }
 
 /// How far from the eye a strike's light on the world is half as strong (metres).
-const STRIKE_SEEN: f32 = 300.0;
+const STRIKE_SEEN: f32 = 450.0;
+
+/// The client's own lightning strikes this much nearer the character than the original's schedule puts them.
+const MODERN_NEARER: f32 = 0.35;
 
 pub fn water_medium(eye: mao_render::glam::Vec3) -> Option<mao_render::WaterMedium> {
     let p = [eye.x, eye.z - 0.1, eye.y];
@@ -2537,8 +2574,19 @@ impl ApplicationHandler for App {
                             self.falls = visual.filter(|_| !feet.is_empty()).map(|v| (std::time::Instant::now(), feet.into_iter().map(|p| [p[0], p[2], p[1]]).collect(), v));
                         }
                         let ground = self.ground.clone();
-                        for (at, seed) in std::mem::take(&mut u.strikes) {
+                        for (mut at, seed) in std::mem::take(&mut u.strikes) {
                             if shown(crate::prefs::ENVIRONMENT) {
+                                // (the client's own lightning: struck nearer the character, and half the time a second
+                                // strike close by a moment later, `crate::fxtest::queue`)
+                                if self.settings.modern_lightning {
+                                    let o = self.own_base;
+                                    at = [o[0] + (at[0] - o[0]) * MODERN_NEARER, at[1], o[2] + (at[2] - o[2]) * MODERN_NEARER];
+                                    let u = |k: u32| crate::lightning::unit(seed, k);
+                                    if u(90) < 0.55 {
+                                        let next = [at[0] + (u(92) - 0.5) * 300.0, at[1], at[2] + (u(93) - 0.5) * 300.0];
+                                        crate::fxtest::queue(0.35 + 1.4 * u(91), crate::fxtest::Place::At(next), seed ^ 0x5bd1_e995);
+                                    }
+                                }
                                 self.sky.strike(at, seed, &|x, z| ground.as_ref().map(|(t, o)| t.height_at(x, z, t.height_scale) + o));
                             }
                         }
@@ -2946,9 +2994,27 @@ impl ApplicationHandler for App {
                     // on the world)
                     self.sky.dim = 1.0 - self.settings.lightning_flash.clamp(0.0, 1.0);
                     self.sky.steady = self.settings.soft_flashes;
+                    self.sky.modern = self.settings.modern_lightning;
                     let terrain_ground = self.ground.clone();
+                    // (strikes come due from `/fxscript strike` and the client's own second strikes: placed, thundering)
+                    for (place, seed) in crate::fxtest::due() {
+                        let o = self.own_base;
+                        let at = match place {
+                            crate::fxtest::Place::Ahead { ahead, right } => {
+                                let (e, t) = (w.camera.eye(), w.camera.target);
+                                let f = (t - e).truncate().normalize_or_zero();
+                                [t.x + f.x * ahead + f.y * right, t.z + 30.0, t.y + f.y * ahead - f.x * right]
+                            }
+                            crate::fxtest::Place::At(p) => p,
+                        };
+                        crate::fxtest::thunder(((at[0] - o[0]).powi(2) + (at[2] - o[2]).powi(2)).sqrt());
+                        self.sky.strike(at, seed, &|x, z| terrain_ground.as_ref().map(|(t, o)| t.height_at(x, z, t.height_scale) + o));
+                    }
                     self.sky.step(frame_time.min(0.5), &|x, z| terrain_ground.as_ref().map(|(t, o)| t.height_at(x, z, t.height_scale) + o));
                     if !self.sky.is_empty() {
+                        if !w.renderer.has_sprite(crate::lightning::LINE_SHEET) {
+                            w.renderer.add_sprite(&w.gpu, crate::lightning::LINE_SHEET, &crate::lightning::line_texture());
+                        }
                         for (id, name) in [(BOLT_SHEET, "newsun_frame01.png"), (CLOUD_SHEET, "dustcloud.png")] {
                             if !w.renderer.has_sprite(id) && self.tried_sprites.insert(id) {
                                 if let Some(texture) = self.textures.sheet(name) {
@@ -2956,7 +3022,7 @@ impl ApplicationHandler for App {
                                 }
                             }
                         }
-                        shells.extend(self.sky.shells(BOLT_SHEET, CLOUD_SHEET));
+                        shells.extend(self.sky.shells(BOLT_SHEET, CLOUD_SHEET, w.camera.eye().to_array(), game_clip(self.settings.view_distance).1));
                         shells.extend(self.sky.splash_shells());
                     }
                     w.scene.flash = self.sky.flash().filter(|_| self.settings.modern_lightning).map(|(at, level)| strike_flash([at[0], at[2], at[1]], level, self.daylight, w.camera.eye()));
@@ -3684,7 +3750,19 @@ impl ApplicationHandler for App {
                             crate::chatwindow::Out::OrgCommand { command, targeted, text } => crate::net::org_command(command, targeted, text),
                             crate::chatwindow::Out::RaidCommand { command, ids } => crate::net::raid_command(command, ids),
                             crate::chatwindow::Out::RolePlay => crate::net::role_play(),
-                            crate::chatwindow::Out::FxScript(line) => crate::net::fxs_command(line),
+                            // (the client's own test words, `crate::fxtest`, or a script of the game's)
+                            crate::chatwindow::Out::FxScript(line) => match crate::fxtest::parse(&line) {
+                                Some(crate::fxtest::Test::Strike { metres, count }) => {
+                                    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos());
+                                    for k in 0..count {
+                                        let right = (crate::lightning::unit(seed, k * 2) - 0.5) * metres * if count > 1 { 0.6 } else { 0.0 };
+                                        crate::fxtest::queue(k as f32 * 1.3, crate::fxtest::Place::Ahead { ahead: metres, right }, seed.wrapping_add(k.wrapping_mul(0x9e37_79b1)));
+                                    }
+                                }
+                                Some(crate::fxtest::Test::Weather(v)) => crate::precipitation::hold(v),
+                                Some(crate::fxtest::Test::List) => {}
+                                None => crate::net::fxs_command(line),
+                            },
                             crate::chatwindow::Out::Perf => {
                                 self.settings.perf_overlay = !self.settings.perf_overlay;
                                 self.settings.save();

@@ -1877,9 +1877,14 @@ Checked offline with `mao-client map 4873 --image` (Adonis Abyss) and `MAO_UNDER
 
 ## Lightning light (2026-12-05)
 
-Checked offline only: `MAO_STRIKE=<dx>,<dy>[,<seconds>[,soft]]` with `mao-client map <pf> --image` lights a picture as a strike that far from the camera's target shines that long after it (with `MAO_DAYLIGHT=0.1` for night). The live strikes come from the weather's schedule: a thunderstorm (weather entries 2 at least 0.4 and 9 above 0).
+Checked offline only: `MAO_STRIKE=<dx>,<dy>[,<seconds>[,soft]]` (or `ahead,<metres>,…`; `MAO_LIGHTNING=original` for the original's bolts) with `mao-client map <pf> --image` lights a picture as a strike that far from the camera's target shines that long after it (with `MAO_DAYLIGHT=0.1` for night). The live strikes come from the weather's schedule: a thunderstorm (weather entries 2 at least 0.4 and 9 above 0).
 
 - [ ] In a thunderstorm at night (Lightning: Modern): each strike flickers the ground, buildings and characters bright for a moment, two to four quick flashes, then dark; the thunder still comes after, later the farther the strike
+- [ ] `/fxscript strike` (and `strike 400 3`): lightning strikes ahead of the camera, with thunder; the chat says so. `/fxscript storm`: rain, clouds and lightning come and stay; `/fxscript storm off` lets the weather go. `/fxscript test` lists the words; `/fxscript <a real script>` still runs the script
+- [ ] Lightning: Modern: a dim forked leader comes down from the clouds, then one crooked channel blazes white to the ground in a blue glare, flickers again two to four times and glows a moment after; its branches only at first; the cloud base lit wide above it; near and far strikes alike (far ones thinner and shorter, never gone), the sky not blown out white
+- [ ] Lightning: Modern in a real storm: strikes come nearer than before and often in pairs, each with thunder; note if it feels too often
+- [ ] Lightning: Original: the original's small bolts again, from just above the character
+- [ ] A strike beyond the view distance (View distance turned low): its bolts still show, not cut off, and are not drawn over the near buildings oddly
 - [ ] The sky brightens with each strike and glows toward it, with the playfield's sky domes as well as the plain sky; the rain's haze flashes too
 - [ ] By day the flashes are faint; a far strike lights less than a near one
 - [ ] The strike light casts no shadows: under a roof or inside a building in an outdoor playfield the floor still flashes; note it if that looks wrong

@@ -88,6 +88,7 @@ mod hazards;
 mod spelllist;
 mod lightning;
 mod underwater;
+mod fxtest;
 mod liquid;
 mod voices;
 mod friends;

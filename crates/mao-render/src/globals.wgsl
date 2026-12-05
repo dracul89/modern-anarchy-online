@@ -107,9 +107,10 @@ fn sky_flash(dir: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let toward = normalize(globals.flash_at.xyz - globals.eye.xyz);
-    let glow = pow(max(dot(dir, toward), 0.0), 8.0);
+    let facing = max(dot(dir, toward), 0.0);
+    let glow = 0.55 * pow(facing, 3.0) + 0.8 * pow(facing, 24.0);
     let up = clamp(dir.z * 1.5 + 0.4, 0.0, 1.0);
-    return globals.flash.rgb * (0.3 * up + 1.1 * glow);
+    return globals.flash.rgb * (0.35 * up + glow);
 }
 
 // Whether the effect scripts light the world (their colours already follow the day).

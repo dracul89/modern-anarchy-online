@@ -10,9 +10,17 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 Lightning now lights the world (Settings and the launcher: "Lightning", Modern by default; Original keeps the original's
 flashes in the clouds only). Each strike flickers bright for a moment over the ground, the buildings and the clouds,
-strongest near where it struck and at night, then the storm goes dark again. For anyone sensitive to flashing or motion,
+strongest near where it struck and at night, then the storm goes dark again. Each strike's bolt is now drawn as real lightning
+looks: a leader forks down from the clouds, then one crooked channel blazes white-hot to the ground in a blue glare,
+flickering with each stroke and glowing after, the cloud base lit wide above it and seen near and far. Strikes also
+fall nearer, and often come in pairs, each with its thunder. The original's bolts were small and low, and a strike more than a few hundred metres off
+showed only as a speck on the horizon, if at all. For anyone sensitive to flashing or motion,
 three new settings: "Lightning flashes" turns the flashes down (to none at 0%), "Soft lightning flashes" makes each one
 a single soft rise and fall instead of a flicker, and "Lightning shakes the view" can be turned off.
+
+For trying weather in the game: `/fxscript strike [metres] [count]` makes lightning strike ahead of you,
+`/fxscript storm` (or `storm off`) holds a thunderstorm, `/fxscript weather <entry>:<value>,...` (or `off`) holds the
+weather by hand, and `/fxscript test` lists these.
 
 ## 0.1.19 (2026-12-05)
 

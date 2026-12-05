@@ -33,6 +33,14 @@
 //! The client's own, not the original's: each strike lit also lights the world round it for a moment ([`Sky::flash`],
 //! drawn by `mao_render::Scene::flash`): a few quick strokes and a short afterglow ([`flash_level`]), or one soft rise and
 //! fall with soft flashes on; and the flashes' strength can be turned down ([`Sky::dim`], the cloud lights' too).
+//!
+//! With [`Sky::modern`], also the client's own, the bolts are drawn as real lightning looks ([`Channel`]): one channel from
+//! the cloud base ([`BOLT_RISE`] over the ground, the cloud light up there with it) to the ground, crooked at every scale,
+//! with branches that fork off it and fade before they reach the ground; a white core in a blue glow, a few pixels wide
+//! however far it is, flickering with the strike's strokes ([`flash_level`]), its branches lit by the first. One past the
+//! view distance is drawn in toward the eye to within it, the same on the screen. The original's bolts are still made, from
+//! the same random numbers, and still throw their rocks, but are not drawn: the original's, a metre wide and 70 long from
+//! 30 over the eye, are lost a few hundred metres off and cut away past the back plane, where most strikes fall.
 
 use crate::ambience::R250;
 use crate::audio::Rand;
@@ -117,13 +125,159 @@ pub struct Sky {
     pub dim: f32,
     /// The flashes rise and fall once, softly ([`flash_level`]), and the cloud lights do not flicker.
     pub steady: bool,
+    /// The client's own bolts ([`Channel`]) in place of the original's.
+    pub modern: bool,
+    channels: Vec<Channel>,
+}
+
+/// The client's own bolt ([`Sky::modern`]): its segments (Y up), each with its width and brightness (shares of the main
+/// channel's) and whether it is of a branch; its seed (the strike's, so its strokes are the world flash's) and its age.
+#[derive(Clone, Debug)]
+pub struct Channel {
+    segments: Vec<([f32; 3], [f32; 3], f32, f32, bool)>,
+    seed: u32,
+    age: f32,
+}
+
+/// How far over the ground the client's own bolts start (metres): the cloud base.
+pub const BOLT_RISE: f32 = 260.0;
+/// The client's own bolts' sheet: a soft line, bright down its middle ([`line_texture`]).
+pub const LINE_SHEET: u16 = 0xb103;
+/// The core's width for its distance from the eye (a share of it: five pixels or so across a 1080-line view) and at least.
+const CORE_SPREAD: f32 = 0.005;
+const CORE_LEAST: f32 = 0.6;
+/// The layers drawn, widest first: width (times the core's), colour, strength, and whether the branches have it too (the
+/// glare round the channel is the main channel's only).
+const LAYERS: [(f32, [f32; 3], f32, bool); 4] = [
+    (26.0, [0.42, 0.48, 1.0], 0.06, false),
+    (8.0, [0.55, 0.62, 1.0], 0.2, true),
+    (2.6, [0.82, 0.86, 1.0], 0.55, true),
+    (1.0, [1.0, 1.0, 1.0], 1.0, true),
+];
+/// The leader: how long it takes to come down from the cloud to the ground (seconds), how bright it is meanwhile; then the
+/// strokes, each this long to fade (seconds), and the channel's glow between and after them.
+pub const LEADER: f32 = 0.11;
+const LEADER_LIGHT: f32 = 0.3;
+const STROKE_FADE: f32 = 0.08;
+const AFTERGLOW: (f32, f32) = (0.3, 0.45);
+/// The cloud lights' flashes drawn this much wider, the cloud base lit round the strike.
+const CLOUD_SPREAD: f32 = 4.0;
+
+/// The soft line the client's own bolts are drawn with, 64 across and 4 along: white, its alpha a sharp middle in a soft
+/// fall-off.
+pub fn line_texture() -> mao_formats::texture::Texture {
+    const W: u32 = 64;
+    const H: u32 = 4;
+    let mut rgba = Vec::with_capacity((W * H * 4) as usize);
+    for _ in 0..H {
+        for x in 0..W {
+            let u = (x as f32 + 0.5) / W as f32 * 2.0 - 1.0;
+            let a = 0.55 * (-(u * 3.0).powi(2)).exp() + 0.45 * (-(u * 9.0).powi(2)).exp();
+            rgba.extend_from_slice(&[255, 255, 255, (a.clamp(0.0, 1.0) * 255.0).round() as u8]);
+        }
+    }
+    mao_formats::texture::Texture { width: W, height: H, format: mao_formats::texture::Format::Png, rgba, mips: 1, packed: None }
+}
+
+/// A bolt's own numbers (its seed hashed with a count; no random number of the original's drawn).
+struct Draw {
+    seed: u32,
+    n: u32,
+}
+
+impl Draw {
+    fn next(&mut self) -> f32 {
+        self.n += 1;
+        unit(self.seed, self.n)
+    }
+
+    fn signed(&mut self) -> f32 {
+        self.next() * 2.0 - 1.0
+    }
+}
+
+/// A crooked line from `a` to `b`: halved `levels` times, each middle pushed aside by up to `rough` of its piece's length
+/// (less up and down), so it is as crooked close up as from afar.
+fn zigzag(a: [f32; 3], b: [f32; 3], levels: u32, rough: f32, d: &mut Draw) -> Vec<[f32; 3]> {
+    let mut points = vec![a, b];
+    for _ in 0..levels {
+        let mut next = Vec::with_capacity(points.len() * 2);
+        for w in points.windows(2) {
+            let (p, q) = (w[0], w[1]);
+            let length = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2)).sqrt();
+            next.push(p);
+            let push = [d.signed(), d.signed() * 0.35, d.signed()].map(|c| c * length * rough);
+            next.push([0, 1, 2].map(|i| (p[i] + q[i]) * 0.5 + push[i]));
+        }
+        next.push(*points.last().unwrap());
+        points = next;
+    }
+    points
+}
+
+impl Channel {
+    /// A bolt from `top` to `ground` (Y up) by `seed`: the main channel, four to nine branches from its upper three
+    /// quarters, down and out a fifth to a half of the way left, narrowing and fading to their tips, and a fork or two off
+    /// some of them.
+    pub fn new(top: [f32; 3], ground: [f32; 3], seed: u32) -> Channel {
+        let mut d = Draw { seed, n: 0 };
+        let main = zigzag(top, ground, 7, 0.2, &mut d);
+        let mut segments: Vec<([f32; 3], [f32; 3], f32, f32, bool)> = main.windows(2).map(|w| (w[0], w[1], 1.0, 1.0, false)).collect();
+        let branch = |segments: &mut Vec<_>, d: &mut Draw, start: [f32; 3], length: f32, turn: f32, width: f32, light: f32, levels: u32| -> Vec<[f32; 3]> {
+            let out = 0.35 + 0.5 * d.next();
+            let end = [start[0] + turn.cos() * length * out, start[1] - length, start[2] + turn.sin() * length * out];
+            let points = zigzag(start, end, levels, 0.22, d);
+            let n = (points.len() - 1) as f32;
+            for (k, w) in points.windows(2).enumerate() {
+                let f = k as f32 / n;
+                segments.push((w[0], w[1], width * (1.0 - 0.75 * f), light * (1.0 - 0.9 * f), true));
+            }
+            points
+        };
+        let count = 4 + (d.next() * 6.0) as usize;
+        for _ in 0..count {
+            let i = 2 + (d.next() * (main.len() as f32 * 0.75)) as usize;
+            let start = main[i.min(main.len() - 2)];
+            let left = (start[1] - ground[1]).max(1.0);
+            let length = left * (0.2 + 0.3 * d.next());
+            let turn = d.next() * std::f32::consts::TAU;
+            let points = branch(&mut segments, &mut d, start, length, turn, 0.55, 0.75, 5);
+            for _ in 0..(d.next() * 2.5) as usize {
+                let j = (d.next() * (points.len() as f32 * 0.7)) as usize;
+                let sub = length * (0.25 + 0.3 * d.next());
+                let turn = turn + d.signed() * 1.2;
+                branch(&mut segments, &mut d, points[j], sub, turn, 0.3, 0.45, 4);
+            }
+        }
+        Channel { segments, seed, age: 0.0 }
+    }
+
+    /// How bright it is now, and how far down it has come (1: to the ground): first the leader, dim, forking down from the
+    /// cloud over [`LEADER`]; then the strikes' strokes down the channel (when the world flashes, [`flash_level`]), each
+    /// fading over [`STROKE_FADE`], with its glow between and after them; its branches lit by the leader and the first
+    /// stroke only. `soft`: one smooth rise and fall, no flicker.
+    fn levels(&self, soft: bool) -> (f32, f32, f32) {
+        if self.age < LEADER {
+            let light = LEADER_LIGHT * (self.age / 0.02).min(1.0);
+            return (light, light, self.age / LEADER);
+        }
+        let t = self.age - LEADER;
+        let main = if soft {
+            flash_level(t, self.seed, true) / 0.6
+        } else {
+            let strokes: f32 = strokes(self.seed).iter().filter(|s| t >= s.0).map(|&(at, peak)| peak * (-(t - at) / STROKE_FADE).exp()).sum();
+            strokes + AFTERGLOW.0 * (-t / AFTERGLOW.1).exp()
+        };
+        let main = main.min(1.0);
+        (main, main * (-t / if soft { 0.4 } else { 0.18 }).exp(), 1.0)
+    }
 }
 
 /// How long a strike's light on the world lasts at most (seconds).
 const FLASH_LIFE: f32 = 1.8;
 
 /// A small hash of a number and a channel to 0..1, for a flash's strokes.
-fn unit(n: u32, k: u32) -> f32 {
+pub(crate) fn unit(n: u32, k: u32) -> f32 {
     let mut x = n.wrapping_mul(0x9e37_79b1) ^ k.wrapping_mul(0x85eb_ca77);
     x ^= x >> 15;
     x = x.wrapping_mul(0x2c1b_3c6d);
@@ -144,18 +298,27 @@ pub fn flash_level(t: f32, seed: u32, soft: bool) -> f32 {
         let x = (t / 0.15).min(1.0);
         return 0.6 * x * x * (3.0 - 2.0 * x) * (-(t - 0.15).max(0.0) / 0.4).exp();
     }
-    let strokes = 2 + (unit(seed, 0) * 3.0) as u32;
     let mut level = 0.12 * (t / 0.03).min(1.0) * (-t / 0.4).exp();
-    let mut at = 0.0;
-    for k in 0..strokes {
-        let peak = if k == 0 { 1.0 } else { 0.4 + 0.5 * unit(seed, 2 * k + 1) };
+    for (at, peak) in strokes(seed) {
         let since = t - at;
         if since >= 0.0 {
             level += peak * (since / 0.012).min(1.0) * (-since / 0.045).exp();
         }
-        at += 0.06 + 0.12 * unit(seed, 2 * k + 2);
     }
     level
+}
+
+/// A strike's strokes down its channel: when each comes (seconds after the first) and how bright, the first the brightest.
+fn strokes(seed: u32) -> Vec<(f32, f32)> {
+    let count = 2 + (unit(seed, 0) * 3.0) as u32;
+    let mut at = 0.0;
+    (0..count)
+        .map(|k| {
+            let stroke = (at, if k == 0 { 1.0 } else { 0.4 + 0.5 * unit(seed, 2 * k + 1) });
+            at += 0.06 + 0.12 * unit(seed, 2 * k + 2);
+            stroke
+        })
+        .collect()
 }
 
 fn normalized(v: [f32; 3]) -> [f32; 3] {
@@ -198,6 +361,8 @@ impl Sky {
             (at, low)
         };
         let (place, low) = settle(at, [at[0], at[1] - 70.0, at[2]]);
+        // (the client's own: the cloud light and its light on the world up at the cloud base)
+        let place = if self.modern { [place[0], place[1].max(low[1] + BOLT_RISE), place[2]] } else { place };
         // (both cloud lights still lit: `ActivateFX` refuses the strike, and nothing of it is made)
         if self.clouds.len() >= CLOUD_POOL {
             return;
@@ -219,7 +384,10 @@ impl Sky {
             }
         }
         self.clouds.push(Cloud { flashes, ..cloud });
-        self.flashes.push((place, seed, 0.0));
+        self.flashes.push((place, seed, if self.modern { -LEADER } else { 0.0 }));
+        if self.modern {
+            self.channels.push(Channel::new(place, low, seed));
+        }
         for (from, to) in bolts {
             // (the bolts' pool empty: this one is refused)
             if self.bolts.len() >= BOLT_POOL {
@@ -470,6 +638,10 @@ impl Sky {
             f.2 += dt;
         }
         self.flashes.retain(|f| f.2 < FLASH_LIFE);
+        for c in &mut self.channels {
+            c.age += dt;
+        }
+        self.channels.retain(|c| c.age < FLASH_LIFE + LEADER);
         for c in &mut self.clouds {
             c.age -= dt;
             c.lit = 0.01 < c.age;
@@ -524,7 +696,10 @@ impl Sky {
     /// The shells to draw (Z up): each lit cloud light's flashes (`bolt_sheet`, `cloud_sheet` the textures' sheets), their
     /// centres' alpha `(255 − (rand() & 0x40)) × (1 − (1 − age)³)`, the corners clear; each lit bolt's crosses joined segment
     /// to segment, its colour (B, G, R) (255, 255, 200), clear at its first and last segments.
-    pub fn shells(&mut self, bolt_sheet: u16, cloud_sheet: u16) -> Vec<Shell> {
+    ///
+    /// With [`Sky::modern`] the client's own bolts ([`Channel`]) instead of the original's, seen from `eye` (Z up), each
+    /// layer facing it, and drawn in toward it to within `far` (the view's back plane).
+    pub fn shells(&mut self, bolt_sheet: u16, cloud_sheet: u16, eye: [f32; 3], far: f32) -> Vec<Shell> {
         let world = |at: [f32; 3], v: [f32; 3]| [at[0] + v[0], at[2] + v[2], at[1] + v[1]];
         let mut out = Vec::new();
         for c in &self.clouds {
@@ -539,8 +714,11 @@ impl Sky {
                 let flicker = self.rand.next() & 0x40;
                 let flicker = if self.steady { 0x20 } else { flicker };
                 let a = ((0xff - flicker) as f32 * level) as i32 as f32 / 255.0 * (1.0 - self.dim).clamp(0.0, 1.0);
-                let centre = ShellVertex { position: world(c.at, f[4]), uv: [0.5, 0.5], colour: [bgr[2] as f32 / 255.0, bgr[1] as f32 / 255.0, bgr[0] as f32 / 255.0, a] };
-                let corner = |k: usize, uv: [f32; 2]| ShellVertex { position: world(c.at, f[k]), uv, colour: [0.0; 4] };
+                // (the client's own: the cloud base lit wide round the strike)
+                let wide = if self.modern { CLOUD_SPREAD } else { 1.0 };
+                let spread = |v: [f32; 3]| v.map(|c| c * wide);
+                let centre = ShellVertex { position: world(c.at, spread(f[4])), uv: [0.5, 0.5], colour: [bgr[2] as f32 / 255.0, bgr[1] as f32 / 255.0, bgr[0] as f32 / 255.0, a] };
+                let corner = |k: usize, uv: [f32; 2]| ShellVertex { position: world(c.at, spread(f[k])), uv, colour: [0.0; 4] };
                 let corners = [corner(0, [1.0, 1.0]), corner(1, [0.0, 1.0]), corner(2, [1.0, 0.0]), corner(3, [0.0, 0.0])];
                 for (a, b) in [(0, 1), (1, 3), (3, 2), (2, 0)] {
                     vertices.extend([corners[a], corners[b], centre]);
@@ -548,8 +726,11 @@ impl Sky {
             }
             out.push(Shell { sprite: cloud_sheet, additive: true, vertices });
         }
+        if self.modern {
+            out.extend(self.channel_shells(eye, far));
+        }
         for b in &self.bolts {
-            if !b.lit {
+            if self.modern || !b.lit {
                 continue;
             }
             let n = b.crosses.len();
@@ -569,7 +750,60 @@ impl Sky {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.clouds.is_empty() && self.bolts.is_empty() && self.rocks.is_empty() && self.splashes.is_empty() && self.flashes.is_empty()
+        self.clouds.is_empty() && self.bolts.is_empty() && self.rocks.is_empty() && self.splashes.is_empty() && self.flashes.is_empty() && self.channels.is_empty()
+    }
+
+    /// The client's own bolts as shells ([`LINE_SHEET`]): each segment a strip facing the eye, in three layers (glow, inner
+    /// glow, core), its width for its distance, past `far` drawn in toward the eye.
+    fn channel_shells(&self, eye: [f32; 3], far: f32) -> Vec<Shell> {
+        let reach = far * 0.9;
+        let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let length = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let world = |v: [f32; 3]| [v[0], v[2], v[1]];
+        let pulled = |p: [f32; 3]| {
+            let d = length(sub(p, eye));
+            if d > reach { [0, 1, 2].map(|i| eye[i] + (p[i] - eye[i]) * (reach / d)) } else { p }
+        };
+        let mut out = Vec::new();
+        for c in &self.channels {
+            let (main, branches, down) = c.levels(self.steady);
+            if main < 0.004 {
+                continue;
+            }
+            // (the leader's front: the segments above it drawn)
+            let top = c.segments[0].0[1];
+            let front = top - (top - c.segments[127].1[1]) * down;
+            for (wide, colour, strength, on_branches) in LAYERS {
+                let mut vertices = Vec::new();
+                for &(a, b, width, light, branch) in &c.segments {
+                    if a[1] < front - 0.01 || (branch && !on_branches) {
+                        continue;
+                    }
+                    let alpha = light * strength * if branch { branches } else { main };
+                    if alpha < 0.003 {
+                        continue;
+                    }
+                    let (a, b) = (world(a), world(b));
+                    let along = sub(b, a);
+                    let mid = [0, 1, 2].map(|i| (a[i] + b[i]) * 0.5);
+                    let view = sub(mid, eye);
+                    let side = [along[1] * view[2] - along[2] * view[1], along[2] * view[0] - along[0] * view[2], along[0] * view[1] - along[1] * view[0]];
+                    let n = length(side);
+                    if n < 1e-6 {
+                        continue;
+                    }
+                    let half = (length(view) * CORE_SPREAD).max(CORE_LEAST) * width * wide * 0.5 / n;
+                    let side = side.map(|s| s * half);
+                    let corner = |p: [f32; 3], s: f32, u: f32| ShellVertex { position: pulled([p[0] + side[0] * s, p[1] + side[1] * s, p[2] + side[2] * s]), uv: [u, 0.5], colour: [colour[0], colour[1], colour[2], alpha] };
+                    let (a0, a1, b0, b1) = (corner(a, -1.0, 0.0), corner(a, 1.0, 1.0), corner(b, -1.0, 0.0), corner(b, 1.0, 1.0));
+                    vertices.extend([a0, a1, b0, a1, b1, b0]);
+                }
+                if !vertices.is_empty() {
+                    out.push(Shell { sprite: LINE_SHEET, additive: true, vertices });
+                }
+            }
+        }
+        out
     }
 
     /// The strikes' light on the world now (the client's own): the brightest one's place (Y up) and their light added
@@ -605,13 +839,13 @@ mod tests {
         assert!((end[1] - (10.0 - 49.6)).abs() < 1e-3);
         assert!(first.crosses.len() >= 5 && first.crosses.len() < 15);
         // (nothing drawn before the first frame; then the flashes and the bolts that still live)
-        assert!(sky.shells(1, 2).is_empty());
+        assert!(sky.shells(1, 2, [0.0; 3], f32::INFINITY).is_empty());
         let ground = |_: f32, _: f32| Some(10.0);
         sky.step(0.016, &ground);
         // (each live bolt threw a rock from its tip, above the ground)
         assert_eq!(sky.rocks.len(), sky.bolts.len());
         assert!(sky.rocks.iter().all(|r| r.at[1] >= 10.0 && r.mesh.starts_with("rock0")));
-        let shells = sky.shells(1, 2);
+        let shells = sky.shells(1, 2, [0.0; 3], f32::INFINITY);
         assert!(shells.iter().any(|s| s.sprite == 2 && s.vertices.len() == 10 * 12));
         // (the cloud light fades within its second; the bolts within half a second)
         for _ in 0..32 {
@@ -628,6 +862,58 @@ mod tests {
             assert!(sky.rocks.iter().all(|r| r.at[1] >= 10.0 - 1e-3));
         }
         assert!(sky.is_empty());
+    }
+
+    #[test]
+    fn a_modern_bolt_is_one_branching_channel_from_the_clouds_to_the_ground() {
+        let ground = |_: f32, _: f32| Some(10.0);
+        let mut sky = Sky { modern: true, ..Sky::default() };
+        sky.strike([100.0, 50.0, 200.0], 0x1234, &ground);
+        // (the cloud light up at the cloud base; the original's bolts still made, under it)
+        assert_eq!(sky.clouds[0].at[1], 10.0 + BOLT_RISE);
+        assert!(!sky.bolts.is_empty());
+        let c = &sky.channels[0];
+        let main: Vec<_> = c.segments.iter().filter(|s| !s.4).collect();
+        assert_eq!(main.len(), 128);
+        assert_eq!(main[0].0, [100.0, 10.0 + BOLT_RISE, 200.0]);
+        assert_eq!(main.last().unwrap().1, [100.0, 10.0, 200.0]);
+        // (it wanders, but not far from its line: well within a third of its height)
+        assert!(main.iter().all(|s| (s.1[0] - 100.0).abs() < BOLT_RISE / 3.0 && (s.1[2] - 200.0).abs() < BOLT_RISE / 3.0));
+        // (its branches go down from it and end above the ground)
+        let branches = c.segments.iter().filter(|s| s.4).count();
+        assert!(branches >= 4 * 32, "{branches}");
+        assert!(c.segments.iter().filter(|s| s.4).all(|s| s.1[1] < s.0[1] + 30.0 && s.1[1] > 10.0 - 1e-3));
+        sky.step(0.01, &ground);
+        // (seen from 2 km behind a back plane at 500: only the client's own sheet among the bolts, three layers, all
+        // drawn within the plane)
+        let eye = [2100.0, 200.0, 60.0];
+        let shells = sky.shells(1, 2, eye, 500.0);
+        assert!(shells.iter().all(|s| s.sprite != 1));
+        let lines: Vec<_> = shells.iter().filter(|s| s.sprite == LINE_SHEET).collect();
+        assert_eq!(lines.len(), LAYERS.len());
+        // (still the leader: only the upper part drawn, dim)
+        assert!(lines.iter().all(|s| s.vertices.iter().all(|v| v.colour[3] <= LEADER_LIGHT + 1e-3)));
+        let drawn: usize = sky.shells(1, 2, eye, f32::INFINITY).iter().filter(|s| s.sprite == LINE_SHEET).map(|s| s.vertices.len()).sum();
+        assert!(drawn < sky.channels[0].segments.len() * 6);
+        // (then the first stroke down the whole channel, bright, and the world flashes with it)
+        assert!(sky.flash().is_none());
+        for _ in 0..12 {
+            sky.step(0.01, &ground);
+        }
+        let lit: Vec<_> = sky.shells(1, 2, [2100.0, 200.0, 60.0], f32::INFINITY).into_iter().filter(|s| s.sprite == LINE_SHEET).collect();
+        assert!(lit.last().unwrap().vertices.iter().any(|v| v.colour[3] > 0.6 && v.position[2] < 20.0));
+        assert!(sky.flash().is_some());
+        for s in &lines {
+            for v in &s.vertices {
+                let d = ((v.position[0] - eye[0]).powi(2) + (v.position[1] - eye[1]).powi(2) + (v.position[2] - eye[2]).powi(2)).sqrt();
+                assert!(d <= 450.0 + 0.1, "{d}");
+            }
+        }
+        // (gone once its strokes are over)
+        for _ in 0..200 {
+            sky.step(0.01, &ground);
+        }
+        assert!(sky.channels.is_empty());
     }
 
     #[test]
@@ -664,7 +950,7 @@ mod tests {
         sky.dim = 1.0;
         assert!(sky.flash().is_none());
         // (the cloud lights' alpha turned down to nothing too)
-        assert!(sky.shells(1, 2).iter().filter(|s| s.sprite == 2).all(|s| s.vertices.iter().all(|v| v.colour[3] == 0.0)));
+        assert!(sky.shells(1, 2, [0.0; 3], f32::INFINITY).iter().filter(|s| s.sprite == 2).all(|s| s.vertices.iter().all(|v| v.colour[3] == 0.0)));
         sky.dim = 0.0;
         for _ in 0..200 {
             sky.step(0.01, &ground);

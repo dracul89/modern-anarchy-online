@@ -1613,7 +1613,13 @@ impl ChatWindow {
             Parsed::Perf => Some(Out::Perf),
             // (FUN_100b285d: its `%` arguments put in)
             Parsed::Server { text } => Some(Out::Server(self.expand(&text))),
-            Parsed::FxScript { line } => Some(Out::FxScript(line)),
+            Parsed::FxScript { line } => {
+                // (the client's own test words, `crate::fxtest`: said in the chat)
+                if let Some(test) = crate::fxtest::parse(&line) {
+                    self.push(Line::new(Kind::System, crate::fxtest::describe(&test)));
+                }
+                Some(Out::FxScript(line))
+            }
             Parsed::Quit => Some(Out::Quit),
             Parsed::Follow => Some(Out::Follow),
             Parsed::Window { name, open } => Some(Out::Window { name, open }),
