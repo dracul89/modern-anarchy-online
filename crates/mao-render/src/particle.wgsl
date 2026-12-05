@@ -26,6 +26,49 @@ struct Globals {
     // while one is lit; and its place (world, Z up) with w how far its direct light carries.
     flash: vec4<f32>,
     flash_at: vec4<f32>,
+    // (the rest of `globals.wgsl`'s globals, which this shader reads only the storm of)
+    script_sun: vec4<f32>,
+    script_ambient: vec4<f32>,
+    current_vp: mat4x4<f32>,
+    previous_vp: mat4x4<f32>,
+    detail: vec4<f32>,
+    lighting: vec4<f32>,
+    lights: array<vec4<f32>, 64>,
+    water: vec4<f32>,
+    medium: vec4<f32>,
+    inverse_vp: mat4x4<f32>,
+    // The client's own storms (`Scene::storm`): x the rain, y the dust, zw the wind; the haze's colour and the ground.
+    storm: vec4<f32>,
+    storm_haze: vec4<f32>,
+}
+
+// The client's own storms' haze over the sky looking along `dir` (`globals.wgsl`'s `storm_sky_haze`, which this shader
+// does not include): rgb its colour, a how much of the sky it hides.
+fn storm_depth(k: f32, h: f32, dir: vec3<f32>, d: f32) -> f32 {
+    let h0 = globals.eye.z - globals.storm_haze.w;
+    let start = exp(-clamp(h0, -5.0, 2000.0) / h);
+    let rise = dir.z * d;
+    if abs(rise) < 0.01 * h {
+        return k * start * d;
+    }
+    let end = exp(-clamp(h0 + rise, -5.0, 2000.0) / h);
+    return k * h * d / rise * (start - end);
+}
+
+fn storm_sky_haze(dir: vec3<f32>) -> vec4<f32> {
+    let dust = globals.storm.y;
+    let depth = storm_depth(dust * 0.022, 14.0, dir, 1.0e5) + storm_depth(dust * 0.009, 220.0, dir, 1.0e5) + storm_depth(globals.storm.x * 0.0065, 170.0, dir, 1.0e5);
+    let toward = max(dot(dir, normalize(globals.light.xyz)), 0.0);
+    let glow = 1.0 + (0.45 * pow(toward, 4.0) + 0.7 * pow(toward, 32.0)) * globals.ambient.w;
+    return vec4<f32>(globals.storm_haze.rgb * glow, 1.0 - exp(-depth));
+}
+
+// How much of a sky layer the storm's haze hides (0 without one).
+fn storm_hides(in_world: vec3<f32>) -> vec4<f32> {
+    if globals.storm.x <= 0.001 && globals.storm.y <= 0.001 {
+        return vec4<f32>(0.0);
+    }
+    return storm_sky_haze(normalize(in_world - globals.eye.xyz));
 }
 
 // A lightning strike's light in the sky (`globals.wgsl`'s `sky_flash`, which this shader does not include).
@@ -222,11 +265,21 @@ fn backdrop_fogged(shown: vec3<f32>, depth: f32) -> vec3<f32> {
 // A sky layer's kept colour (`kept`) with a lightning strike's light added to it as light (the client's own,
 // `Scene::flash`): the sky's base and its clouds lit, its added glows left as they are.
 fn kept_lit(shown: vec3<f32>, in: ShellOut) -> vec3<f32> {
-    let k = kept(shown);
-    if globals.flash.w < 0.5 {
-        return k;
+    var k = kept(shown);
+    if globals.flash.w > 0.5 {
+        k = sqrt(k * k + sky_flash(normalize(in.world - globals.eye.xyz)));
     }
-    return sqrt(k * k + sky_flash(normalize(in.world - globals.eye.xyz)));
+    // (the client's own storms: the sky's layers under their haze)
+    let haze = storm_hides(in.world);
+    if haze.a > 0.0 {
+        k = sqrt(mix(k * k, haze.rgb, haze.a));
+    }
+    return k;
+}
+
+// An added sky layer (a glow, the suns' rays) dimmed by the storm's haze in front of it.
+fn kept_hazed(k: vec3<f32>, in: ShellOut) -> vec3<f32> {
+    return k * (1.0 - storm_hides(in.world).a);
 }
 
 @fragment
@@ -243,13 +296,13 @@ fn fs_backdrop_blend(in: ShellOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_backdrop_add(in: ShellOut) -> @location(0) vec4<f32> {
     let t = backdrop_texel(in);
-    return vec4(kept(t.rgb) * t.a, 0.0);
+    return vec4(kept_hazed(kept(t.rgb) * t.a, in), 0.0);
 }
 
 // A backdrop added whole (`SRCBLEND ONE`, `DESTBLEND ONE`): the texture times the diffuse colour, its alpha no weight.
 @fragment
 fn fs_backdrop_add_one(in: ShellOut) -> @location(0) vec4<f32> {
-    return vec4(kept(backdrop_texel(in).rgb), 0.0);
+    return vec4(kept_hazed(kept(backdrop_texel(in).rgb), in), 0.0);
 }
 
 @fragment

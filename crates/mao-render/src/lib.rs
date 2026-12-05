@@ -222,6 +222,10 @@ struct Globals {
     medium: [f32; 4],
     /// This frame's view and projection without the jitter, inverted (a sky pixel's way into the world).
     inverse_vp: [f32; 16],
+    /// The client's own storms ([`Scene::storm`]): x how hard it rains, y how thick the dust is, zw the wind (world x
+    /// and y, metres a second); and the storm's haze colour (as light, lit by the day) with w the ground's height.
+    storm: [f32; 4],
+    storm_haze: [f32; 4],
 }
 
 /// How brightly the water glows in full sun under the client's own underwater look, against the original's fog colour
@@ -618,8 +622,26 @@ pub struct Scene {
     /// A lightning strike's flash lighting the world, the client's own (`globals.wgsl`'s `flash_light` and `sky_flash`):
     /// `None` when there is none, or with the original's lightning. Set by the caller every frame.
     pub flash: Option<Flash>,
+    /// The weather's storm round the eye under the client's own look (`globals.wgsl`'s storm part): the rain's wet
+    /// ground, splashes and haze, the dust's haze and dimmed sun. `None` with clear weather, or with the original's look.
+    /// Set by the caller every frame.
+    pub storm: Option<Storm>,
 }
 
+/// A storm's look on the world ([`Scene::storm`]), the client's own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Storm {
+    /// How hard it rains, 0 to 1: the ground's wetness, the splashes and the rain's haze.
+    pub rain: f32,
+    /// How thick the blown dust is, 0 to 1 (a sand storm or fallout): its haze, thickest low down, and the sun dimmed.
+    pub dust: f32,
+    /// The haze's colour, as light, already lit by the day.
+    pub haze: [f32; 3],
+    /// The wind over the ground (world x and y, metres a second): the haze's billows and the blowing sand move with it.
+    pub wind: [f32; 2],
+    /// The ground's height (world Z) round the eye, which the dust lies thickest on.
+    pub ground: f32,
+}
 /// A lightning strike's light on the world ([`Scene::flash`]): the ground, the buildings and the characters lit from
 /// where it struck, the whole sky brightened and glowing toward it.
 #[derive(Clone, Copy, Debug)]
@@ -2586,7 +2608,7 @@ impl Renderer {
         if std::env::var_os("MAO_PROFILE").is_some() && fn_started.elapsed() > std::time::Duration::from_millis(20) {
             eprintln!("[profile] upload whole {:?}", fn_started.elapsed());
         }
-        Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lights: Vec::new(), interior: false, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false, water_medium: None, flash: None }
+        Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lights: Vec::new(), interior: false, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false, water_medium: None, flash: None, storm: None }
     }
 
     fn depth_view(&mut self, gpu: &Gpu, size: (u32, u32), samples: u32) {
@@ -2817,6 +2839,9 @@ impl Renderer {
             inverse_vp: unjittered.inverse().to_cols_array(),
             flash: scene.flash.filter(|f| f.strength > 0.0).map_or([0.0; 4], |f| [f.colour[0] * f.strength, f.colour[1] * f.strength, f.colour[2] * f.strength, 1.0]),
             flash_at: scene.flash.map_or([0.0; 4], |f| [f.at.x, f.at.y, f.at.z, FLASH_REACH]),
+            // (no storm's look under water with the client's own look: the water hides it)
+            storm: scene.storm.filter(|_| medium.is_none()).map_or([0.0; 4], |s| [s.rain.clamp(0.0, 1.0), s.dust.clamp(0.0, 1.0), s.wind[0], s.wind[1]]),
+            storm_haze: scene.storm.map_or([0.0; 4], |s| [s.haze[0], s.haze[1], s.haze[2], s.ground]),
             view_proj: view_proj.to_cols_array(),
             current_vp: unjittered.to_cols_array(),
             previous_vp: previous_vp.to_cols_array(),

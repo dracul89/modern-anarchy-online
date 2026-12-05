@@ -98,6 +98,7 @@ mod fxs;
 mod icon;
 mod knowledge;
 mod precipitation;
+mod storms;
 mod lft;
 mod raid;
 mod help;

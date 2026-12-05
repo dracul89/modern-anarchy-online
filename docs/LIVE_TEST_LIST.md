@@ -1894,6 +1894,23 @@ Checked offline only: `MAO_STRIKE=<dx>,<dy>[,<seconds>[,soft]]` (or `ahead,<metr
 - [ ] Lightning shakes the view off: a strike close by no longer jolts the camera; on (the default) it does, as before
 - [ ] The frame rate under water is close to the frame rate above it (the shafts are marched per pixel)
 
+## Storms (2026-12-05)
+
+Checked offline only, with `mao-client map <pf> --image`, `MAO_WEATHER=<entry>:<value>,...` (`0:0.8,8:6` a downpour, `3:1,7:1` a sand storm, `4:1`, `5:1`, `6:1` the dust storm and the fallouts, `0:1,8:-2` snow) and `MAO_STORMS=original|modern` (the offline picture now shows the weather's fog for both, as the game does). The live storms come from the weather the server sends; Mort and the deserts have sand storms, the fallout comes in the wastelands.
+
+- [ ] Rain (Storms: Modern): dense streaks slanting with the wind round you and curtains of rain in the distance; far hills and buildings grey out; the ground, roofs and roads darken and gleam at a low angle; puddles only on flat ground near you, with rings and small splashes; the sea is roughened
+- [ ] Walk and turn in the rain: the streaks stay round you, no gap or edge of a box shows, none of them pop in or out at once
+- [ ] A sand storm (Mort, or another desert): the distance swallowed in billowing sand-coloured dust, thickest at the ground; sand streams over the ground in gusts; the sun a dim glow; with storm particles on, grit racing low along the wind and big soft billows driven past
+- [ ] The dust storm and the red and green fallout: the haze in its colour, ash drifting down (with storm particles on)
+- [ ] Storm particles off (`UseStormParticles`): no grit, ash or billows; the rain, the snow and the hazes stay, as the original's rain and tints do
+- [ ] Snow: flakes drifting down and a white haze; no wet ground
+- [ ] A storm at night: the hazes darken with the day; the rain is faint, not glowing
+- [ ] Indoors (a shop, a dungeon) while it storms outside: no rain, haze or wet floors inside
+- [ ] Under water while it rains above: the under-water look as before, no storm haze
+- [ ] Storms: Original (settings, launcher, `/setoption storms original`): the original's lines, screen tints and fogs as before; switching takes effect at once, and back to Modern
+- [ ] The frame rate in a downpour and in a sand storm with storm particles on is close to the frame rate in clear weather (about ten thousand streaks, a few hundred motes)
+- [ ] With a thunderstorm (Lightning: Modern) the strikes still light the world through the rain's haze
+
 ## Lighting in shops and dungeons (2026-12-05)
 
 Checked offline with `mao-client map <pf> --image` and `MAO_LIGHTING=original|modern` (the clan shop 1180, the Condemned Subway 127, Newland's plaza at `MAO_DAYLIGHT=0.1`); `MAO_LAMPS_LIST=1` lists the lamps found and where they fall on the picture, `MAO_LAMP_GAIN=<times>` makes them stronger to see their reach.

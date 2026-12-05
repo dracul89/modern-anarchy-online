@@ -112,6 +112,12 @@ fn fogged(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let near = globals.eye.w;
     let fog = clamp((distance(world, globals.eye.xyz) - near) / max(far - near, 1.0), 0.0, 1.0);
     let amount = fog * globals.fog.w;
+    // (the client's own storms: their haze too)
+    if storm_on() && !under_water() {
+        let to = world - globals.eye.xyz;
+        let haze = storm_haze(to / max(length(to), 0.001), length(to));
+        return mix(fogged_by(colour, amount), haze.rgb, haze.a);
+    }
     return fogged_by(colour, amount);
 }
 
@@ -220,6 +226,11 @@ fn modern_sky(dir: vec3<f32>) -> vec3<f32> {
     if scripted() {
         sky = shown_to_light(globals.horizon.rgb);
     }
+    // (the client's own storms: the sky mirrored under their haze)
+    if storm_on() {
+        let haze = storm_sky_haze(vec3<f32>(dir.xy, max(dir.z, 0.02)));
+        return mix(fogged_by(sky, globals.fog.w * (1.0 - smoothstep(0.5, 1.0, t))), haze.rgb, haze.a);
+    }
     return fogged_by(sky, globals.fog.w * (1.0 - smoothstep(0.5, 1.0, t)));
 }
 
@@ -324,7 +335,15 @@ fn fs_water_modern(in: LiquidOut) -> @location(0) vec4<f32> {
     }
     let fall_tex = textureSample(water_tex, liquid_samp, xy / 40.0 - liquid.phases.y * 4.0 * down).rgb;
     let calm = liquid.modern.y / (1.0 + eye_distance / 120.0);
-    let tilt = (a.xy / max(a.z, 0.2) + b.xy / max(b.z, 0.2) * 0.7 + c.xy / max(c.z, 0.2) * 1.4) * 0.22 * calm;
+    var tilt = (a.xy / max(a.z, 0.2) + b.xy / max(b.z, 0.2) * 0.7 + c.xy / max(c.z, 0.2) * 1.4) * 0.22 * calm;
+    // (the client's own storms: the rain's rings spreading on the water near the eye, and the whole surface roughened)
+    if globals.storm.x > 0.001 && surface.z > 0.9 {
+        let near = 1.0 - smoothstep(12.0, 40.0, eye_distance);
+        if near > 0.0 {
+            tilt = tilt + rain_drops(xy, globals.player.w).xy * 0.5 * near;
+        }
+        tilt = tilt + b.xy * 0.25 * globals.storm.x;
+    }
     // (the bent normal in the surface's own frame, so a falling sheet's waves lie along it)
     var across = cross(surface, vec3<f32>(0.0, 1.0, 0.0));
     if length(across) < 0.01 {
@@ -385,7 +404,11 @@ fn fs_water_modern(in: LiquidOut) -> @location(0) vec4<f32> {
     // The glint: the water light off the waves, a sharp sun and a broad sheen.
     let h = normalize(l + v);
     let nh = max(dot(n, h), 0.0);
-    let glint = liquid.specular.rgb * (pow(nh, 700.0) * 3.0 + pow(nh, 90.0) * 0.3) * select(0.0, 1.0, l.z > -0.05);
+    var glint = liquid.specular.rgb * (pow(nh, 700.0) * 3.0 + pow(nh, 90.0) * 0.3) * select(0.0, 1.0, l.z > -0.05);
+    // (the client's own storms: the sun hidden by the rain's clouds or the dust)
+    if storm_on() {
+        glint = glint * storm_sun() * (1.0 - storm_sky_haze(normalize(globals.light.xyz)).a);
+    }
     // The foam: broken patches along the shallows, worn into the noise, and the white water down a falling sheet (the
     // original's texture running down it as streaks).
     let shallow = 1.0 - clamp(depth_below / 0.7, 0.0, 1.0);

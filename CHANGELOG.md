@@ -22,6 +22,21 @@ For trying weather in the game: `/fxscript strike [metres] [count]` makes lightn
 `/fxscript storm` (or `storm off`) holds a thunderstorm, `/fxscript weather <entry>:<value>,...` (or `off`) holds the
 weather by hand, and `/fxscript test` lists these.
 
+### Storms
+
+Storms now look like storms (Settings and the launcher: "Storms", Modern by default; Original keeps the original's
+lines, tints and fogs). A downpour fills the air with streaks of rain slanting with the wind, curtains of rain drift
+through the distance, and the world goes grey behind them; the ground and the roofs turn dark and wet, puddles gather on
+the flat with rings where the drops land, and the sea is roughened. Sand storms, dust storms and the red and green
+fallout swallow the world in billowing dust of their colour, thickest at the ground, with sand streaming over it in
+gusts and the sun dimmed to a glow; grit races low along the wind in a sand storm and ash drifts down in the others
+(these follow the storm-particles setting, as the original's storm lines do). Snow falls as flakes in a white haze.
+
+### Not yet seen in a live game
+
+The storms were checked in offline pictures only (rain, the four storms and snow, by day and night); how they play,
+how fast they draw and how the wind's gusts feel in a played game is not yet known.
+
 ## 0.1.19 (2026-12-05)
 
 A modern look under water, with light rippling over the sea floor and shafts of sunlight slanting down through it; and

@@ -634,8 +634,34 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         eprintln!("strike: {} shells, {} vertices", shells.len(), shells.iter().map(|s| s.vertices.len()).sum::<usize>());
         scene.shells.extend(shells);
     }
-    // `MAO_WEATHER=<entry>:<value>,…`: the weather's rain, snow or storms as they stand after two seconds of frames.
-    if let Some(v) = crate::precipitation::forced() {
+    // `MAO_WEATHER=<entry>:<value>,…`: the weather's rain, snow or storms as they stand after two seconds of frames, and
+    // their fog (as the live client gathers it, `environment::compute`); `MAO_STORMS=original|modern` their look (modern
+    // without).
+    let modern_storms = std::env::var("MAO_STORMS").ok().and_then(|v| crate::settings::modern_look(&v)).unwrap_or(true);
+    if let Some(v) = crate::precipitation::forced().filter(|_| !scene.under_water) {
+        if let Some((colour, density)) = crate::environment::compute(&[], None, [0.0; 3], 1, 0.0, scene.daylight).fog {
+            scene.area_fog = crate::environment::add_fog(scene.area_fog, colour, density, 1.0);
+            if scene.fog.1 > 1.0e8 {
+                scene.fog = fog_for(1800.0);
+            }
+        }
+        if modern_storms {
+            let (eye, forward) = (camera.eye(), (camera.target - camera.eye()).normalize_or_zero());
+            let mut storms = crate::storms::Storms::default();
+            let mut frame = None;
+            for _ in 0..120 {
+                frame = Some(storms.advance(&v, eye, forward, [1.5, 0.5], scene.daylight, camera.target.z, true, 1.0 / 60.0));
+            }
+            let frame = frame.unwrap();
+            for (id, texture) in crate::storms::sheets() {
+                renderer.add_sprite(&gpu, id, &texture);
+            }
+            eprintln!("storms: {:?}, {} shells' corners", frame.storm, frame.shells.iter().map(|s| s.vertices.len()).sum::<usize>());
+            scene.storm = frame.storm;
+            scene.shells.extend(frame.shells);
+        }
+    }
+    if let Some(v) = crate::precipitation::forced().filter(|_| !modern_storms) {
         let (eye, forward) = (camera.eye(), (camera.target - camera.eye()).normalize_or_zero());
         let mut fx = crate::precipitation::WeatherFx::default();
         let mut sheets = Vec::new();
@@ -949,6 +975,8 @@ struct App {
     wind_at: std::time::Instant,
     /// The weather's rain, snow and storm lines and the storms' tints (`precipitation.rs`).
     weather_fx: crate::precipitation::WeatherFx,
+    /// The client's own storms in its place (`storms.rs`), under the "Modern" storms setting.
+    storms: crate::storms::Storms,
     /// The client's own underwater look's silt and breath bubbles (`underwater.rs`).
     underwater: crate::underwater::Underwater,
     /// When the performance overlay last asked the renderer how much graphics memory it holds.
@@ -1333,7 +1361,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -3342,7 +3370,21 @@ impl ApplicationHandler for App {
                     }
                     // (the weather's rain or snow and its storms round the eye, outdoors: `Environment_t`'s frame. The
                     // storms' lines follow the `UseStormParticles` preference; the rain and the storms' tints follow none.)
-                    if self.ground.is_some() {
+                    // (under the "Modern" storms setting, the client's own storms in their place: `storms.rs`)
+                    w.scene.storm = None;
+                    if self.ground.is_some() && self.settings.modern_storms {
+                        let (eye, forward) = (w.camera.eye(), (w.camera.target - w.camera.eye()).normalize_or_zero());
+                        let wind = self.wind.now();
+                        let ground = w.scene.player.map_or(eye.z - 1.7, |p| p.z);
+                        let storm = self.storms.frame(&self.environment.weather, eye, forward, [wind[0], wind[1]], self.daylight, ground, crate::prefs::on("UseStormParticles"));
+                        if !storm.shells.is_empty() && !w.renderer.has_sprite(crate::storms::STREAK_SHEET) {
+                            for (id, texture) in crate::storms::sheets() {
+                                w.renderer.add_sprite(&w.gpu, id, &texture);
+                            }
+                        }
+                        w.scene.storm = storm.storm;
+                        shells.extend(storm.shells);
+                    } else if self.ground.is_some() {
                         let (eye, forward) = (w.camera.eye(), (w.camera.target - w.camera.eye()).normalize_or_zero());
                         let wind = self.wind.now();
                         let sheets = self.weather_fx.frame(&self.environment.weather, [eye.x, eye.z, eye.y], [forward.x, forward.z, forward.y], [wind[0], wind[2], wind[1]], self.daylight, crate::prefs::on("UseStormParticles"));

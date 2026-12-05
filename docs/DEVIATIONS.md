@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 163 | 64 | 27 | 39 | 31 | 2 | **0** |
+| **medium** | 164 | 64 | 27 | 39 | 31 | 3 | **0** |
 | **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
-| **all** | 945 | 342 | 80 | 433 | 87 | 3 | **0** |
+| **all** | 946 | 342 | 80 | 433 | 87 | 4 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 199 | 47 | 13 | 125 | 11 | 3 | **0** |
+| Rendering and world (`RND`) | 200 | 47 | 13 | 125 | 11 | 4 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 16 | 198 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 17 | 199 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 119 | 942 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 120 | 943 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9030,6 +9030,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: the names `strike`, `storm`, `weather` and `test`, which no script of the game has, are the client's own (`crate::fxtest`): `/fxscript strike [metres] [count]` makes lightning strike that far ahead of the camera (150 by default), with its thunder; `/fxscript storm [off]` holds the weather at a thunderstorm (`precipitation::hold`), or lets it go; `/fxscript weather <entry>:<value>,… | off` holds the weather table's entries by hand, as `MAO_WEATHER` does for a picture; `/fxscript test` lists them. The chat says what each did. Any other name is a script, as before
 - A player notices: nothing unless they type them
 - Where: `crates/mao-client/src/fxtest.rs`; `crates/mao-client/src/chatwindow.rs`; `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/precipitation.rs` (`hold`, `forced`)
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-200` Modern storms: heavy rain, sand storms, dust storms and fallout drawn as real ones
+
+- ADDITION, medium
+- Original: the weather's rain or snow (entry 0) is `VisualRain_t`'s 350 one-frame lines in a box of 15 round the camera, blue-grey or grey by the cold (entry 8); each of the four storms (entries 3 to 6: the sand storm, the dark dust storm, the red and the green fallout) is the same box of lines in its colour, barely falling, blown by the wind, shown only with `UseStormParticles`, plus a flickering tint over the screen (`VisualFader_t`); all of them add a linear fog in their colour (`environment.rs`). Nothing on the ground changes, the sun is not dimmed, and nothing falls or blows outside the box
+- Client: under "Storms: Modern" (the default; `storms.rs`, `mao_render::Scene::storm`, the storm part of `globals.wgsl`) the same weather entries are drawn as the client's own storms. Rain: up to about ten thousand streaks in three layers round the eye (6, 16 and 36 m), each as long as a drop falls in a thirtieth of a second, slanted by the wind and its gusts, lit by the sky; tall curtains of rain drifting through the middle distance; the ground and what faces up wet (darker, glossy at grazing angles), puddles on the flat with rings spreading where the drops land and splashes near the eye, the modern water roughened and ringed; a grey haze in drifting curtains that swallows the distance; the sun's light mostly taken. Blown dust (the four storms, in colours drawn from the original's: sand, grey-brown, rust red, sickly green): a haze thickest at the ground that billows with the wind; sand streaming over the ground in gusting snakes; the sun dimmed to its glow and its light tinted, the sky's light tinted; grit racing along the wind low over the ground in the sand storm, flakes of ash drifting down in the dust storm and the fallouts, great soft billows of dust driven past. Snow falls as flakes with a white haze. The storms' wind is the weather's own, never less than 12 m/s in a full sand storm and 2 m/s in rain. The original's lines, tints and fogs are not drawn over them (the fog is kept: the haze is added to it). The grit, ash and billows follow `UseStormParticles` as the original's storm lines do; the rain, the snow and the hazes follow nothing, as the original's rain and tints. "Storms: Original" (launcher, settings window, `/setoption storms original`) draws the original's lines, tints and fogs exactly as before
+- A player notices: a downpour that looks like one (dense rain, wet streets, puddles, the distance gone grey), and sand storms and fallout that swallow the world in moving dust instead of a coloured screen with sparse lines
+- Where: `crates/mao-client/src/storms.rs:1`; `crates/mao-render/src/globals.wgsl` (the storm part); `crates/mao-render/src/mesh.wgsl`; `crates/mao-render/src/liquid.wgsl`; `crates/mao-render/src/particle.wgsl`; `crates/mao-render/src/lib.rs` (`Storm`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music
