@@ -50,6 +50,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - New: a modern look for water. Lakes, rivers and seas now mirror the sky and what stands around them (more so the flatter you look across them), show the bed through the shallows and fade to the water's own colour with depth, catch the sun on their waves, and break into a little foam where they meet the shore; waterfalls run as streaked white water. The water's places, colours, light and flow are the original's. The original's look is kept as a setting (Water: Original); under water it is always drawn the original's way
 - New: a modern look for smoke and steam. Chimney smoke, spreading smoke and the vents' steam keep the original's places, sizes, colours and timings, but each puff is now a soft, billowing shape shaded by the sun across itself, and fades where it meets the ground, a wall or the stack it leaves instead of being cut off by it; steam glows where the sun shines through it. Setting: Smoke and steam (Modern or Original)
 
+### Zoning
+
+- Changed: zoning takes about half as long into a new place and a tenth as long into one already visited this session (timed offline, playfield read to first frame: Newland City 1.5 s to 0.9 s, Nascense Frontier 2.2 s to 1.0 s, Jobe Research 1.6 s to 0.4 s, Borealis 1.0 s to 0.4 s, back to Newland City 1.0 s to 0.1 s). The textures already on the graphics card are no longer decoded and packed again, the collision surfaces are read while the textures are decoded and filled in far quicker, the map's ground picture is made beside the playfield instead of after it, and the window's upload hands its work to every core. What is drawn is the same, pixel for pixel
+
 ### Settings
 
 - Fixed: after importing the original client's preferences, most characters started with the default screen layout instead of their windows, docks, chat windows and shortcut bars from the original. The original keeps a character's layout in its account's folder (older versions kept it in a shared "derived" folder), and only that older place was looked in

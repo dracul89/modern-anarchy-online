@@ -69,6 +69,7 @@ mod planetmaps;
 mod planetwindow;
 mod screenshot;
 mod prof;
+mod zonetime;
 mod vehicle;
 mod charinfo;
 mod chat_commands;
@@ -199,6 +200,8 @@ fn playfield_number(text: &str) -> Option<u32> {
     }
 }
 
+static DECODE_NS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
 /// The textures of a game, decoded on request.
 pub struct Textures {
     db: Arc<ResourceDatabase>,
@@ -270,12 +273,25 @@ impl Textures {
 
     /// Decodes the textures a model uses on every core, so the upload that follows (on the thread that owns the window) only has to hand
     /// them to the graphics card; decoding them one by one there froze the window for a second or more on a big playfield.
+    ///
+    /// A texture the renderer was handed before is left out: the renderer keeps every texture it was given, so the upload
+    /// never asks for it again (a zoning decoded and packed all of a playfield's textures again, those shared with the
+    /// last playfield and a playfield visited before too: 0.3 s of Newland City's 0.4 s on coming back to it).
     pub fn prefetch(&self, model: &Model) {
         let mut wanted: Vec<(u32, u32)> = model.parts.iter().filter_map(|p| p.material.textures.first().copied()).collect();
         wanted.sort_unstable();
         wanted.dedup();
-        wanted.retain(|k| !self.ready.lock().unwrap().contains_key(k));
+        {
+            let (handed, ready) = (self.handed.lock().unwrap(), self.ready.lock().unwrap());
+            wanted.retain(|k| !handed.contains(k) && !ready.contains_key(k));
+        }
+        profile!("[profile] prefetch: {} textures to decode", wanted.len());
         self.decode_ahead(&wanted);
+    }
+
+    /// The textures decoded ahead and not taken yet (`zonetime`).
+    pub fn waiting(&self) -> usize {
+        self.ready.lock().unwrap().len()
     }
 
     /// Decodes ahead, as [`Textures::prefetch`] does, only the textures of a model that the renderer was never handed and
@@ -294,6 +310,11 @@ impl Textures {
         wanted.len()
     }
 
+    /// (`MAO_PROFILE`: the decoding's thread time, the levels' and the blocks')
+    pub fn decode_times() -> [f64; 3] {
+        DECODE_NS.each_ref().map(|n| n.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6)
+    }
+
     /// Decodes these textures with their mip levels, and their blocks for the card (`mao_render::pack`), on every core into
     /// the ready ones.
     fn decode_ahead(&self, wanted: &[(u32, u32)]) {
@@ -307,7 +328,16 @@ impl Textures {
                 scope.spawn(|| loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&(kind, instance)) = wanted.get(i) else { break };
-                    let texture = self.get(kind, instance).map(Texture::with_mips).map(mao_render::pack);
+                    let t0 = std::time::Instant::now();
+                    let texture = self.get(kind, instance);
+                    let t1 = std::time::Instant::now();
+                    let texture = texture.map(Texture::with_mips);
+                    let t2 = std::time::Instant::now();
+                    let texture = texture.map(mao_render::pack);
+                    let t3 = std::time::Instant::now();
+                    DECODE_NS[0].fetch_add((t1 - t0).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+                    DECODE_NS[1].fetch_add((t2 - t1).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+                    DECODE_NS[2].fetch_add((t3 - t2).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
                     self.ready.lock().unwrap().insert((kind, instance), texture);
                 });
             }

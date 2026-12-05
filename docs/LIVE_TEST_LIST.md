@@ -1860,3 +1860,13 @@ are about real key and button timing). One character unless said.
 - [ ] Where the theme can be switched while the login, character select or limbo screen is up: the screen takes the new skin at once and a typed user name and password stay (if no switch reaches those screens, they simply open in the theme picked)
 - [ ] Under aou_slim_cni (and aou_cyt, aou_translucent) the chat window's closed tabs (Combat, Chat) read in light grey; under original and built-in they stay black on the lighter tabs
 - [ ] The compass stays at the screen's middle after switching between skins whose compass frames differ (original <-> AOU_CYT); a compass you dragged elsewhere keeps its middle where you put it
+
+## Zoning times (2026-12-05)
+
+Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfields entered in turn on a headless card, stage by stage; `MAO_PROFILE=1` for the stages within). Live, with `MAO_PROFILE=1`, the log's `[profile] area`, `surfaces of` and `upload` lines give the same stages.
+
+- [ ] Zone through a few whom-pahs (Newland City, Omni-1 Entertainment, Borealis): the loading picture stays up for about half as long as before; the new playfield looks the same as before (ground, buildings, water, the map's ground picture)
+- [ ] Go back to a playfield visited earlier in the session: the zoning is short (offline 0.1 to 0.2 s once the server has answered)
+- [ ] Into a shop and a mission or dungeon and out again: walls, floors and doors as before; walking into walls and up ramps as before (the collision is built the same, only quicker)
+- [ ] Into the Shadowlands (Nascense, Jobe): no stutter in the first seconds after the loading picture goes, and walking and the camera's lines of sight work as before
+- [ ] A city with houses: the houses are there after the zoning, as before

@@ -5,7 +5,6 @@
 //! in place of the trees (the same answers: the first front face along a
 //! segment, the first upward face below a point). Game coordinates, y up.
 
-use std::collections::HashMap;
 
 use crate::collision::Triangle;
 
@@ -94,9 +93,9 @@ impl Record {
 #[derive(Debug, Default)]
 pub struct Zones {
     records: Vec<Record>,
-    grid: HashMap<(i32, i32), Vec<u32>>,
+    grid: crate::collision::CellMap<Vec<u32>>,
     /// An interior's room cells on the ground plane (min x, min z, max x, max z), by the grid's cells: none outdoors.
-    rooms: Option<HashMap<(i32, i32), Vec<[f32; 4]>>>,
+    rooms: Option<crate::collision::CellMap<Vec<[f32; 4]>>>,
 }
 
 const CELL: f32 = 4.0;
@@ -126,7 +125,7 @@ impl Zones {
 
     /// Adds an interior's room cells ([`crate::rooms::floor_cells`]).
     pub fn add_rooms(&mut self, cells: &[[f32; 4]]) {
-        let rooms = self.rooms.get_or_insert_with(HashMap::new);
+        let rooms = self.rooms.get_or_insert_with(Default::default);
         for c in cells {
             for cx in cell(c[0])..=cell(c[2]) {
                 for cz in cell(c[1])..=cell(c[3]) {

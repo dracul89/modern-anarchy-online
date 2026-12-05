@@ -1459,7 +1459,7 @@ fn door_sound_pair(db: &ResourceDatabase, template: u32) -> (u32, u32) {
 }
 
 /// The sounds of a playfield's own doors (its dynel table's), by the door's number.
-fn table_door_sounds(db: &ResourceDatabase, playfield: u32) -> BTreeMap<u8, (u32, u32)> {
+pub(crate) fn table_door_sounds(db: &ResourceDatabase, playfield: u32) -> BTreeMap<u8, (u32, u32)> {
     let Some(object) = db.get(mao_formats::resource::Id { kind: mao_formats::dynels::KIND, instance: playfield }).ok().flatten() else { return Default::default() };
     let mut pairs: std::collections::HashMap<u32, (u32, u32)> = std::collections::HashMap::new();
     mao_formats::dynels::parse(&object).into_iter().filter(|d| d.kind == 0xc748).map(|d| ((d.instance >> 16) as u8, *pairs.entry(d.template).or_insert_with(|| door_sound_pair(db, d.template)))).collect()
@@ -8068,7 +8068,7 @@ pub(crate) fn ride_preview(db: Arc<ResourceDatabase>, breed: u8, sex: u8, nano: 
 const GRID_TEMPLATE: u32 = 0x1863e;
 
 /// `PlayfieldAnarchy_t::IsGrid` (0x101222d7): the playfield's first area is named "Grid".
-fn is_grid(areas: &[mao_formats::areas::Area]) -> bool {
+pub(crate) fn is_grid(areas: &[mao_formats::areas::Area]) -> bool {
     areas.first().is_some_and(|a| a.name.eq_ignore_ascii_case("Grid"))
 }
 
@@ -8491,12 +8491,22 @@ fn zone_surfaces(db: &ResourceDatabase, playfield: u32) -> (Option<mao_formats::
             .collect(),
         None => ids.into_iter().map(|i| (i, None)).collect(),
     };
-    for (id, moved) in copies {
-        let Some(mut surface) = db.get(id).ok().flatten().and_then(|o| mao_formats::surface::parse(&o)) else {
+    let began = Instant::now();
+    // The zones read and parsed on several cores, each kept in the list's order; then their triangles added to the
+    // vehicle's records and to the camera's collision, each on a thread of its own (the same records and collision, in
+    // the same order, as one after another: a zoning into Jobe Research spent 0.9 s on it).
+    let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(8).min(copies.len()).max(1);
+    let parsed: Vec<Option<mao_formats::surface::Surface>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = copies.chunks(copies.len().div_ceil(workers).max(1)).map(|chunk| scope.spawn(move || chunk.iter().map(|(id, _)| db.get(*id).ok().flatten().and_then(|o| mao_formats::surface::parse(&o))).collect::<Vec<_>>())).collect();
+        handles.into_iter().flat_map(|h| h.join().expect("a surfaces' thread")).collect()
+    });
+    let mut kept = Vec::new();
+    for ((_, moved), parsed) in copies.iter().zip(parsed) {
+        let Some(mut surface) = parsed else {
             failed += 1;
             continue;
         };
-        if let Some((from, to)) = &moved {
+        if let Some((from, to)) = moved {
             for t in &mut surface.triangles {
                 for v in t.iter_mut() {
                     *v = mao_formats::rooms::move_between(from, to, *v);
@@ -8506,22 +8516,32 @@ fn zone_surfaces(db: &ResourceDatabase, playfield: u32) -> (Option<mao_formats::
         }
         zones += 1;
         teleportals.extend(surface.teleportal);
-        // (as they are for the vehicle; the game's y up, the viewer's z, for the old tests)
-        records.add(&surface.triangles);
-        for t in surface.triangles {
-            collision.add(t.map(|v| [v[0], v[2], v[1]]));
-        }
+        kept.push(surface.triangles);
     }
     if failed > 0 {
         eprintln!("playfield {playfield}: {failed} collision surfaces could not be read");
     }
     // (an interior's floors are its rooms' tile-map heights, not in the surfaces: `n3RoomSurface_t`)
-    if zones > 0
-        && let Some((floors, cells)) = crate::room_floors(db, playfield)
-    {
-        records.add(&floors);
-        records.add_rooms(&cells);
-    }
+    let floors = if zones > 0 { crate::room_floors(db, playfield) } else { None };
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            // (as they are for the vehicle)
+            for triangles in &kept {
+                records.add(triangles);
+            }
+            if let Some((floors, cells)) = &floors {
+                records.add(floors);
+                records.add_rooms(cells);
+            }
+        });
+        // (the game's y up, the viewer's z, for the old tests)
+        for triangles in &kept {
+            for t in triangles {
+                collision.add(t.map(|v| [v[0], v[2], v[1]]));
+            }
+        }
+    });
+    profile!("[profile] surfaces of {playfield}: {:?}", began.elapsed());
     ((zones > 0).then_some(collision), teleportals, (zones > 0).then(|| Arc::new(records)))
 }
 
@@ -8662,23 +8682,28 @@ pub(crate) fn load_area_with(game: &str, db: &Arc<ResourceDatabase>, playfield: 
     } else {
         ground_parts
     };
-    // Trigger areas are walked into, not blocked by: whompah entrances, doors and gates.
-    let passable = passable_parts(db, &part_mesh);
     let before_collision = started.elapsed();
     // (the textures are decoded once, on every core, for the upload and for the collision's opacity check)
     let own_textures;
     let textures = match prefetch {
-        Some(textures) => {
-            textures.prefetch(&scene);
-            profile!("[profile] area {playfield}: textures decoded {:?}", started.elapsed());
-            textures
-        }
+        Some(textures) => textures,
         None => {
             own_textures = crate::Textures::new(db.clone());
             &own_textures
         }
     };
-    let (surfaces, teleportals, zones) = zone_surfaces(db, playfield);
+    // The zones' surfaces are read on a thread of their own while the textures are decoded: neither needs the other, and
+    // each was a large part of a zoning in turn (Nascense Frontier: 0.45 s of surfaces after 0.8 s of textures).
+    // Trigger areas are walked into, not blocked by: whompah entrances, doors and gates.
+    let ((surfaces, teleportals, zones), passable) = std::thread::scope(|scope| {
+        let surfaces = scope.spawn(|| zone_surfaces(db, playfield));
+        let passable = scope.spawn(|| passable_parts(db, &part_mesh));
+        if prefetch.is_some() {
+            textures.prefetch(&scene);
+            profile!("[profile] area {playfield}: textures decoded {:?} (thread ms: decode, levels, blocks {:?})", started.elapsed(), crate::Textures::decode_times());
+        }
+        (surfaces.join().expect("the surfaces' thread"), passable.join().expect("the passable parts' thread"))
+    });
     let surfaces = surfaces.filter(|_| !std::env::var("MAO_VISUAL_COLLISION").is_ok_and(|v| v == "1"));
     let collision = match surfaces {
         Some(c) => {
@@ -9596,9 +9621,11 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
         let mut last_overlay = Instant::now() - Duration::from_secs(1);
         // The map: fog of war revealed as the character walks (see `automap`).
         // (the playfield's map picture: the ground's tile textures from above, `automap::ground_picture`)
+        // (the ground tiles' blocks, kept from one playfield to the next: `automap::TileBlocks`)
+        let tile_blocks = crate::automap::TileBlocks::default();
         let ground_of = |terrain: Option<&mao_formats::terrain::Terrain>| {
             let began = Instant::now();
-            let ground = terrain.map(|t| crate::automap::ground_picture(t, |instance| gear_textures.get(0xf6966, instance).map(|t| (t.width as usize, t.height as usize, t.rgba))));
+            let ground = terrain.map(|t| crate::automap::ground_picture_with(t, |instance| gear_textures.get(0xf6966, instance).map(|t| (t.width as usize, t.height as usize, t.rgba)), &tile_blocks));
             if let (Some(g), true) = (&ground, std::env::var_os("MAO_PROFILE").is_some()) {
                 eprintln!("profile: the map's ground picture, {} by {}, took {:.0} ms", g.size[0], g.size[1], began.elapsed().as_secs_f32() * 1000.0);
             }
@@ -10111,7 +10138,14 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         }
                     }
                     pending_location = Some(names.get(&playfield).cloned().unwrap_or_else(|| format!("playfield {playfield}")));
-                    match load_area_with(&game_dir, &thread_db, playfield, Some(&thread_textures)) {
+                    // (the map's ground picture made from the ground alone, on a thread of its own while the playfield is
+                    // read: made after it, it held the new playfield back from the window by 0.05 to 0.8 s)
+                    let (loaded, ground) = std::thread::scope(|scope| {
+                        let ground = scope.spawn(|| crate::load_terrain_data(&thread_db, playfield).ok().and_then(|t| ground_of(Some(&t))));
+                        let loaded = load_area_with(&game_dir, &thread_db, playfield, Some(&thread_textures));
+                        (loaded, ground.join().expect("the map's ground picture"))
+                    });
+                    match loaded {
                         Ok(area) => {
                             (terrain, collision, teleportals, zones) = (area.terrain, Arc::new(area.collision), area.teleportals, area.zones);
                             interior = area.interior.clone();
@@ -10159,7 +10193,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     }
                     position = arrival;
                     offset = ground_offset(&terrain, arrival);
-                    map = crate::automap::MapBuilder::new(terrain.as_deref(), arrival, playfield).with_ground(ground_of(terrain.as_deref()));
+                    map = crate::automap::MapBuilder::new(terrain.as_deref(), arrival, playfield).with_ground(ground.filter(|_| terrain.is_some()));
                     pending_map = None;
                     base = arrival[1];
                     airborne = false;
@@ -13875,6 +13909,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             eprintln!("{} frames in {:?}", (seconds * 60.0) as usize, started.elapsed());
             Ok(())
+        }
+        // `net <game dir> zonetime <playfield>...`: zone changes timed stage by stage, offline (`zonetime.rs`).
+        [game, word, playfields @ ..] if word == "zonetime" && !playfields.is_empty() => {
+            let list: Vec<u32> = playfields.iter().map(|p| p.parse().map_err(|_| format!("bad playfield {p}"))).collect::<Result<_, _>>()?;
+            crate::zonetime::run(game, &list).map(|_| ())
         }
         // `net <game dir> area <playfield>`: load a playfield as the live client does on zoning, and time it.
         [game, word, pf] if word == "area" => {

@@ -84,32 +84,90 @@ impl Texture {
 
 /// The image followed by its mip levels, and how many levels that is.
 pub fn mip_chain(image: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
-    let mut data = image.to_vec();
+    // (each level the mean of 2 by 2 pixels of the one before, rounded, an odd edge's last row or column taken twice; the
+    // rows read as slices and the whole chain's room taken at once: the same bytes as a pixel at a time, which a zoning's
+    // texture decoding spent a sixth of its time on)
     let (mut w, mut h) = (width as usize, height as usize);
+    let mut room = image.len();
+    let (mut lw, mut lh) = (w, h);
+    while lw > 1 || lh > 1 {
+        (lw, lh) = ((lw / 2).max(1), (lh / 2).max(1));
+        room += lw * lh * 4;
+    }
+    let mut data = Vec::with_capacity(room);
+    data.extend_from_slice(image);
     let mut level_start = 0;
     let mut levels = 1;
     while w > 1 || h > 1 {
         let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-        let mut next = Vec::with_capacity(nw * nh * 4);
+        let next_start = data.len();
+        data.resize(next_start + nw * nh * 4, 0);
+        let (before, next) = data.split_at_mut(next_start);
+        let level = &before[level_start..];
         for y in 0..nh {
+            let (y0, y1) = ((y * 2).min(h - 1), (y * 2 + 1).min(h - 1));
+            let (row0, row1) = (&level[y0 * w * 4..(y0 + 1) * w * 4], &level[y1 * w * 4..(y1 + 1) * w * 4]);
+            let out = &mut next[y * nw * 4..(y + 1) * nw * 4];
             for x in 0..nw {
-                let mut sum = [0u32; 4];
-                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
-                    let at = level_start + (sy * w + sx) * 4;
-                    for c in 0..4 {
-                        sum[c] += data[at + c] as u32;
-                    }
+                let (x0, x1) = ((x * 2).min(w - 1) * 4, (x * 2 + 1).min(w - 1) * 4);
+                for c in 0..4 {
+                    let sum = row0[x0 + c] as u32 + row0[x1 + c] as u32 + row1[x0 + c] as u32 + row1[x1 + c] as u32;
+                    out[x * 4 + c] = ((sum + 2) / 4) as u8;
                 }
-                next.extend(sum.map(|v| ((v + 2) / 4) as u8));
             }
         }
-        level_start = data.len();
-        data.extend_from_slice(&next);
+        level_start = next_start;
         (w, h) = (nw, nh);
         levels += 1;
     }
     (data, levels)
+}
+
+#[cfg(test)]
+mod mip_tests {
+    /// The chain as it was made a pixel at a time (before 2026-12-05): the quicker one must give the same bytes.
+    fn slow_chain(image: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
+        let mut data = image.to_vec();
+        let (mut w, mut h) = (width as usize, height as usize);
+        let mut level_start = 0;
+        let mut levels = 1;
+        while w > 1 || h > 1 {
+            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+            let mut next = Vec::with_capacity(nw * nh * 4);
+            for y in 0..nh {
+                for x in 0..nw {
+                    let mut sum = [0u32; 4];
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
+                        let at = level_start + (sy * w + sx) * 4;
+                        for c in 0..4 {
+                            sum[c] += data[at + c] as u32;
+                        }
+                    }
+                    next.extend(sum.map(|v| ((v + 2) / 4) as u8));
+                }
+            }
+            level_start = data.len();
+            data.extend_from_slice(&next);
+            (w, h) = (nw, nh);
+            levels += 1;
+        }
+        (data, levels)
+    }
+
+    #[test]
+    fn the_quick_chain_gives_the_same_bytes() {
+        let mut seed = 0x1234_5678u32;
+        for (w, h) in [(1, 1), (2, 2), (3, 5), (7, 1), (1, 9), (64, 64), (256, 128), (33, 17), (6, 10)] {
+            let image: Vec<u8> = (0..w * h * 4)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 24) as u8
+                })
+                .collect();
+            assert_eq!(super::mip_chain(&image, w, h), slow_chain(&image, w, h), "{w} by {h}");
+        }
+    }
 }
 
 /// The image file in a texture object's bytes, with its signature restored,
