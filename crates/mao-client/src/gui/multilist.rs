@@ -365,6 +365,10 @@ impl Rows {
             if let Some(slot) = skin.and_then(|s| s.get(name)) {
                 p.painter.image(slot.texture.id(), egui::Rect::from_center_size(cell.center(), slot.size * g.scale), uv, egui::Color32::WHITE);
             }
+            // (this client's own, WIN-181: a light layer under the icon on a skin whose slots are dark)
+            if let Some(lift) = skin.and_then(|s| s.slot_lift()) {
+                p.painter.rect_filled(cell.shrink(1.0), 3.0, lift);
+            }
         };
         // (the picture under the cells, at its own size, grown as the cells are)
         if let Some(bg) = g.background.as_deref().and_then(|n| skin.and_then(|s| s.get(n))) {

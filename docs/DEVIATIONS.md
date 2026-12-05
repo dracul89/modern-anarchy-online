@@ -409,6 +409,7 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - [x] `WIN-178` Web pages: loading page and 8 s / 30 s proxy time-outs **(kept by decision)**
 - [x] `WIN-179` Window icon is the client's own emblem on a slate square **(kept by decision)**
 - [x] `WIN-180` Windows that can be docked include ones the original does not dock **(removed 2026-11-25)**
+- [x] `WIN-181` Item slots get a light layer under dark skins (added 2026-12-05) **(kept by decision)**
 
 **Camera**
 
@@ -6725,6 +6726,17 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Recommendation (2026-11-19, overnight): Addition: recommend KEEP: docking more windows is an option a player chooses; the original's docked windows are docked by default as there.
 - Decided (2026-11-19): kept, as recommended (your answer: "Apply as recommended")
 - Done (2026-11-25, the click review's questions; the user: "Yes, as the original"): corrected and removed. The original docks by the mouse alone (a view's tab carried, FUN_1003c428; a rollup page taken up by the right button, FUN_100493f2; put down on the column, FUN_10049121): no button docks. Any `DockableView_c` can be a page, Faction, Stats, Friends and the mission windows among them, so docking those was no addition; the pet window is a plain window there and was one. The title's dock button is gone, Faction and Stats are dock views (`docks::VIEWS`: `faction_window`, `stat_window`), and a pet window kept as a page comes up free.
+
+#### `WIN-181` Item slots get a light layer under dark skins
+
+- ADDITION, medium (added by hand on 2026-12-05 from the user's player-comfort list, "group 2"; the file's counts are not moved for it)
+- Original: an item slot is its skin's slot picture as it is (`GFX_GUI_MULTILISTVIEW_SLOT_48_CLOSED` and the others, `UpdateBackgroundSurfaces` 0x101340ff, `ItemSlotView_c` FUN_10042af9), the icon straight over it.
+- Client: when the middle of the skin's 48 px closed slot is darker than 0.3 (the game's own Default slot is 0.5; AOU CYT and Slim 0.16, Translucent about 0.03) a layer of the slot's own hue is laid over each slot under the icon, its alpha bringing the middle to 0.4 (`skin::lift_for`, `Skin::slot_lift`): the item grids (inventory, bags, bank, loot, the wear pages), the single item slots (trade, mail, the market deposit, tradeskill) and, under items only, the shortcut bars. The game's own skin (original and built-in themes) is drawn as before, pixel for pixel.
+- A player notices: under AOU CYT, Slim and Translucent the slots are a lighter teal (or gold) and black item icons stand out; under the game's own skin nothing changes.
+- Where: `crates/mao-client/src/skin.rs` (`lift_for`, `centre_luma`, `Skin::slot_lift`); `crates/mao-client/src/gui/multilist.rs` (`paint_grid`); `crates/mao-client/src/gui/itemslot.rs`; `crates/mao-client/src/ui.rs` (the shortcut bars)
+- Decision: [ ] keep  [ ] remove
+- Asked for (2026-12-05): players in the ndGUI forum thread (posts 6 and 10-12) and the GoXYZ skin thread could not see black item icons on dark skins' slots; the user's player-comfort list asked for a lighter slot background under dark themes with the original's look kept. Branch fix/dark-slots.
+- Decided (2026-12-05): kept (your answer: "port WIN-181")
 
 ## Camera
 

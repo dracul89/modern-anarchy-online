@@ -2803,6 +2803,11 @@ fn shortcut_layer(ctx: &egui::Context, bars: &mut crate::shortcutbar::ShortcutBa
                 let cell = along(11.0 + 32.0 + 2.0 + slot as f32 * 36.0, 31.0, 31.0, 3.5);
                 if let Some(s) = &skin {
                     s.draw_in(&painter, "GFX_GUI_MULTILISTVIEW_SLOT_32_CLOSED", cell.expand(3.5), egui::Color32::WHITE);
+                    // (this client's own, WIN-181: a light layer under an item's icon on a skin whose slots are dark; an
+                    // empty cell and the opaque nano and action icons keep the skin's own look)
+                    if let Some(lift) = s.slot_lift().filter(|_| matches!(bars.shown(b, slot), Some(hotbar::Action::Item { .. }))) {
+                        painter.rect_filled(cell, 2.0, lift);
+                    }
                 } else {
                     painter.rect_filled(cell, 2.0, egui::Color32::from_black_alpha(140));
                 }
@@ -3004,6 +3009,10 @@ fn hotbar_layer(ctx: &egui::Context, bars: &mut Hotbars, gear: &mut GearWindow, 
                     match &skin {
                         Some(skin) => {
                             skin.draw_in(painter, if shown.is_some() { "GFX_GUI_MULTILISTVIEW_SLOT_32_CLOSED" } else { "GFX_GUI_MULTILISTVIEW_SLOT_32_OPEN" }, rect, egui::Color32::WHITE);
+                            // (this client's own, WIN-181: a light layer under an item's icon on a skin whose slots are dark)
+                            if let Some(lift) = skin.slot_lift().filter(|_| matches!(&shown, Some((hotbar::Action::Item { .. }, _, _)))) {
+                                painter.rect_filled(rect.shrink(4.0), 2.0, lift);
+                            }
                         }
                         None => {
                             painter.rect_filled(rect, 3.0, egui::Color32::from_black_alpha(140));

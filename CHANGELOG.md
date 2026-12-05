@@ -6,6 +6,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Item slots on dark skins
+
+- Under dark skins (AOU CYT, Slim and Translucent) item slots are a shade lighter under the icon, in the skin's own colour, so black items no longer vanish into them: the inventory, bags, bank, loot, the wear window, the trade, mail, market deposit and tradeskill slots, and items on the shortcut bars. The game's own skin looks as before
+
 ### Interface
 
 - Fixed: with Interface size set above or below 100%, the windows placed by themselves at the start (the compass, the target bars, the control center's pieces, the chat) were pushed to the right and bottom edges of the screen. They now stand where they do at 100%, only larger or smaller
