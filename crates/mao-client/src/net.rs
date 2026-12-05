@@ -1635,10 +1635,13 @@ impl World {
         let own = (crate::requirements::CHARACTER, self.own);
         let level = self.stats.get(&0x36).copied().unwrap_or(1);
         let without = off.map(|off| crate::derived::modifiers_without_by(db, &self.item_mods, off, level, self, own));
+        // (an item put on the social page, places 48 to 63, is judged by its body's and side's criteria only: FUN_100498ed
+        // passes the page down to the evaluator, `requirements::evaluate_told_on`)
+        let social = (0x30..0x40).contains(&to);
         if let Some(action) = actions.iter().find(|a| a.kind == if wield { 8 } else { 6 }) {
             let (met, told) = match &without {
-                Some(modifiers) => crate::requirements::evaluate_told(&action.criteria, own, &Stripped { world: self, modifiers: modifiers.clone() }),
-                None => crate::requirements::evaluate_told(&action.criteria, own, self),
+                Some(modifiers) => crate::requirements::evaluate_told_on(&action.criteria, own, &Stripped { world: self, modifiers: modifiers.clone() }, social),
+                None => crate::requirements::evaluate_told_on(&action.criteria, own, self, social),
             };
             if met == Ok(false) {
                 let mut says: Vec<Say> = told.into_iter().map(Say::Told).collect();
@@ -7987,7 +7990,7 @@ pub(crate) fn creature_preview(db: Arc<ResourceDatabase>, template: u32, out: &s
     // (`MAO_CREATURE_CLOTHES=<part>:<texture instance>,...` in decimal, as a screenshot's notes list them: what it wears)
     let clothes: Vec<(String, u32)> = std::env::var("MAO_CREATURE_CLOTHES").unwrap_or_default().split(',').filter_map(|c| Some((c.split(':').next()?.trim().to_string(), c.split(':').nth(1)?.trim().parse().ok()?))).collect();
     let parts = chars.creature_parts(0, template, action, 0.0, 1.0, &[], &clothes, None, held, None, &gear).ok_or("that template has no mesh")?;
-    let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    let swap =[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
     let model = Model { instances: (0..parts.len()).map(|i| (i, swap)).collect(), parts, water: None, lod_groups: Vec::new() };
     crate::viewer::headless(&model, &crate::Textures::new(db), out)
 }

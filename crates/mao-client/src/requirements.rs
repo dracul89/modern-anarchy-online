@@ -186,22 +186,37 @@ fn unequal_line(stat: u32, value: i64) -> Option<&'static str> {
 
 /// FUN_100065d8 on `criteria`, the stats read from `holder`. `Err` when an operator needs what the context does not know.
 pub fn evaluate(criteria: &[Criterion], holder: Holder, ctx: &dyn Context) -> Result<bool, Unknown> {
-    judge(criteria, holder, ctx, &mut Vec::new(), &mut false)
+    judge(criteria, holder, ctx, &mut Vec::new(), &mut false, false)
 }
 
 /// [`evaluate`] with the feedback flag: the answer, and what is to be told when it is no. Lines are told only of a
 /// list judged to its end (one cut short by a missing holder or an operator outside the table says nothing: the
 /// original frees its list there, 0x100091de) and only when `holder` is the client's own character.
 pub fn evaluate_told(criteria: &[Criterion], holder: Holder, ctx: &dyn Context) -> (Result<bool, Unknown>, Vec<Told>) {
+    evaluate_told_on(criteria, holder, ctx, false)
+}
+
+/// [`evaluate_told`] with the evaluator's last flag, set for an item put on the social page (FUN_100498ed passes the
+/// page being 6 down through the item's wear check, FUN_10081d5f / FUN_10081ed7, to FUN_100065d8): then only a
+/// comparison (operators 0, 1, 2, 0x16, 0x18) of the sex, breed, side, profession, stat 389 or fatness (0x3b, 4, 0x21,
+/// 0x3c, 0x185, 0x2f) is judged, with the logic (3, 4, 0x2a); every other criterion passes (FUN_100065d8's head, its
+/// case 0x2d pushing true). A social suit asks no level or skill of its wearer.
+pub fn evaluate_told_on(criteria: &[Criterion], holder: Holder, ctx: &dyn Context, social: bool) -> (Result<bool, Unknown>, Vec<Told>) {
     let (mut told, mut ended) = (Vec::new(), false);
-    let result = judge(criteria, holder, ctx, &mut told, &mut ended);
+    let result = judge(criteria, holder, ctx, &mut told, &mut ended, social);
     if result != Ok(false) || !ended || !ctx.is_own(holder) {
         told.clear();
     }
     (result, told)
 }
 
-fn judge(criteria: &[Criterion], holder: Holder, ctx: &dyn Context, told: &mut Vec<Told>, ended: &mut bool) -> Result<bool, Unknown> {
+/// Whether the social page's evaluation passes a criterion over without judging it ([`evaluate_told_on`]).
+fn passed_on_social(stat: u32, op: u32) -> bool {
+    let judged = (matches!(op, 0 | 1 | 2 | 0x16 | 0x18) && matches!(stat, 0x3b | 4 | 0x21 | 0x3c | 0x185 | 0x2f)) || matches!(op, 3 | 4 | 0x2a);
+    !judged
+}
+
+fn judge(criteria: &[Criterion], holder: Holder, ctx: &dyn Context, told: &mut Vec<Told>, ended: &mut bool, social: bool) -> Result<bool, Unknown> {
     if criteria.is_empty() {
         return Ok(true);
     }
@@ -212,6 +227,11 @@ fn judge(criteria: &[Criterion], holder: Holder, ctx: &dyn Context, told: &mut V
     let mut character: Option<Holder> = None;
     let mut own = false;
     for &(stat, value, op) in criteria {
+        // (the social page judges only the body's and the side's criteria: the rest pass)
+        if social && passed_on_social(stat, op) {
+            stack.push(true);
+            continue;
+        }
         if kind_seen != kind {
             kind_seen = kind;
             character = (holder.0 == CHARACTER).then_some(holder);
@@ -486,6 +506,23 @@ mod tests {
 
     fn own<'a>(stats: &'a BTreeMap<u32, i64>, perks: &'a HashSet<u32>) -> Own<'a> {
         Own { id: ME, stats, perks }
+    }
+
+    /// On the social page a suit asks only for the body and the side: a level or skill it names passes, while a sex or
+    /// breed it names is still judged, with the logic that joins them.
+    #[test]
+    fn the_social_page_judges_the_body_only() {
+        let stats: BTreeMap<u32, i64> = [(54, 5), (0x3b, 2), (4, 1), (16, 10)].into_iter().collect();
+        let perks: HashSet<u32> = HashSet::new();
+        let c = own(&stats, &perks);
+        // (level above 100 and strength above 400, female (sex 2))
+        let suit = [(54, 100, 2), (16, 400, 2), (0, 0, 4), (0x3b, 2, 0), (0, 0, 4)];
+        assert_eq!(evaluate_told_on(&suit, ME, &c, false).0, Ok(false));
+        assert_eq!(evaluate_told_on(&suit, ME, &c, true).0, Ok(true));
+        // (a male-only suit is still refused there, with its line)
+        let male = [(54, 100, 2), (0x3b, 1, 0), (0, 0, 4)];
+        let (met, told) = evaluate_told_on(&male, ME, &c, true);
+        assert_eq!((met, told), (Ok(false), vec![Told::Sex(1)]));
     }
 
     #[test]
