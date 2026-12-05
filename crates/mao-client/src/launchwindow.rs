@@ -830,6 +830,16 @@ impl Dialog {
                     ui.radio_value(&mut self.settings.shadows, value, name);
                 }
             });
+            ui.horizontal(|ui| {
+                ui.label("Water");
+                ui.radio_value(&mut self.settings.modern_water, true, "Modern").on_hover_text("This client's own water: what lies under it seen through it, the world mirrored in it, the sun's glint off the waves, foam at the shore.");
+                ui.radio_value(&mut self.settings.modern_water, false, "Original").on_hover_text("The water as the original game drew it.");
+            });
+            ui.horizontal(|ui| {
+                ui.label("Smoke and steam");
+                ui.radio_value(&mut self.settings.modern_smoke, true, "Modern").on_hover_text("Soft, lit puffs that fade where they meet the ground.");
+                ui.radio_value(&mut self.settings.modern_smoke, false, "Original").on_hover_text("The original game's sprites.");
+            });
             ui.checkbox(&mut self.settings.texture_compression, "Compressed textures").on_hover_text("Keeps the textures on the graphics card in compressed blocks: about a quarter of the video memory, for a little longer loading. Off: as the files are.");
             ui.horizontal(|ui| {
                 ui.label("Drawing scale");

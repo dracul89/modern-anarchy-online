@@ -15,6 +15,8 @@ use mao_formats::model::{Model, Vertex};
 use mao_formats::texture::Texture;
 use wgpu::util::DeviceExt;
 
+mod noise;
+
 pub use glam;
 pub use wgpu;
 
@@ -587,6 +589,18 @@ pub struct Particle {
     /// have a width and a height of their own (`GfxVisualSprite2Type0`'s draw, FUN_10025391: the sizes at +0x24 and
     /// +0x28 across the camera's right and up): a chimney's smoke leaves as a streak a fifth of a metre wide and two tall.
     pub tall: f32,
+    /// A sprite of smoke or steam, which the modern vapour (`Renderer::modern_vapour`) draws as a lit, soft puff; none for
+    /// every other sprite, and for these too when the original's look is chosen.
+    pub puff: Option<Puff>,
+}
+
+/// What the modern vapour needs to know of a smoke or steam sprite beyond the original's: which it is, how far through its
+/// life, and a number of its own (0..1) that tells it from its neighbours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Puff {
+    pub steam: bool,
+    pub age: f32,
+    pub seed: f32,
 }
 
 /// The sprite number of a particle that is a soft dot, not cut from a sheet.
@@ -689,11 +703,17 @@ struct LiquidUniform {
     /// x, y: the picture's size in pixels; z: the camera's tilt (its forward's up component), for the refraction pass; w: how far
     /// the surfaces are raised (0.2 with the camera under a liquid).
     screen: [f32; 4],
+    /// The modern water's: the frame's view and projection inverted, and x the renderer's seconds, y the waves' strength.
+    inverse: [f32; 16],
+    modern: [f32; 4],
 }
 
 /// The passes' uniforms sit this far apart in their buffer (the dynamic offset alignment every device allows).
 const LIQUID_PASS_STRIDE: usize = 256;
-const LIQUID_PASSES: usize = 8;
+const LIQUID_PASSES: usize = 9;
+
+/// A particle's instance on the card: 24 floats (`particle.wgsl`'s five words and `vapour.wgsl`'s sixth).
+const PARTICLE_STRIDE: u64 = 96;
 
 /// The liquid passes' textures and bind group, their uniform buffer, and the phases that move the surfaces: the water's
 /// flow (`DAT_10150174`, down by the frame's time over a hundred, wrapped), the ripples (a step a frame: 0.003 for the
@@ -720,17 +740,22 @@ struct LiquidResources {
     /// The picture so far, copied for the refraction pass (the original's `VisualOffscreen2Refraction_t` drawing render
     /// target 1 into target 2): its size, its view and its bind group for the blit back.
     screen: Option<((u32, u32), wgpu::TextureView, wgpu::BindGroup)>,
+    /// The frame's depth before the liquids, copied for the modern water and vapour (`depthcopy.wgsl`): its size and view.
+    depth: Option<((u32, u32), wgpu::TextureView)>,
+    /// The client's noise (`noise.rs`).
+    noise: wgpu::TextureView,
 }
 
 impl LiquidResources {
-    fn new(gpu: &Gpu, layout: wgpu::BindGroupLayout, white: &wgpu::TextureView, sampler: &wgpu::Sampler, clamp: &wgpu::Sampler, sprite_layout: &wgpu::BindGroupLayout) -> LiquidResources {
+    fn new(gpu: &Gpu, layout: wgpu::BindGroupLayout, white: &wgpu::TextureView, sampler: &wgpu::Sampler, clamp: &wgpu::Sampler, sprite_layout: &wgpu::BindGroupLayout, noise: &wgpu::TextureView) -> LiquidResources {
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("liquid passes"), size: (LIQUID_PASS_STRIDE * LIQUID_PASSES) as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let bind = Self::bind_group(gpu, &layout, &buffer, [white, white, white], sampler, white, clamp);
+        let bind = Self::bind_group(gpu, &layout, &buffer, [white, white, white], sampler, white, clamp, [white, noise]);
         let bind_screen = bind.clone();
-        LiquidResources { layout, bind, bind_screen, buffer, flow: 0.0, ripples: [0.0; 3], drift: [0.0; 2], last: None, textures: [white.clone(), white.clone(), white.clone()], white: white.clone(), sampler: sampler.clone(), clamp: clamp.clone(), sprite_layout: sprite_layout.clone(), screen: None }
+        LiquidResources { layout, bind, bind_screen, buffer, flow: 0.0, ripples: [0.0; 3], drift: [0.0; 2], last: None, textures: [white.clone(), white.clone(), white.clone()], white: white.clone(), sampler: sampler.clone(), clamp: clamp.clone(), sprite_layout: sprite_layout.clone(), screen: None, depth: None, noise: noise.clone() }
     }
 
-    fn bind_group(gpu: &Gpu, layout: &wgpu::BindGroupLayout, buffer: &wgpu::Buffer, textures: [&wgpu::TextureView; 3], sampler: &wgpu::Sampler, screen: &wgpu::TextureView, clamp: &wgpu::Sampler) -> wgpu::BindGroup {
+    #[allow(clippy::too_many_arguments)]
+    fn bind_group(gpu: &Gpu, layout: &wgpu::BindGroupLayout, buffer: &wgpu::Buffer, textures: [&wgpu::TextureView; 3], sampler: &wgpu::Sampler, screen: &wgpu::TextureView, clamp: &wgpu::Sampler, modern: [&wgpu::TextureView; 2]) -> wgpu::BindGroup {
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("liquid"),
             layout,
@@ -742,6 +767,8 @@ impl LiquidResources {
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(sampler) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(screen) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(clamp) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(modern[0]) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(modern[1]) },
             ],
         })
     }
@@ -749,8 +776,28 @@ impl LiquidResources {
     /// The bind group made again from the textures and the screen copy there are.
     fn rebind(&mut self, gpu: &Gpu) {
         let screen = self.screen.as_ref().map_or(&self.white, |(_, v, _)| v);
-        self.bind = Self::bind_group(gpu, &self.layout, &self.buffer, [&self.textures[0], &self.textures[1], &self.textures[2]], &self.sampler, &self.white, &self.clamp);
-        self.bind_screen = Self::bind_group(gpu, &self.layout, &self.buffer, [&self.textures[0], &self.textures[1], &self.textures[2]], &self.sampler, screen, &self.clamp);
+        let depth = self.depth.as_ref().map_or(&self.white, |(_, v)| v);
+        self.bind = Self::bind_group(gpu, &self.layout, &self.buffer, [&self.textures[0], &self.textures[1], &self.textures[2]], &self.sampler, &self.white, &self.clamp, [&self.white, &self.noise]);
+        self.bind_screen = Self::bind_group(gpu, &self.layout, &self.buffer, [&self.textures[0], &self.textures[1], &self.textures[2]], &self.sampler, screen, &self.clamp, [depth, &self.noise]);
+    }
+
+    /// A depth copy of this size, made when there is none or the size changed (the bind groups follow).
+    fn ensure_depth(&mut self, gpu: &Gpu, size: (u32, u32)) {
+        if self.depth.as_ref().is_some_and(|(s, _)| *s == size) {
+            return;
+        }
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("depth copy"),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_COPY,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        self.depth = Some((size, texture.create_view(&wgpu::TextureViewDescriptor::default())));
+        self.rebind(gpu);
     }
 
     /// A screen copy of this size and format, made when there is none or the size changed (the bind groups follow).
@@ -780,7 +827,7 @@ impl LiquidResources {
 
     /// The phases moved on by a frame and every pass's uniform written for it; `screen` is the picture's size and the camera's
     /// tilt (see `LiquidUniform::screen`).
-    fn update(&mut self, gpu: &Gpu, light: WaterLight, ambient: [f32; 3], screen: [f32; 4]) {
+    fn update(&mut self, gpu: &Gpu, light: WaterLight, ambient: [f32; 3], screen: [f32; 4], inverse: [f32; 16], modern: [f32; 4]) {
         let now = std::time::Instant::now();
         let dt = self.last.map_or(0.01, |t| now.duration_since(t).as_secs_f32().min(0.1));
         self.last = Some(now);
@@ -811,6 +858,8 @@ impl LiquidResources {
                 drift: [self.drift[0], self.drift[1], 0.0, 0.0],
                 which: [pass as u32, 0, 0, 0],
                 screen,
+                inverse,
+                modern,
             };
             let at = pass * LIQUID_PASS_STRIDE;
             data[at..at + std::mem::size_of::<LiquidUniform>()].copy_from_slice(bytemuck::bytes_of(&u));
@@ -835,13 +884,13 @@ pub fn sun() -> Vec3 {
 impl Particle {
     /// A soft round dot.
     pub fn dot(position: [f32; 3], size: f32, colour: [f32; 4]) -> Particle {
-        Particle { position, size, colour, sprite: NO_SPRITE, rect: [0.0; 4], right: [0.0; 3], up: [0.0; 3], spin: 0.0, blended: false, tall: 0.0 }
+        Particle { position, size, colour, sprite: NO_SPRITE, rect: [0.0; 4], right: [0.0; 3], up: [0.0; 3], spin: 0.0, blended: false, tall: 0.0, puff: None }
     }
 
     /// A quad laid in the world: its centre, its half extents, its colour, the sheet and the part of it, and whether it fades by
     /// its facing.
     pub fn quad(position: [f32; 3], right: [f32; 3], up: [f32; 3], colour: [f32; 4], sprite: u16, rect: [f32; 4], facing: bool) -> Particle {
-        Particle { position, size: if facing { 1.0 } else { 0.0 }, colour, sprite, rect, right, up, spin: 0.0, blended: false, tall: 0.0 }
+        Particle { position, size: if facing { 1.0 } else { 0.0 }, colour, sprite, rect, right, up, spin: 0.0, blended: false, tall: 0.0, puff: None }
     }
 }
 
@@ -1102,6 +1151,9 @@ struct Shaders {
     /// The screen copy's blit: its shader and its layout (a sprite's texture and sampler).
     blit: wgpu::ShaderModule,
     blit_layout: wgpu::PipelineLayout,
+    /// The modern smoke and steam (`vapour.wgsl`): the globals, a sprite's sheet and the depth copy, noise and uniform.
+    vapour: wgpu::ShaderModule,
+    vapour_layout: wgpu::PipelineLayout,
 }
 
 /// The format of the motion buffer (see `taa.wgsl`).
@@ -1132,6 +1184,9 @@ struct ScenePipelines {
     /// The sprites, added and blended.
     particle: wgpu::RenderPipeline,
     particle_blend: wgpu::RenderPipeline,
+    /// The modern water (pass 8 of `liquid.wgsl`) and the modern smoke and steam (`vapour.wgsl`, premultiplied).
+    water_modern: wgpu::RenderPipeline,
+    vapour: wgpu::RenderPipeline,
     /// The shells, added and blended.
     shell_add: wgpu::RenderPipeline,
     shell_blend: wgpu::RenderPipeline,
@@ -1270,7 +1325,7 @@ impl ScenePipelines {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Unorm8x4, offset: 24, shader_location: 2 },
         ];
-        let liquid_like = |label: &str, blend: wgpu::BlendState| {
+        let liquid_like = |label: &str, blend: wgpu::BlendState, entry: &str| {
             let liquid_targets = targets(Some(blend), false);
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -1284,14 +1339,15 @@ impl ScenePipelines {
                 primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
                 depth_stencil: depth(false, wgpu::CompareFunction::Less, Default::default()),
                 multisample,
-                fragment: Some(wgpu::FragmentState { module: &shaders.liquid, entry_point: Some("fs_liquid"), compilation_options: Default::default(), targets: &liquid_targets }),
+                fragment: Some(wgpu::FragmentState { module: &shaders.liquid, entry_point: Some(entry), compilation_options: Default::default(), targets: &liquid_targets }),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let liquid = liquid_like("liquid", wgpu::BlendState::ALPHA_BLENDING);
+        let liquid = liquid_like("liquid", wgpu::BlendState::ALPHA_BLENDING, "fs_liquid");
+        let water_modern = liquid_like("modern water", wgpu::BlendState::ALPHA_BLENDING, "fs_water_modern");
         let inverse = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::OneMinusSrcAlpha, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add };
-        let liquid_inverse = liquid_like("liquid inverse", wgpu::BlendState { color: inverse, alpha: inverse });
+        let liquid_inverse = liquid_like("liquid inverse", wgpu::BlendState { color: inverse, alpha: inverse }, "fs_liquid");
         // The blob shadows: coloured triangles blended over the ground, pulled a little toward the camera so they sit on it.
         let blob_attributes = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 }, wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 12, shader_location: 1 }];
         let blob = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1319,6 +1375,14 @@ impl ScenePipelines {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 48, shader_location: 3 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 64, shader_location: 4 },
         ];
+        let vapour_attributes = [
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 1 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 48, shader_location: 3 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 64, shader_location: 4 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 80, shader_location: 5 },
+        ];
         let additive = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
         let added = targets(Some(wgpu::BlendState { color: additive, alpha: additive }), false);
         let particle_drawn = |entry: &str, targets: &[Option<wgpu::ColorTargetState>]| {
@@ -1329,7 +1393,7 @@ impl ScenePipelines {
                     module: particle_shader,
                     entry_point: Some("vs_particle"),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 80, step_mode: wgpu::VertexStepMode::Instance, attributes: &particle_attributes })],
+                    buffers: &[Some(wgpu::VertexBufferLayout { array_stride: PARTICLE_STRIDE, step_mode: wgpu::VertexStepMode::Instance, attributes: &particle_attributes })],
                 },
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: depth(false, wgpu::CompareFunction::Less, Default::default()),
@@ -1342,6 +1406,25 @@ impl ScenePipelines {
         let particle = particle_drawn("fs_particle", &added);
         // (blended by the sprite's alpha over what is there: `SRCBLEND` the source's alpha, `DESTBLEND` one minus it)
         let particle_blend = particle_drawn("fs_particle_blend", &targets(Some(wgpu::BlendState::ALPHA_BLENDING), false));
+        // (premultiplied: the colour comes already times its alpha, and the alpha says how much of what is behind is hidden)
+        let premultiplied = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add };
+        let vapour_targets = targets(Some(wgpu::BlendState { color: premultiplied, alpha: premultiplied }), false);
+        let vapour = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("vapour"),
+            layout: Some(&shaders.vapour_layout),
+            vertex: wgpu::VertexState {
+                module: &shaders.vapour,
+                entry_point: Some("vs_vapour"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout { array_stride: PARTICLE_STRIDE, step_mode: wgpu::VertexStepMode::Instance, attributes: &vapour_attributes })],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: depth(false, wgpu::CompareFunction::Less, Default::default()),
+            multisample,
+            fragment: Some(wgpu::FragmentState { module: &shaders.vapour, entry_point: Some("fs_vapour"), compilation_options: Default::default(), targets: &vapour_targets }),
+            multiview_mask: None,
+            cache: None,
+        });
         let shell_attributes = [
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 12, shader_location: 1 },
@@ -1403,7 +1486,7 @@ impl ScenePipelines {
                 cache: None,
             })
         };
-        ScenePipelines { mesh, mesh_blend, mesh_blend_no_z, mesh_add, mesh_add_no_z, sky, blit, water, liquid, liquid_inverse, blob, particle, particle_blend, shell_add, shell_blend, backdrops, backdrop_points, backdrop_resolve }
+        ScenePipelines { mesh, mesh_blend, mesh_blend_no_z, mesh_add, mesh_add_no_z, sky, blit, water, liquid, liquid_inverse, blob, particle, particle_blend, water_modern, vapour, shell_add, shell_blend, backdrops, backdrop_points, backdrop_resolve }
     }
 }
 
@@ -1610,9 +1693,36 @@ pub struct Renderer {
     see_through: std::sync::Mutex<std::collections::HashSet<(u32, u32)>>,
     /// The liquid passes' textures, uniform and phases.
     liquid: LiquidResources,
+    /// The client's own water (`fs_water_modern`) in place of the original's passes for the water layers, and its own smoke
+    /// and steam (`vapour.wgsl`) for the sprites marked [`Puff`]: on by default; off, the original's look.
+    pub modern_water: bool,
+    pub modern_vapour: bool,
+    /// The depth copy's layouts and pipelines: for a depth of one sample a pixel, and of several.
+    depth_copy: [(wgpu::BindGroupLayout, wgpu::RenderPipeline); 2],
+    /// The vapour's own group's layout and uniform buffer, and the client's noise.
+    vapour_bind_layout: wgpu::BindGroupLayout,
+    vapour_buffer: wgpu::Buffer,
+    noise: wgpu::TextureView,
+}
+
+/// `MAO_WATER_DEBUG=<n>` (offline renders): the modern water's parts alone, 1 its mirror, 2 what is seen through it,
+/// 3 the foam; 0 (or unset) the whole.
+fn water_debug() -> f32 {
+    static DEBUG: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *DEBUG.get_or_init(|| std::env::var("MAO_WATER_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0))
+}
+
+/// The vapour's uniform (`Vapour` in `vapour.wgsl`).
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct VapourUniform {
+    inverse: [f32; 16],
+    params: [f32; 4],
 }
 
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The depth copy's format (`depthcopy.wgsl`).
+const DEPTH_COPY: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 
 /// What is drawn: each part with its final world matrix.
 fn draws(model: &Model) -> Vec<(usize, [f32; 16])> {
@@ -1869,13 +1979,64 @@ impl Renderer {
                 // (the screen copy the refraction pass samples, clamped and unfiltered)
                 texture_entry(5),
                 wgpu::BindGroupLayoutEntry { binding: 6, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                // (the modern water's depth copy, read by its texels, and the client's noise)
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    count: None,
+                },
+                texture_entry(8),
             ],
+        });
+        // The modern vapour's own group: the depth copy, the noise and its sampler, and its uniform (`vapour.wgsl`).
+        let vapour_bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("vapour"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    count: None,
+                },
+                texture_entry(1),
+                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                uniform(3, wgpu::ShaderStages::FRAGMENT),
+            ],
+        });
+        let vapour_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("vapour"), source: wgpu::ShaderSource::Wgsl(with_globals(include_str!("vapour.wgsl")).into()) });
+        let vapour_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("vapour"), bind_group_layouts: &[Some(&globals_layout), Some(&sprite_layout), Some(&vapour_bind_layout)], immediate_size: 0 });
+        // The depth copy (`depthcopy.wgsl`): the depth as it is, one sample a pixel, or the first of each pixel's samples.
+        let depth_copy_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("depth copy"), source: wgpu::ShaderSource::Wgsl(include_str!("depthcopy.wgsl").into()) });
+        let depth_copy = [false, true].map(|many| {
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("depth copy"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: many as u32,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: many },
+                    count: None,
+                }],
+            });
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("depth copy"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("depth copy"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState { module: &depth_copy_shader, entry_point: Some("vs_copy"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState { module: &depth_copy_shader, entry_point: Some(if many { "fs_copy_many" } else { "fs_copy_one" }), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: DEPTH_COPY, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+                multiview_mask: None,
+                cache: None,
+            });
+            (layout, pipeline)
         });
         let liquid_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("liquid"), bind_group_layouts: &[Some(&globals_layout), Some(&liquid_bind_layout)], immediate_size: 0 });
         // The blit of the screen copy back onto the picture (`blit.wgsl`: a texture and a sampler, the sprite layout).
         let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("blit"), source: wgpu::ShaderSource::Wgsl(include_str!("blit.wgsl").into()) });
         let blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("blit"), bind_group_layouts: &[Some(&sprite_layout)], immediate_size: 0 });
-        let shaders = Shaders { mesh: shader, particle: particle_shader, liquid: liquid_shader, blit: blit_shader, mesh_layout: layout, sky_layout, particle_layout, liquid_layout, blit_layout };
+        let shaders = Shaders { mesh: shader, particle: particle_shader, liquid: liquid_shader, blit: blit_shader, mesh_layout: layout, sky_layout, particle_layout, liquid_layout, blit_layout, vapour: vapour_shader, vapour_layout };
         let mut pipeline_sets = HashMap::new();
         let culling = std::env::var("MAO_CULL").map(|v| Culling::from_name(&v)).unwrap_or_default();
         pipeline_sets.insert((samples, false), ScenePipelines::new(device, &shaders, format, samples, false, culling));
@@ -1953,8 +2114,30 @@ impl Renderer {
             layout: &sprite_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&white) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) }],
         });
-        let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout);
-        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid }
+        // (the client's noise, its levels made here: `noise.rs`)
+        let noise = {
+            let levels = noise::levels();
+            let data: Vec<u8> = levels.iter().flat_map(|(_, d)| d.iter().copied()).collect();
+            let texture = device.create_texture_with_data(
+                &gpu.queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("noise"),
+                    size: wgpu::Extent3d { width: noise::SIDE, height: noise::SIDE, depth_or_array_layers: 1 },
+                    mip_level_count: levels.len() as u32,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                &data,
+            );
+            texture.create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout, &noise);
+        let vapour_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vapour"), size: std::mem::size_of::<VapourUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, depth_copy, vapour_bind_layout, vapour_buffer, noise }
     }
 
     /// Puts a model on the GPU. `texture` finds a texture by (type, instance).
@@ -2300,7 +2483,8 @@ impl Renderer {
                 sample_count: samples,
                 dimension: wgpu::TextureDimension::D2,
                 format: DEPTH,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                // (read by the depth copy for the modern water and vapour)
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
             self.depth = Some((size, samples, texture.create_view(&wgpu::TextureViewDescriptor::default())));
@@ -2534,7 +2718,8 @@ impl Renderer {
             let ambient = [ambient[0].max(scene.ambient[0]), ambient[1].max(scene.ambient[1]), ambient[2].max(scene.ambient[2])];
             // (the camera's tilt: how much its forward points up, as FUN_1003b9c9 turns the camera's axis into the world)
             let tilt = (camera.target - eye).normalize_or_zero().z;
-            self.liquid.update(gpu, light, ambient, [render_size.0 as f32, render_size.1 as f32, tilt, if scene.under_water { 0.2 } else { 0.0 }]);
+            let seconds = self.started.elapsed().as_secs_f32();
+            self.liquid.update(gpu, light, ambient, [render_size.0 as f32, render_size.1 as f32, tilt, if scene.under_water { 0.2 } else { 0.0 }], view_proj.inverse().to_cols_array(), [seconds, 1.0, water_debug(), 0.0]);
         }
         let globals_bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
@@ -2709,15 +2894,47 @@ impl Renderer {
         // through the water, so with water in the scene the picture up to the liquid passes goes to a copy first: with
         // multisampling the pass resolves into the copy and the next pass carries on in the multisampled target; without, the
         // first pass draws into the copy and the next blits it back before carrying on.
-        let refraction = self.refraction && scene.liquid.as_ref().is_some_and(|m| !m.ranges[0].is_empty());
-        if refraction {
+        //
+        // The modern water (`fs_water_modern`) takes the copy the same way, before the water layers rather than after (it
+        // draws the water whole: what lies under it is in the copy), and it and the modern vapour (`vapour.wgsl`) read the
+        // frame's depth: the scene pass then stops there, the depth is copied (`depthcopy.wgsl`), and a second pass carries
+        // on (loading the multisampled target, or the picture itself, where no colour copy was taken).
+        let modern_water = self.modern_water && !scene.under_water && scene.liquid.as_ref().is_some_and(|m| [0usize, 3, 4].iter().any(|&l| !m.ranges[l].is_empty()));
+        let vapour = self.modern_vapour && scene.particles.iter().any(|p| p.puff.is_some());
+        let refraction = !modern_water && self.refraction && scene.liquid.as_ref().is_some_and(|m| !m.ranges[0].is_empty());
+        let copy_colour = refraction || modern_water;
+        let need_depth = modern_water || vapour;
+        let split = copy_colour || need_depth;
+        if copy_colour {
             self.liquid.ensure_screen(gpu, render_size, self.format);
         }
-        let screen = self.liquid.screen.as_ref().filter(|_| refraction).map(|(_, view, blit)| (view, blit));
+        if need_depth {
+            self.liquid.ensure_depth(gpu, render_size);
+        }
+        let screen = self.liquid.screen.as_ref().filter(|_| copy_colour).map(|(_, view, blit)| (view, blit));
+        // (the vapour's group: the depth copy, the noise and the frame's inverse)
+        let vapour_bind = if vapour {
+            let u = VapourUniform { inverse: view_proj.inverse().to_cols_array(), params: [self.started.elapsed().as_secs_f32(), 0.0, 0.0, 0.0] };
+            gpu.queue.write_buffer(&self.vapour_buffer, 0, bytemuck::bytes_of(&u));
+            Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("vapour"),
+                layout: &self.vapour_bind_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.liquid.depth.as_ref().unwrap().1) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.noise) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    wgpu::BindGroupEntry { binding: 3, resource: self.vapour_buffer.as_entire_binding() },
+                ],
+            }))
+        } else {
+            None
+        };
         {
             let (first_view, first_resolve, first_store) = match screen {
                 Some((copy, _)) if samples > 1 => (colour_view, Some(copy), wgpu::StoreOp::Store),
                 Some((copy, _)) => (copy, None, wgpu::StoreOp::Store),
+                // (carried on in the next pass, which resolves it)
+                None if split => (colour_view, None, wgpu::StoreOp::Store),
                 None => (colour_view, resolve, if resolve.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store }),
             };
             let mut attachments = vec![Some(wgpu::RenderPassColorAttachment {
@@ -2730,7 +2947,7 @@ impl Renderer {
                 attachments.push(Some(wgpu::RenderPassColorAttachment { view: &t.motion, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } }));
             }
             let depth_store = if taa { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
-            // (the pass after the water's copy, when there is one: its attachments live as long as the pass)
+            // (the pass after the split, when there is one: its attachments live as long as the pass)
             let mut later_attachments: Vec<Option<wgpu::RenderPassColorAttachment>> = Vec::new();
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene"),
@@ -2738,7 +2955,7 @@ impl Renderer {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth,
                     // (kept for the anti-aliasing, which follows the camera's move by it where nothing moved of itself)
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: if screen.is_some() { wgpu::StoreOp::Store } else { depth_store } }),
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: if split { wgpu::StoreOp::Store } else { depth_store } }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: stamp(!redraw_shadows),
@@ -2787,12 +3004,13 @@ impl Renderer {
             }
             if let Some(mesh) = &scene.liquid {
                 // (the passes in the original's order: the water, the toxic liquid, the lava, the wide water; the star water
-                // is drawn as water, its own star field and mists not being ported)
+                // is drawn as water, its own star field and mists not being ported. The modern water's layers wait for the
+                // split.)
                 pass.set_bind_group(0, &globals_bind, &[]);
                 pass.set_vertex_buffer(0, mesh.buffer.slice(..));
                 for (layer, passes) in [(0usize, &[0u32, 1][..]), (3, &[0, 1]), (2, &[2, 3]), (1, &[5, 6]), (4, &[4])] {
                     let range = mesh.ranges[layer].clone();
-                    if range.is_empty() {
+                    if range.is_empty() || modern_water && matches!(layer, 0 | 3 | 4) {
                         continue;
                     }
                     for &p in passes {
@@ -2801,50 +3019,80 @@ impl Renderer {
                         pass.draw(range.clone(), 0..1);
                     }
                 }
-                if let Some((_, blit)) = screen {
-                    // The refraction: the picture so far is complete in the copy; the pass carries on (the multisampled target
-                    // kept, or the copy blitted back) and the water's triangles are drawn again sampling the copy mirrored
-                    // about the horizon (pass 7 of `liquid.wgsl`), blended by the band the original fades it with.
-                    drop(pass);
-                    later_attachments.push(Some(wgpu::RenderPassColorAttachment {
-                        view: if samples > 1 { colour_view } else { scene_target },
-                        depth_slice: None,
-                        resolve_target: if samples > 1 { Some(scene_target) } else { None },
-                        ops: wgpu::Operations {
-                            load: if samples > 1 { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) },
-                            store: if samples > 1 { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
-                        },
-                    }));
-                    if let Some(t) = taa_targets {
-                        later_attachments.push(Some(wgpu::RenderPassColorAttachment { view: &t.motion, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } }));
-                    }
-                    pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("scene after the water"),
-                        color_attachments: &later_attachments,
-                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                            view: depth,
-                            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: depth_store }),
-                            stencil_ops: None,
-                        }),
-                        timestamp_writes: stamp(false),
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-                    if samples == 1 {
-                        pass.set_pipeline(&pipes.blit);
-                        pass.set_bind_group(0, blit, &[]);
-                        pass.draw(0..3, 0..1);
-                    }
-                    pass.set_pipeline(&pipes.liquid);
-                    pass.set_bind_group(0, &globals_bind, &[]);
-                    pass.set_bind_group(1, &self.liquid.bind_screen, &[7 * LIQUID_PASS_STRIDE as u32]);
-                    pass.set_vertex_buffer(0, mesh.buffer.slice(..));
-                    pass.draw(mesh.ranges[0].clone(), 0..1);
-                }
             } else if water.is_some() {
                 pass.set_pipeline(&pipes.water);
                 pass.set_bind_group(0, &globals_bind, &[]);
                 pass.draw(0..6, 0..1);
+            }
+            if split {
+                // The picture so far is complete (in the copy, where one is taken); its depth is copied for the modern
+                // water and vapour; the pass carries on (the multisampled target kept, or the copy blitted back).
+                drop(pass);
+                if need_depth {
+                    let many = samples > 1;
+                    let (layout, pipeline) = &self.depth_copy[many as usize];
+                    let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("depth copy"), layout, entries: &[wgpu::BindGroupEntry { binding: many as u32, resource: wgpu::BindingResource::TextureView(depth) }] });
+                    let mut copy = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("depth copy"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.liquid.depth.as_ref().unwrap().1, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store } })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    copy.set_pipeline(pipeline);
+                    copy.set_bind_group(0, &bind, &[]);
+                    copy.draw(0..3, 0..1);
+                }
+                later_attachments.push(Some(wgpu::RenderPassColorAttachment {
+                    view: if samples > 1 { colour_view } else { scene_target },
+                    depth_slice: None,
+                    resolve_target: if samples > 1 { Some(scene_target) } else { None },
+                    ops: wgpu::Operations {
+                        load: if samples == 1 && screen.is_some() { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load },
+                        store: if samples > 1 { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
+                    },
+                }));
+                if let Some(t) = taa_targets {
+                    later_attachments.push(Some(wgpu::RenderPassColorAttachment { view: &t.motion, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } }));
+                }
+                pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("scene after the water"),
+                    color_attachments: &later_attachments,
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: depth,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: depth_store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: stamp(false),
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                if let (1, Some((_, blit))) = (samples, screen) {
+                    pass.set_pipeline(&pipes.blit);
+                    pass.set_bind_group(0, blit, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+                if let Some(mesh) = scene.liquid.as_ref().filter(|_| copy_colour) {
+                    pass.set_bind_group(0, &globals_bind, &[]);
+                    pass.set_vertex_buffer(0, mesh.buffer.slice(..));
+                    if modern_water {
+                        // The modern water, its layers in the original's order.
+                        pass.set_pipeline(&pipes.water_modern);
+                        pass.set_bind_group(1, &self.liquid.bind_screen, &[8 * LIQUID_PASS_STRIDE as u32]);
+                        for layer in [0usize, 3, 4] {
+                            if !mesh.ranges[layer].is_empty() {
+                                pass.draw(mesh.ranges[layer].clone(), 0..1);
+                            }
+                        }
+                    } else {
+                        // The refraction: the water's triangles drawn again sampling the copy mirrored about the horizon
+                        // (pass 7 of `liquid.wgsl`), blended by the band the original fades it with.
+                        pass.set_pipeline(&pipes.liquid);
+                        pass.set_bind_group(1, &self.liquid.bind_screen, &[7 * LIQUID_PASS_STRIDE as u32]);
+                        pass.draw(mesh.ranges[0].clone(), 0..1);
+                    }
+                }
             }
             for shell in scene.shells.iter().filter(|s| !s.vertices.is_empty()) {
                 let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("shell"), contents: bytemuck::cast_slice(&shell.vertices), usage: wgpu::BufferUsages::VERTEX });
@@ -2857,36 +3105,40 @@ impl Renderer {
             if !scene.particles.is_empty() {
                 // The blended sprites first, the farthest first (each is laid over the ones behind it), then the added
                 // ones grouped by sprite sheet (a sheet that is not loaded draws as dots); one draw for each run of a sheet.
+                // With the modern vapour, the smoke and steam go with the blended ones, the steam that the original adds
+                // too, and are drawn as puffs (`vapour.wgsl`).
                 let sheet = |p: &Particle| if self.sprites.contains_key(&p.sprite) { p.sprite } else { NO_SPRITE };
+                let puffed = |p: &Particle| vapour && p.puff.is_some();
                 let far = |p: &Particle| Vec3::from(p.position).distance_squared(eye);
-                let mut order: Vec<&Particle> = scene.particles.iter().filter(|p| p.blended).collect();
+                let mut order: Vec<&Particle> = scene.particles.iter().filter(|p| p.blended || puffed(p)).collect();
                 order.sort_by(|a, b| far(b).total_cmp(&far(a)));
                 let blended = order.len();
-                let mut added: Vec<&Particle> = scene.particles.iter().filter(|p| !p.blended).collect();
+                let mut added: Vec<&Particle> = scene.particles.iter().filter(|p| !p.blended && !puffed(p)).collect();
                 added.sort_by_key(|p| sheet(p));
                 order.extend(added);
-                let data: Vec<[f32; 20]> = order
+                let data: Vec<[f32; 24]> = order
                     .iter()
                     .map(|p| {
                         let rect = if self.sprites.contains_key(&p.sprite) { p.rect } else { [0.0; 4] };
+                        let puff = p.puff.map_or([0.0; 4], |f| [if f.steam { 2.0 } else { 1.0 }, f.age, f.seed, 0.0]);
                         [
                             p.position[0], p.position[1], p.position[2], p.size, p.colour[0], p.colour[1], p.colour[2], p.colour[3], rect[0], rect[1], rect[2], rect[3],
-                            p.right[0], p.right[1], p.right[2], p.spin, p.up[0], p.up[1], p.up[2], p.tall,
+                            p.right[0], p.right[1], p.right[2], p.spin, p.up[0], p.up[1], p.up[2], p.tall, puff[0], puff[1], puff[2], puff[3],
                         ]
                     })
                     .collect();
                 let instances = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("particles"), contents: bytemuck::cast_slice(&data), usage: wgpu::BufferUsages::VERTEX });
                 pass.set_bind_group(0, &globals_bind, &[]);
                 pass.set_vertex_buffer(0, instances.slice(..));
-                for (pipeline, range) in [(&pipes.particle_blend, 0..blended), (&pipes.particle, blended..order.len())] {
-                    if range.is_empty() {
-                        continue;
-                    }
-                    pass.set_pipeline(pipeline);
+                if let Some(bind) = &vapour_bind {
+                    pass.set_bind_group(2, bind, &[]);
+                }
+                for (blending, range) in [(true, 0..blended), (false, blended..order.len())] {
                     let mut start = range.start;
                     while start < range.end {
-                        let id = sheet(order[start]);
-                        let end = start + order[start..range.end].iter().take_while(|p| sheet(p) == id).count();
+                        let (id, puff) = (sheet(order[start]), puffed(order[start]));
+                        let end = start + order[start..range.end].iter().take_while(|p| sheet(p) == id && puffed(p) == puff).count();
+                        pass.set_pipeline(if puff { &pipes.vapour } else if blending { &pipes.particle_blend } else { &pipes.particle });
                         pass.set_bind_group(1, self.sprites.get(&id).unwrap_or(&self.white_sprite), &[]);
                         pass.draw(0..6, start as u32..end as u32);
                         start = end;

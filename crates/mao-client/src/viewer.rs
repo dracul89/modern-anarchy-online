@@ -387,6 +387,13 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     if let Some(a) = std::env::var("MAO_AA").ok().and_then(|v| mao_render::Antialiasing::from_name(&v)) {
         renderer.antialiasing = a;
     }
+    // `MAO_WATER=original|modern`, `MAO_SMOKE=original|modern`: the water's and the smoke's look (modern without).
+    if let Some(m) = std::env::var("MAO_WATER").ok().and_then(|v| crate::settings::modern_look(&v)) {
+        renderer.modern_water = m;
+    }
+    if let Some(m) = std::env::var("MAO_SMOKE").ok().and_then(|v| crate::settings::modern_look(&v)) {
+        renderer.modern_vapour = m;
+    }
     let decoding = std::time::Instant::now();
     textures.prefetch(model);
     profile!("[profile] textures decoded in {:?}", decoding.elapsed());
@@ -547,7 +554,12 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         if let (Some(g), Ok(age)) = (gfx, age.parse::<f32>()) {
             let e = camera.eye();
             let before = scene.particles.len();
+            let list = std::env::var_os("MAO_STATEL_EFFECTS_LIST").is_some();
             for (effect, stand) in crate::STATEL_EFFECTS.lock().unwrap().iter() {
+                // (`MAO_STATEL_EFFECTS_LIST`: each effect's template and place, to find one to look at)
+                if list {
+                    eprintln!("statel effect {:#x} at {:?}", effect.id, stand.at);
+                }
                 if let Some(v) = crate::effects::statel_visual(&g, effect) {
                     scene.particles.extend(crate::effects::placed_particles_in(&v, stand.at, stand.axes.as_ref(), age, [e.x, e.y, e.z]));
                     scene.shells.extend(crate::effects::placed_shells(&v, stand.at, age, [e.x, e.y, e.z], (camera.target - e).to_array()));
@@ -667,6 +679,19 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     let (w, h) = std::env::var("MAO_PREVIEW_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?)))).filter(|&(w, h): &(u32, u32)| w >= 64 && h >= 64 && w <= 8192 && h <= 8192).unwrap_or((960, 720));
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let radius = scene.radius;
+    // (`MAO_BENCH=<frames>`: the frame drawn that many times first, and the card's time for it printed: the median of what
+    // the renderer's timestamps measured)
+    if let Some(frames) = std::env::var("MAO_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
+        let mut times = Vec::new();
+        for _ in 0..frames {
+            let _ = renderer.render_to_image(&gpu, &scene, &camera, w, h);
+            if let Some(ms) = renderer.gpu_ms {
+                times.push(ms);
+            }
+        }
+        times.sort_by(f32::total_cmp);
+        eprintln!("bench: {} frames timed, median {:.3} ms on the card", times.len(), times.get(times.len() / 2).copied().unwrap_or(f32::NAN));
+    }
     let pixels = renderer.render_to_image_with(&gpu, &scene, &camera, w, h, &mut |view| {
         if let Some((hud, options)) = ui {
             let aspect = w as f32 / h as f32;
@@ -3198,6 +3223,8 @@ impl ApplicationHandler for App {
                 w.renderer.render_scale = self.settings.render_scale;
                 w.renderer.sharpness = self.settings.sharpness;
                 w.renderer.antialiasing = self.settings.antialiasing;
+                w.renderer.modern_water = self.settings.modern_water;
+                w.renderer.modern_vapour = self.settings.modern_smoke;
                 // (the options window's other choices, each as it changes: the shadow map made anew at its size, the
                 // textures uploaded from now on in blocks or plain, the wait for the monitor's refresh)
                 if self.applied_shadows != self.settings.shadows {

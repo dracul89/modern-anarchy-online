@@ -2941,9 +2941,18 @@ pub fn smoke_particles_in(s: &Smoke, feet: [f32; 3], axes: Option<&[[f32; 3]; 3]
         // (a quad its width across and its height up the camera's axes: DisplaySystem FUN_10025391. Until 2026-11-23 a
         // square of the larger of the two.)
         let (wide, tall) = ((lerp(s.width, t) * scale).max(0.0), (lerp(s.height, t) * scale).max(0.0));
-        out.push(Particle { blended: !s.additive, tall, ..sprite(s.material, t, place, wide, colour) });
+        out.push(Particle { blended: !s.additive, tall, puff: Some(puff(&s.colour_a, t, hash(salt, 11))), ..sprite(s.material, t, place, wide, colour) });
     }
     out
+}
+
+/// The modern vapour's mark on a sprite of smoke or steam (`mao_render::Puff`): steam when the template's first colour
+/// (`[alpha, red, green, blue]`) is light (the vents' white steam, the falls' mist), smoke when it is dark; `age` is the
+/// sprite's share of its life and `seed` its own number. The renderer draws it the original's way when the modern look
+/// is off.
+pub fn puff(colour: &[f32; 4], age: f32, seed: f32) -> mao_render::Puff {
+    let light = 0.3 * colour[1] + 0.59 * colour[2] + 0.11 * colour[3];
+    mao_render::Puff { steam: light > 0.5, age, seed }
 }
 
 /// Where a statel's effect stands: its connector's place (world, Z up) and, when the effect is made in the connector's
@@ -3036,7 +3045,7 @@ pub fn global_smoke_particles(s: &GlobalSmoke, at: [f32; 3], heading: f32, time:
         let position = [at[0] + w[0], at[1] + w[1], at[2] + w[2]];
         let colour = [1, 2, 3, 0].map(|c| lerp((s.colour_a[c], s.colour_b[c]), t));
         let size = lerp(s.width, t).max(lerp(s.height, t));
-        out.push(sprite(s.material, t, position, size.max(0.0), colour));
+        out.push(Particle { puff: Some(puff(&s.colour_a, t, r(11))), ..sprite(s.material, t, position, size.max(0.0), colour) });
     }
     out
 }
@@ -3384,7 +3393,7 @@ fn sprite(material: i32, t: f32, position: [f32; 3], size: f32, colour: [f32; 4]
             let frame = first as u32 + (t.clamp(0.0, 0.999) * frames).floor() as u32;
             let (col, row) = (frame % cols.max(1) as u32, frame / cols.max(1) as u32);
             let (du, dv) = (1.0 / cols.max(1) as f32, 1.0 / rows.max(1) as f32);
-            Particle { position, size, colour, sprite: material as u16, rect: [col as f32 * du, row as f32 * dv, du, dv], right: [0.0; 3], up: [0.0; 3], spin: 0.0, blended: false, tall: 0.0 }
+            Particle { position, size, colour, sprite: material as u16, rect: [col as f32 * du, row as f32 * dv, du, dv], right: [0.0; 3], up: [0.0; 3], spin: 0.0, blended: false, tall: 0.0, puff: None }
         }
         None => Particle::dot(position, size, colour),
     }

@@ -2207,6 +2207,34 @@ blitting the copy back, and the water layer is drawn once more sampling the copy
 band. `MAO_NO_REFRACTION=1` turns it off; `shots/refr_sea.png` against `shots/refr_sea_off.png` shows the band on the
 Coast of Peace's sea. Not followed: the frame block's byte 0x188, which skips the pass when set (what sets it was not found).
 
+**The modern water and vapour** (not the original's: the user asked for a modern look for water, smoke and steam, 2026-12-04;
+settings `water` and `smoke`, `modern` by default, `original` for the passes above; `Renderer::modern_water`,
+`modern_vapour`; `fs_water_modern` in `liquid.wgsl`, `vapour.wgsl`, `depthcopy.wgsl`, `noise.rs`). Both start from the
+original's data: the water from the same surfaces, type colours, water light and flow phase, the vapour from the same
+sprites (the smoke streams' and the spreading smoke's: `effects::puff` marks them, steam where their colour is light).
+The scene pass stops before the water and the particles, the depth is copied to an R32Float texture (sample 0 of a
+multisampled depth), and a second pass carries on, as the refraction pass does. The water (layers 0, 3 and 4; the camera
+under a liquid keeps the original's passes) is drawn whole in that pass: its waves are the client's tileable noise in three
+layers, the fine two drifting with the original's flow phase; what lies under it is the screen copy bent by the waves and
+fading, with the depth looked through, into the colour the original's first pass gives the water (its texture in the type's
+colour, lit), each channel absorbed by the type colour's hue and a veil of 0.42 of that colour kept even in the shallows;
+the mirror is a trace of the reflected ray marched across the picture in even steps of about 5 pixels (at most 40, the
+ray's world place found again for each as the perspective has it, six halvings at a hit), the ray taken off the swell and
+a third of the fine waves and the rest of the fine waves rippling where the mirror is read (each pixel's own ray scattered
+the mirror into speckles), else the picture's sky where the ray's far end, clamped onto the picture, shows sky, else the
+sky's colours; Schlick's Fresnel at water's 2% mixes them; the water light glints off the
+waves; foam lies in patches over the shallowest 0.7 units, and a sloped sheet runs the original's texture down it as white
+water. The vapour's puffs are its sprites' sheets worn by the noise as they age, faded by the depth copy where they meet the
+world and near the eye, and shaded across themselves relative to a flat sprite's light, so a puff is as bright overall as
+the original's sprite; steam is added as the original adds it (hiding 0.3 of what is behind it) and forward-scatters the sun.
+`MAO_WATER` / `MAO_SMOKE` (`modern`, `original`) choose the looks of an offline picture, `MAO_WATER_DEBUG=1|2|3|4` shows
+the water's mirror, what is seen through it, its foam, or which way each pixel's mirror was found (red traced, green the
+picture's sky, blue the sky's colour), `MAO_STATEL_EFFECTS_LIST=1` lists the statels' effects and their places, and
+`MAO_BENCH=<frames>` prints the frame's median time on the card. Measured at 1920x1080 on a Radeon 8060S (the best of three
+medians): the water costs 0.2 ms over the original's on Borealis's lake and about 0.4 ms on the Coast of Peace's sea; the
+vapour 0.1-0.3 ms in ICC (single runs vary by half a millisecond on that card). Not done: the mirror cannot show what is off the picture (a planar or cube-map reflection would), and
+the lava, toxic liquid and the camera under water keep the original's passes.
+
 **Under water** (Gamecode FUN_100b77cb and FUN_100b79f7, run each frame by the playfield's state; `viewer::under_water`,
 `under_water_fog`, `environment::add_fog`, `Scene::under_water`). Each frame the original tests the eye a tenth lower against
 the playfield's liquid (`WaterCollisionInfo_t`'s previous test data) and, with the surface above it, calls
