@@ -32,7 +32,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The HUD areas whose positions are kept (the ids their `egui::Area` uses); the windows are added as they are shown ([`track`]).
-pub const NAMES: &[&str] = &["vitals", "compass", "CCHealthBarConfig", "CCNanoBarConfig", "CCXPBarConfig", "CCAlienXPBarConfig"];
+pub const NAMES: &[&str] = &["vitals", "compass", "CCHealthBarConfig", "CCNanoBarConfig", "CCXPBarConfig", "CCAlienXPBarConfig", crate::ui::TIMER_BARS];
 
 /// The windows whose place is not kept: the dialogs held in the middle of the screen (`DialogBox_c`, which has no config) and
 /// the windows anchored where they are (the login screens', the client's options and Whom-Pah list).

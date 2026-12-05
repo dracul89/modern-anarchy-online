@@ -16,6 +16,13 @@
 //! is added, as the original's; where that number is taken already (after a deletion) the original adds a second
 //! text under it, which is never listed or tried again, and this client takes the next free number instead
 //! (`docs/ORIGINAL_CODE_QUESTIONS.md`, 14). A pattern that does not compile matches nothing.
+//!
+//! This client's own, beside the rules: **Hide Credit Sellers** (`sellers` in the same file, off at first; the chat
+//! window's menu or `/filter sellers [on|off]`). Players' screenshots of the newbie and OOC channels are full of
+//! credit sellers' advertisements, and a rule that catches them all is hard to write in these patterns (the sellers
+//! spell their addresses out, `w w w . x . c o m`). [`seller_spam`] reads a line as one when it gives a web address
+//! (not one of the game's own sites) and speaks of credits or of selling, or speaks of credits for real money. A
+//! player's own "WTS ... 10m creds" has neither and is shown. It works whether the rules are on or not.
 
 /// A compiled pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,10 +205,35 @@ fn repeat(atom: &Piece, least: usize, many: bool, rest: &[Piece], text: &[u8], p
     least == 0 && pieces(rest, text, pos, then)
 }
 
+/// Sites players name in chat for the game itself, which are no seller's address (taken out of a line before it is
+/// looked at for one).
+const GAME_SITES: &[&str] = &["auno.org", "aoitems.com", "ao-universe.com", "anarchy-online.com", "anarchyonline.com", "funcom.com", "aodb.info", "ao.wiki"];
+
+/// Whether a chat line reads as a credit seller's advertisement (see the module's notes): a web address with credits,
+/// gold, levelling or selling words, or credits with real money.
+pub fn seller_spam(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    // (the text without its spaces: an address spelt out with spaces between its letters reads as one)
+    let mut tight: String = lower.chars().filter(|c| !c.is_whitespace()).collect();
+    for site in GAME_SITES {
+        for before in ["https://www.", "http://www.", "https://", "http://", "www.", ""] {
+            tight = tight.replace(&format!("{before}{site}"), "");
+        }
+    }
+    let any = |words: &[&str]| words.iter().any(|w| tight.contains(w));
+    let address = any(&["www.", "www,", "http", ".com", ",com", ".c0m", ",c0m", "(.)com", "(dot)com", "dotcom", "d0tc0m", ".net", ".org", ".cn", ".ru", ".shop", ".store"]);
+    let goods = any(&["credit", "creds", "gold", "powerlevel", "leveling", "levelling", "plvl"]);
+    let selling = any(&["sell", "cheap", "price", "discount", "%off", "deliver", "instock", "bonus", "offer", "buy"]);
+    let money = any(&["$", "usd", "eur", "\u{20ac}", "\u{a3}", "paypal", "bitcoin"]);
+    (address && (goods || selling)) || (goods && money)
+}
+
 /// The rules and their switch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filter {
     pub enabled: bool,
+    /// This client's own: credit sellers' lines are hidden ([`seller_spam`]), whether the rules are on or not.
+    pub sellers: bool,
     /// Each rule's number and text, in the order they were added.
     pub rules: Vec<(u32, String)>,
 }
@@ -228,7 +260,7 @@ impl Filter {
     }
 
     pub fn to_text(&self) -> String {
-        let mut out = format!("; The chat filter (/filter): lines of chat groups a rule matches are not shown.\nenabled = {}\n", self.enabled);
+        let mut out = format!("; The chat filter (/filter): lines of chat groups a rule matches are not shown.\nenabled = {}\nsellers = {}\n", self.enabled, self.sellers);
         for (number, rule) in &self.rules {
             out += &format!("{number} = {rule}\n");
         }
@@ -242,6 +274,7 @@ impl Filter {
             match key.trim().parse::<u32>() {
                 Ok(number) => filter.rules.push((number, value.to_string())),
                 Err(_) if key.trim() == "enabled" => filter.enabled = value.trim() == "true",
+                Err(_) if key.trim() == "sellers" => filter.sellers = value.trim() == "true",
                 Err(_) => {}
             }
         }
@@ -316,5 +349,34 @@ mod tests {
         assert_eq!(f.rules.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2, 3]);
         assert_eq!(Filter::from_text(&f.to_text()), f);
         assert_eq!(Filter::from_text(""), Filter::default());
+        f.sellers = true;
+        assert_eq!(Filter::from_text(&f.to_text()), f);
+    }
+
+    /// Credit sellers' lines, as they were written in the channels, against players' own trade and talk.
+    #[test]
+    fn credit_sellers_are_told_from_players() {
+        for spam in [
+            "Cheap AO credits at WWW.EXAMPLESHOP.COM, fast delivery!!",
+            "w w w . e x a m p l e . c o m  -- 1B credits only 9.99",
+            "<<examplegold.net>> 10% OFF all creds, 24/7",
+            "selling credits $5 per billion, pm me",
+            "Buy AO powerleveling at examplelvl(dot)com",
+            "Credits in stock, paypal ok",
+        ] {
+            assert!(seller_spam(spam), "{spam}");
+        }
+        for player in [
+            "WTS QL200 Ofab pistol 50m creds, tell me",
+            "WTB nano crystal, paying well in credits",
+            "check auno.org for the item, price is 5m",
+            "anyone know where to buy gold rings?",
+            "LFT 150 enf, www is down lol",
+            "hey, how are you",
+            "selling my old armor cheap, pm",
+            "",
+        ] {
+            assert!(!seller_spam(player), "{player}");
+        }
     }
 }

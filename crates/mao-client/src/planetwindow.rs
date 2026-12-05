@@ -47,6 +47,34 @@ pub struct PlanetWindow {
     pending_centre: Option<(u32, [f32; 3])>,
     /// How tall the button rows were last frame (the map takes the rest of the window).
     buttons_height: f32,
+    /// This client's own: the map's legend shown in a window of its own ([`legend`]).
+    legend_open: bool,
+}
+
+/// This client's own: where a map's makers printed its legend (the key to its marks, and the grid's floors), measured
+/// from the tiles on 2026-12-05: the map's name (how it starts), the level and that level's size, the rectangle in the
+/// level's pixels and the scale it is shown at. Every map the client brings has one, but only in a far corner of some
+/// levels (the game's own map under the land of its closer level; Saavick's at the lower left of its third level and
+/// closer, none on the overview it opens at; the Atlas's and SLmap's at their lower left), so players took the marks
+/// for a map without a key. A map of another layout (another version, SLmap's wide one) has no rectangle here: no
+/// button.
+const LEGENDS: &[(&str, usize, (u32, u32), [f32; 4], f32)] = &[
+    // (the grid, the fixer grid and the legend boxes, under the land)
+    ("Default planet map", 1, (1024, 1536), [16.0, 1164.0, 1006.0, 1462.0], 1.0),
+    // (Saavick's 2.0 and 3.3 alike: the same three boxes; the double-size map's at twice the size, shown at half)
+    ("Saavick's Map of Rubi-Ka", 2, (4864, 4608), [21.0, 4288.0, 1383.0, 4586.0], 1.0),
+    ("Saavick's Map of Rubi-Ka", 2, (9728, 9216), [46.0, 8580.0, 2763.0, 9169.0], 0.5),
+    ("Atlas of Rubi-Ka", 2, (3584, 4608), [233.0, 4155.0, 1441.0, 4594.0], 1.0),
+    // (a small key without a frame, beside the scroll)
+    ("SLmap", 0, (1472, 5952), [20.0, 5694.0, 316.0, 5806.0], 1.0),
+];
+
+/// A map's legend: the level it is on, its rectangle there and the scale to show it at ([`LEGENDS`]).
+fn legend(map: &PlanetMap) -> Option<(usize, egui::Rect, f32)> {
+    LEGENDS.iter().find_map(|(name, level, size, r, scale)| {
+        let fits = map.name.starts_with(name) && map.levels.get(*level).is_some_and(|l| l.size == *size);
+        fits.then(|| (*level, egui::Rect::from_min_max(egui::pos2(r[0], r[1]), egui::pos2(r[2], r[3])), *scale))
+    })
 }
 
 /// Where the window's zoom level is kept (the original's `PlanetMapViewConfig` `ZoomLev`).
@@ -298,9 +326,33 @@ impl PlanetWindow {
                     self.repick = true;
                 }
             }
+            // (this client's own: the map's legend, for a map whose legend's place is known)
+            if legend(&map).is_some() && crate::chrome::button(ui, palette, "Legend", true).on_hover_text("The map's own key to its marks, in a window of its own").clicked() {
+                self.legend_open = !self.legend_open;
+            }
             self.buttons_height = (ui.min_rect().bottom() - buttons_top).max(1.0);
         });
         self.open = open;
+        self.show_legend(ctx, palette);
+    }
+
+    /// The map's legend in a window of its own, while the map's window is open: that corner of its level drawn from the
+    /// tiles, as the map shows it (narrower than the screen).
+    fn show_legend(&mut self, ctx: &egui::Context, palette: &Palette) {
+        let Some(map) = self.map.clone().filter(|_| self.open && self.legend_open) else { return };
+        let Some((level, rect, scale)) = legend(&map) else { return };
+        let scale = scale.min((ctx.content_rect().width() - 40.0).max(100.0) / rect.width());
+        let size = rect.size() * scale;
+        let mut open = true;
+        let at = ctx.content_rect().min + egui::vec2(310.0, 40.0);
+        let tiles = &mut self.tiles;
+        crate::chrome::window(ctx, palette, "PlanetMapLegend", "Map Legend", &mut open, |w| w.default_pos(crate::layout::pos("PlanetMapLegend", at)).resizable(false), |ui| {
+            let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            let painter = ui.painter_at(r);
+            painter.rect_filled(r, 0.0, egui::Color32::BLACK);
+            tiles.draw(&painter, &map, level, r.min - rect.min.to_vec2() * scale, scale);
+        });
+        self.legend_open = open;
     }
 }
 
@@ -322,6 +374,29 @@ mod tests {
         assert_eq!(on_character(Some((400.0, 300.0)), half), egui::pos2(400.0, 300.0));
         assert_eq!(on_character(Some((40.0, 300.0)), half), egui::pos2(150.0, 300.0));
         assert_eq!(on_character(None, half), egui::pos2(150.0, 100.0));
+    }
+
+    /// The legends' places: a map is matched by its name's start and its level's size, so another version or layout of it
+    /// gets no button.
+    #[test]
+    fn a_map_has_a_legend_where_its_layout_is_known() {
+        let level = |size: (u32, u32)| mao_formats::planetmap::Level { file: String::new(), texture_size: 128, size, tiles: (size.0 / 128, size.1 / 128), rect: [0, 0, size.0 as i32, size.1 as i32], positions: Vec::new() };
+        let map = |name: &str, sizes: &[(u32, u32)]| PlanetMap { name: name.to_string(), kind: "Rubika".to_string(), coords_file: String::new(), levels: sizes.iter().map(|s| level(*s)).collect(), places: Default::default(), root: Default::default() };
+        let saavick = [(512, 512), (1280, 1152), (4864, 4608), (4864, 4608)];
+        let (l, r, s) = legend(&map("Saavick's Map of Rubi-Ka", &saavick)).unwrap();
+        assert_eq!((l, r.min, r.max, s), (2, egui::pos2(21.0, 4288.0), egui::pos2(1383.0, 4586.0), 1.0));
+        // (the double-size map: the same name's start, its own size, shown at half)
+        let (l, r, s) = legend(&map("Saavick's Map of Rubi-Ka - 2x size", &[(1024, 1024), (2560, 2304), (9728, 9216), (9728, 9216)])).unwrap();
+        assert_eq!((l, r.width(), s), (2, 2717.0, 0.5));
+        assert_eq!(legend(&map("Atlas of Rubi-Ka v1.3.1", &[(384, 512), (1152, 1280), (3584, 4608), (3584, 4608)])).map(|l| l.0), Some(2));
+        // (another layout, or a map not measured: none)
+        assert!(legend(&map("Saavick's Map of Rubi-Ka", &[(512, 512), (1280, 1152)])).is_none());
+        assert!(legend(&map("SLmap v2.22 Wide (2022)", &[(2944, 11904)])).is_none());
+        assert!(legend(&map("Dovve's map", &saavick)).is_none());
+        // (every rectangle inside its level)
+        for (_, _, size, r, _) in LEGENDS {
+            assert!(r[0] >= 0.0 && r[1] >= 0.0 && r[2] <= size.0 as f32 && r[3] <= size.1 as f32 && r[0] < r[2] && r[1] < r[3]);
+        }
     }
 
     #[test]
