@@ -1827,6 +1827,23 @@ Every line the chat window receives or the player types (tells, channels, game t
 
 `F12` (the `screenshot` binding) saves a picture of the world as drawn, with the heads-up display (target, labels, messages, hotbars) but without the open windows, to `screenshots/<date>-<time>.png` beside `mao.ini` (UTC) and says where in the message log. It draws the scene again off-screen at the window's size with the live camera (`Renderer::render_to_image_with`, the path the headless previews use) and paints the HUD over it with `paint_headless`. **Not run in a live window** (only built; the pieces are the ones the headless images already exercise).
 
+## Hiding the interface (`Alt+Z`, this client's own)
+
+`Alt+Z` (the `hide_interface` binding) hides the whole interface for a clean view of the world: every window, the
+shortcut bars and hotbars, the chat, the target frame, name plates, combat numbers and the web page. The same key shows
+it again. The original has no such key (GUI.dll's key providers have none; its players hide the windows one by one with
+a chat script), and none of the shipped `CharPrefs.xml` binds uses Alt+Z (`keybindings::tests::the_hide_key_is_free_in_the_original`).
+
+- While hidden, the interface's frame still runs (`Ui::run`), so the windows keep up with the game, but everything it
+  painted is dropped (`ctx.graphics_mut`) and the pointer is kept from it (`PointerGone`): a click goes to the world, not
+  to a window no one sees. `Ui::event` hands it no event. A text field typed in lets go of the keyboard when it hides.
+- For three seconds a line at the top says it is hidden and which key shows it (fading over the last second); it is
+  then gone, so an `F12` shot taken after that is the world alone.
+- A key that wants something of the interface shows it again first: Escape (only shows it, closing nothing), Enter and
+  `/` for chat, the window keys, the options, the search bar, the chat page keys (`Action::shows_interface`). Moving,
+  the camera, targeting, the shortcut slots and `F12` keep it hidden, so one can still fight and take pictures.
+- **Not tried in a live window** (built and the tests run; 2026-12-04).
+
 ## Window positions are remembered
 
 Where the player leaves a window is kept in `layout.ini` beside `mao.ini` (`Nano programs 220 90`, one line per window: Actions, Chat, Friends, Inventory, the container window, Mail, Missions, Nano programs, NCU, Perks, Shop, Skills, Stats and the health panel) and used as the window's starting place next time (`layout.rs`; `crate::layout::pos(name, default)` wraps each window's `default_pos`). The live interface looks at the windows' places every frame and writes the file when something moved, at most every two seconds. `MAO_NO_LAYOUT=1` ignores it; the offline previews (`MAO_UI_PREVIEW`) ignore it too. Window sizes are kept too since 2026-11-10 (`sizes.ini`, below; which windows are open are in `open.ini`). The file format and the round trip are tested. A window with no line takes the original client's own frame for the character when its preference files are on the machine (see "Window places from the original's own files").

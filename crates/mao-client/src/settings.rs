@@ -133,6 +133,10 @@ pub enum Action {
     UiSmaller,
     /// Saves a picture of the world (with the heads-up display) to the `screenshots` folder.
     Screenshot,
+    /// Hides the whole interface (windows, bars, chat, name plates, the web page) for a clean view of the world, and
+    /// shows it again. This client's own: the original has no such key (its players hide the windows one by one with
+    /// a chat script).
+    HideInterface,
     /// The big map over the view (the corner map is always there).
     MapOverlay,
     /// Press slot n (0..10) of the shown hotbar.
@@ -179,6 +183,19 @@ pub enum Action {
     ItemShopWindow,
     /// This client's search bar (`search.rs`).
     SearchBar,
+}
+
+impl Action {
+    /// Whether the action brings the interface back when the hide-interface key has it hidden: every key that opens a
+    /// window, starts typing or asks something of the interface (Escape too). Moving, the camera, targeting, the
+    /// shortcut slots and the screenshot key keep it hidden.
+    pub fn shows_interface(self) -> bool {
+        use Action::*;
+        matches!(
+            self,
+            InventoryWindow | WearWindow | WhompahWindow | MissionWindow | PlanetMapWindow | MapWindow | MailWindow | ActionsWindow | StatsWindow | SkillsWindow | NcuWindow | FriendsWindow | ProgramsWindow | HelpWindow | UiLarger | UiSmaller | MapOverlay | ChatInput | ChatCommand | ChatReply | ChatPageUp | ChatPageDown | PerkWindow | VehicleWindow | TradeskillWindow | ToggleOptions | Quit | TargetInfo | CloseWindows | TeamWindow | RaidWindow | LftWindow | ResearchWindow | KnowledgeWindow | DailyLoginWindow | ItemShopWindow | SearchBar
+        )
+    }
 }
 
 /// The special and character actions the original binds to keys: (name in the settings file, default key, the action's id in the
@@ -269,6 +286,9 @@ pub const ACTIONS: &[(Action, &str, &str)] = &[
     (Action::UiLarger, "ui_larger", "Ctrl+Equal"),
     (Action::UiSmaller, "ui_smaller", "Ctrl+Minus"),
     (Action::Screenshot, "screenshot", "F12"),
+    // (this client's own, 2026-12-04: Alt+Z, the key other games use for it; no bind of the shipped `CharPrefs.xml`
+    // has it, `keybindings::tests::the_hide_key_is_free_in_the_original`)
+    (Action::HideInterface, "hide_interface", "Alt+Z"),
     (Action::Coordinates, "coordinates", "F9"),
     (Action::AutoRun, "auto_run", "Numpad0"),
     // (`MOVEMENT_TOGGLEWALK`'s key in the shipped `CharPrefs.xml`; Numpad / here until 2026-11-18)

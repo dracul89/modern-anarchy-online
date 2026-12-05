@@ -1488,7 +1488,23 @@ impl App {
     /// game is to end.
     fn act(&mut self, event_loop: &ActiveEventLoop, action: Action, repeat: bool) -> bool {
         let Some(w) = self.state.as_mut() else { return false };
+        // (the interface hidden: a key that wants something of it shows it again first; Escape only shows it, rather
+        // than also closing windows the player has not seen since)
+        if !repeat && action.shows_interface() {
+            if let Some(ui) = w.ui.as_mut() {
+                if ui.show() && action == Action::CloseWindows {
+                    return false;
+                }
+            }
+        }
         match action {
+        Action::HideInterface if !repeat => {
+            if let Some(ui) = w.ui.as_mut() {
+                if !ui.show() {
+                    ui.hide();
+                }
+            }
+        }
         Action::AutoRun if !repeat => {
             self.autorun = !self.autorun;
         }
@@ -3335,12 +3351,17 @@ impl ApplicationHandler for App {
                     let shown = crate::screenshot::capture(&w.window);
                     #[cfg(not(windows))]
                     let shown = None;
+                    // (the interface hidden by its key: the offscreen shot is the world alone, as the window shows it)
+                    let hidden = w.ui.as_ref().is_some_and(|ui| ui.is_hidden());
                     let (width, height, pixels) = shown.unwrap_or_else(|| {
                         let (width, height) = size;
                         let (aspect, radius, shot_camera) = (width as f32 / height.max(1) as f32, w.scene.radius, camera);
                         let format = w.config.format;
                         let pixels = w.renderer.render_to_image_with(&w.gpu, &w.scene, &camera, width, height, &mut |image| {
                             let project = |p: mao_render::glam::Vec3| shot_camera.project(p, aspect, radius);
+                            if hidden {
+                                return;
+                            }
                             let mut settings = Settings::load();
                             crate::ui::paint_headless(&w.gpu, image, format, (width, height), &mut settings, &self.hud, &project, false);
                         });
@@ -3465,7 +3486,12 @@ impl ApplicationHandler for App {
                                 }
                             }
                             if let Some(page) = w.page.as_mut() {
-                                page.place(bounds);
+                                // (the interface hidden by its key: the page, a window of its own, goes with it)
+                                if ui.is_hidden() {
+                                    page.hide();
+                                } else {
+                                    page.place(bounds);
+                                }
                                 for what in std::mem::take(&mut ui.browser.navigate) {
                                     page.navigate(what);
                                 }

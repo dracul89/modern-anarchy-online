@@ -64,6 +64,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - Fixed: when several installs of the original had played a character, the copy written last was taken, even when that install had run the character only once and held none of your layout; the copy where you laid your windows out now wins (then the newest), for the layout, the keys and what the import takes over. Import again once to replace places saved while the layout was not found
 - The import of the original client's preferences now takes over much more: each character's shortcut bars with their actions, perks, nano programs and macros; the macros of every character (merged into one list, the same macro once); the account's camera, effects and world settings and each character's (the original's Login.cfg and Char.cfg: no-bob camera, buffs and tracers effects, view distance, names over heads, fading your character ...); the chat font, the chat filter's rules and the sound switch; the ignore lists; the tips switched off; the planet map's zoom; where the items stand in your inventory. Fixed keys changed in the original (camera, targets, chat) are used too. Not taken: the bank's and backpacks' item places, and shortcuts to an item carried or worn (the original keeps those by their slot)
 
+### A clean screen
+
+- New: Alt+Z hides the whole interface (windows, bars, chat, name plates, combat numbers, web pages) for screenshots or just the view; Alt+Z again brings it back. You can still move, look, target and use your shortcut keys while it is hidden; Escape, Enter or a window's key shows the interface again. The key is `hide_interface` in the key settings. Not yet tried in a live game
+
 ## 0.1.17 (2026-12-02)
 
 Your settings travel: keep them in a cloud drive's folder for every computer, back them up and restore them, bring
