@@ -107,11 +107,13 @@ pub struct TradeskillWindow {
     /// The texts: source, target, result, build.
     texts: [String; 4],
     views: Option<(crate::gui::view::Tree, crate::gui::view::Id)>,
+    /// The skin configuration the views were made under ([`crate::skin::generation`]).
+    views_built: u64,
 }
 
 impl Default for TradeskillWindow {
     fn default() -> TradeskillWindow {
-        TradeskillWindow { open: false, source: None, target: None, min: 1, max: 300, result: None, share: 100, texts: Default::default(), views: None }
+        TradeskillWindow { open: false, source: None, target: None, min: 1, max: 300, result: None, share: 100, texts: Default::default(), views: None, views_built: 0 }
     }
 }
 
@@ -193,7 +195,12 @@ impl TradeskillWindow {
         if !self.open {
             return None;
         }
+        // (made from another skin: the theme or the skin folder was switched): the share is the window's own and is set on the new slider
+        if self.views.is_some() && self.views_built != crate::skin::generation() {
+            self.views = None;
+        }
         if self.views.is_none() {
+            self.views_built = crate::skin::generation();
             let dirs: Vec<std::path::PathBuf> = crate::skin::skin(ctx).map(|s| s.dirs().into_iter().map(|d| d.to_path_buf()).collect()).unwrap_or_default();
             if let Some((mut tree, root)) = crate::gui::load_view(&dirs, "TradeskillPanel.xml", "") {
                 tree.measure = crate::gui::font::Measure { ctx: Some(ctx.clone()) };

@@ -638,6 +638,16 @@ fn pretty(name: &str) -> String {
     s
 }
 
+/// Switches the interface to the theme and skin folders `settings` name: their colours, pictures, fonts and pointers (the
+/// options' Theme box and Skin folder; the previews' `MAO_THEME_SWITCH`).
+pub fn switch_theme(ctx: &egui::Context, settings: &Settings) -> Palette {
+    let palette = theme::load(&settings.theme, &settings.aou_mod);
+    theme(ctx, &palette);
+    crate::skin::configure(ctx, crate::skin::dirs(&settings.gui_dir, &settings.theme, &settings.aou_mod));
+    crate::pointer::reset();
+    palette
+}
+
 impl Ui {
     pub fn new(window: &Window, gpu: &Gpu, format: wgpu::TextureFormat, settings: &Settings) -> Ui {
         let ctx = egui::Context::default();
@@ -672,16 +682,9 @@ impl Ui {
             .collect()
     }
 
-    /// Switches to the theme `name` (a `theme =` setting).
-    pub fn set_theme(&mut self, name: &str, aou_mod: &str) {
-        self.palette = theme::load(name, aou_mod);
-        theme(&self.ctx, &self.palette);
-    }
-
-    /// Reads the skin's pictures again from the folders the settings name (after `theme` or `gui_dir` changed).
-    pub fn set_skin(&mut self, settings: &Settings) {
-        crate::skin::configure(&self.ctx, crate::skin::dirs(&settings.gui_dir, &settings.theme, &settings.aou_mod));
-        crate::pointer::reset();
+    /// Switches to the theme and skin folder the settings name (after `theme` or `gui_dir` changed): [`switch_theme`].
+    pub fn switch_theme(&mut self, settings: &Settings) {
+        self.palette = switch_theme(&self.ctx, settings);
     }
 
     /// Sets the window's pointer to the skin's picture of the one egui wants; over the world (no window under the pointer)
@@ -1322,6 +1325,10 @@ impl Ui {
             }
             automap.pf_window(&ctx, hud.position.map(|p| ([p[0], p[2]], hud.heading)), &hud.pf_dots, &hud.towers, notum_wars, palette);
             wt = crate::prof::lap("ui-w-map", wt);
+            // (made again after a switch of theme or skin folder: the old one is the old skin's views, menus and docks)
+            if control_center.as_ref().is_some_and(|cc| cc.stale()) {
+                *control_center = None;
+            }
             if control_center.is_none() && crate::skin::skin(&ctx).is_some() {
                 *control_center = crate::gui::controlcenter::ControlCenter::load(&ctx);
             }
@@ -2025,8 +2032,14 @@ impl Ui {
 /// preview): the heads-up display, and the options window when asked.
 pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::TextureFormat, size: (u32, u32), settings: &mut Settings, hud: &Hud, project: &dyn Fn(Vec3) -> Option<[f32; 2]>, options: bool) {
     let ctx = egui::Context::default();
-    let palette = theme::load(&settings.theme, &settings.aou_mod);
+    let mut palette = theme::load(&settings.theme, &settings.aou_mod);
     let themes = theme::available(&settings.aou_mod);
+    // (MAO_THEME_SWITCH=<theme>[@frame]: the theme switched to at that frame (8 when not given) the way the options' Theme box
+    // switches it in the game, for a picture of the interface after a switch)
+    let theme_switch: Option<(String, usize)> = std::env::var("MAO_THEME_SWITCH").ok().map(|v| match v.split_once('@') {
+        Some((name, at)) => (name.to_string(), at.trim().parse().unwrap_or(8)),
+        None => (v, 8),
+    });
     theme(&ctx, &palette);
     crate::skin::configure(&ctx, crate::skin::dirs(&settings.gui_dir, &settings.theme, &settings.aou_mod));
     crate::font::set_enabled(settings.original_font);
@@ -2164,7 +2177,7 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
     // released)
     let drag: Option<[f32; 4]> = std::env::var("MAO_DRAG").ok().and_then(|v| v.split(',').map(|n| n.trim().parse().ok()).collect::<Option<Vec<f32>>>()).and_then(|v| v.try_into().ok());
     let drag_start = 4 + 5 * clicks;
-    for frame in 0..(12usize).max(4 + 5 * clicks + 4).max(if drag.is_some() { drag_start + 10 } else { 0 }) {
+    for frame in 0..(12usize).max(4 + 5 * clicks + 4).max(if drag.is_some() { drag_start + 10 } else { 0 }).max(theme_switch.as_ref().map_or(0, |(_, at)| at + 12)) {
         // MAO_HOVER=x,y puts the pointer there (pixels) so a tooltip shows in the picture.
         let mut events: Vec<egui::Event> = std::env::var("MAO_HOVER").ok().and_then(|v| { let (x, y) = v.split_once(',')?; Some(egui::Event::PointerMoved(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))) }).into_iter().collect();
         // (MAO_CLICK_KEYS=shift|ctrl: the key held through MAO_CLICK's clicks, for a picture of what Shift+click opens)
@@ -2211,6 +2224,10 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
                 }
             }
         }
+        if let Some((to, _)) = theme_switch.as_ref().filter(|(_, at)| *at == frame) {
+            settings.theme = to.clone();
+            palette = switch_theme(&ctx, settings);
+        }
         let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size.0 as f32, size.1 as f32))), time: Some(frame as f64 * 0.1), events, ..Default::default() };
         if std::env::var_os("MAO_HOVER").is_some() {
             ctx.global_style_mut(|style| { style.interaction.tooltip_delay = 0.0; style.interaction.show_tooltips_only_when_still = false; });
@@ -2222,6 +2239,9 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
             hud_layer(&ctx, hud, project, 60.0, settings.mode, &palette);
             crate::gamepad::draw(&ctx, &palette, &hud.pad);
             notification_layer(&ctx, preview_cc.as_ref().map(|cc| &cc.store), &palette);
+            if preview_cc.as_ref().is_some_and(|cc| cc.stale()) {
+                preview_cc = None;
+            }
             if preview_cc.is_none() && crate::skin::skin(&ctx).is_some() {
                 preview_cc = crate::gui::controlcenter::ControlCenter::load(&ctx);
             }

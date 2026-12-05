@@ -1264,6 +1264,18 @@ pub fn tab_places(widths: &[(f32, f32)], room: f32) -> Vec<(f32, f32)> {
         .collect()
 }
 
+/// The text on a closed tab: the original's black (FUN_101462d8), but light grey where the closed tab's picture, `mean`
+/// ([`crate::skin::Sprite::mean`]) tinted with `tint` and drawn at 0.6 of its alpha as [`tab_view`] draws it, comes out
+/// darker than a quarter of white. This client's own (WIN-002): black on AOU CYT's and Slim's dark teal tabs could not be
+/// read (2026-12-05, the user's "Yes, as a deviation"); the game's own Default tabs, white pictures tinted with the theme
+/// colour, keep black.
+pub fn inactive_tab_text(mean: Option<[f32; 4]>, tint: egui::Color32) -> egui::Color32 {
+    let Some(m) = mean else { return egui::Color32::BLACK };
+    let t = [tint.r() as f32 / 255.0, tint.g() as f32 / 255.0, tint.b() as f32 / 255.0];
+    let shown = (0.2126 * m[0] * t[0] + 0.7152 * m[1] * t[1] + 0.0722 * m[2] * t[2]) * m[3] * 0.6;
+    if shown < 0.25 { egui::Color32::from_gray(205) } else { egui::Color32::BLACK }
+}
+
 /// A `TabView` (GUI.dll 0x10146767) in the skin's art with `names` for tabs, `selected` the open one, `add` filling it: its strip
 /// (`TopBorderView_c`, FUN_10147b0f / FUN_1014706e: `GFX_GUI_TAB_BORDER_TL`, `_TOP`, `_TR` along its foot) with the tabs (`Tab`,
 /// FUN_1014694d: `BorderView_c`s of `GFX_GUI_TAB_INACTIVE_LEFT/MIDDLE/RIGHT` at 0.6 of the alpha with black text and the open
@@ -1380,8 +1392,9 @@ fn tab_view_in<R>(ui: &mut egui::Ui, palette: &Palette, names: &[&str], selected
         }
         let active = i == *selected;
         skin.three_slice(&painter, if active { "GFX_GUI_TAB_ACTIVE" } else { "GFX_GUI_TAB_INACTIVE" }, rect, if active { tint } else { tint.gamma_multiply(0.6) });
-        // (FUN_101462d8: white on the open tab, black on the others, whatever the theme)
-        let text = if active { egui::Color32::WHITE } else { egui::Color32::BLACK };
+        // (FUN_101462d8: white on the open tab, black on the others, whatever the theme; this client's own, WIN-002: light
+        // grey on the others where the skin's closed tab is drawn dark, as AOU CYT's, Slim's and Translucent's are)
+        let text = if active { egui::Color32::WHITE } else { inactive_tab_text(skin.get("GFX_GUI_TAB_INACTIVE_MIDDLE").map(|s| s.mean), tint) };
         // (the text is the tab's child view: what does not fit inside its right margin is cut off)
         painter.with_clip_rect(rect.intersect(egui::Rect::from_min_max(rect.min, egui::pos2(rect.right() - 12.0, rect.bottom())))).text(egui::pos2(rect.left() + 5.0, rect.center().y), egui::Align2::LEFT_CENTER, names[i], font.clone(), text);
     }
@@ -1421,6 +1434,22 @@ fn tab_view_in<R>(ui: &mut egui::Ui, palette: &Palette, names: &[&str], selected
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Closed tabs keep the original's black text on the game's own white tab pictures under any theme colour, and get
+    /// light grey on the dark teal tabs of AOU CYT and Slim and on Translucent's half-clear ones (their means measured
+    /// from the skins' `GFX_GUI_TAB_INACTIVE_MIDDLE`, 2026-12-05).
+    #[test]
+    fn closed_tab_text_is_light_only_on_dark_tabs() {
+        let black = egui::Color32::BLACK;
+        let gold = egui::Color32::from_rgb(212, 175, 55);
+        let steel = egui::Color32::from_rgb(120, 137, 153);
+        let cyan = egui::Color32::from_rgb(128, 233, 243);
+        assert_eq!(inactive_tab_text(Some([1.0, 1.0, 1.0, 1.0]), gold), black);
+        assert_eq!(inactive_tab_text(Some([1.0, 1.0, 1.0, 1.0]), steel), black);
+        assert_ne!(inactive_tab_text(Some([0.2, 0.33, 0.36, 1.0]), cyan), black);
+        assert_ne!(inactive_tab_text(Some([0.31, 0.31, 0.31, 0.471]), gold), black);
+        assert_eq!(inactive_tab_text(None, cyan), black);
+    }
 
     /// The two kinds of `ButtonBase_c`: a toggle acts on the press (`MouseDown` 0x101298db) and its release is
     /// nothing more; a plain button on the release over it (`MouseUp` 0x101294c9), however long it was held and

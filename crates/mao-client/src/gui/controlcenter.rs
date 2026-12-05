@@ -272,11 +272,14 @@ pub struct ControlCenter {
     /// The player's files of values: the shared one ([`prefs_path`]) and the character's ([`character_prefs_path`]).
     prefs: PathBuf,
     character_prefs: Option<PathBuf>,
+    /// The skin configuration it was made from ([`crate::skin::generation`]).
+    generation: u64,
 }
 
 impl ControlCenter {
     /// The skin's control center, its values and menus.
     pub fn load(ctx: &egui::Context) -> Option<ControlCenter> {
+        let generation = crate::skin::generation();
         let skin = crate::skin::skin(ctx)?;
         let dirs: Vec<PathBuf> = skin.dirs().into_iter().map(|d| d.to_path_buf()).collect();
         let game_default = crate::theme::game_dir().map(|g| g.join("cd_image/gui/Default"));
@@ -332,7 +335,14 @@ impl ControlCenter {
             }
         }
         eprintln!("control center: {} views from {}", tree.nodes.len(), dirs.first().map_or(String::new(), |d| d.display().to_string()));
-        Some(ControlCenter { store, docks: Default::default(), dirs, tree, root, popups: Vec::new(), layers: Vec::new(), prefs: prefs_path(), character_prefs })
+        Some(ControlCenter { store, docks: Default::default(), dirs, tree, root, popups: Vec::new(), layers: Vec::new(), prefs: prefs_path(), character_prefs, generation })
+    }
+
+    /// Made from another skin than the one now set (the theme or the skin folder was switched): to be made again. Its
+    /// layout, menus, dock sizes and the skin's own default values are all the old skin's; the player's values are in
+    /// their files already (saved as they change), so a new one reads them back.
+    pub fn stale(&self) -> bool {
+        self.generation != crate::skin::generation()
     }
 
     fn holds(&self, criteria: &str, stats: &BTreeMap<u32, i64>) -> bool {
@@ -698,7 +708,7 @@ mod tests {
         let prefs = dir.join("prefs.xml");
         let mut tree = Tree::default();
         let root = tree.add(crate::gui::view::Node::new("ControlCenter", Box::new(crate::gui::view::Plain)));
-        let mut cc = ControlCenter { store: Store::default(), docks: Default::default(), dirs: Vec::new(), tree, root, popups: Vec::new(), layers: Vec::new(), prefs: prefs.clone(), character_prefs: None };
+        let mut cc = ControlCenter { store: Store::default(), docks: Default::default(), dirs: Vec::new(), tree, root, popups: Vec::new(), layers: Vec::new(), prefs: prefs.clone(), character_prefs: None, generation: 0 };
         cc.store.set("MusicVolume", Variant::Float(1.0));
         cc.store.take_changed();
         let ctx = egui::Context::default();
@@ -755,7 +765,7 @@ mod tests {
         let entry = crate::gui::menu::entries(&doc[0].children).remove(0);
         let stats = BTreeMap::new();
         for auto in [false, true] {
-            let mut cc = ControlCenter { store: Store::default(), docks: Default::default(), dirs: Vec::new(), tree: Tree::default(), root: 0, popups: Vec::new(), layers: Vec::new(), prefs: PathBuf::new(), character_prefs: None };
+            let mut cc = ControlCenter { store: Store::default(), docks: Default::default(), dirs: Vec::new(), tree: Tree::default(), root: 0, popups: Vec::new(), layers: Vec::new(), prefs: PathBuf::new(), character_prefs: None, generation: 0 };
             cc.store.set("AutoCloseWindows", Variant::from(auto));
             cc.store.set("wear_window", Variant::from(true));
             cc.store.set("nano_window", Variant::from(true));
@@ -787,6 +797,16 @@ mod tests {
         for name in names {
             assert!(WINDOWS.iter().any(|(dv, _)| *dv == name), "{name}");
         }
+    }
+
+    /// A control center made before the skin's folders were set again (a theme switched in the game) is stale: the frame
+    /// makes it again from the new skin. (Only that much: the other tests set skins too, at the same time.)
+    #[test]
+    fn a_theme_switch_makes_the_control_center_stale() {
+        let ctx = egui::Context::default();
+        let cc = ControlCenter { store: Store::default(), docks: Default::default(), dirs: Vec::new(), tree: Tree::default(), root: 0, popups: Vec::new(), layers: Vec::new(), prefs: PathBuf::new(), character_prefs: None, generation: crate::skin::generation() };
+        crate::skin::configure(&ctx, Vec::new());
+        assert!(cc.stale());
     }
 
     /// The bundled AOU skins' control centers: their menu rows show (the values from the game's Default and the skin's

@@ -309,11 +309,13 @@ pub struct ResearchWindow {
     finished: usize,
     trees: Option<Vec<(Tree, Id)>>,
     built: Option<(u64, Vec<i64>, usize, [i64; 2], [Option<u32>; 2])>,
+    /// The skin configuration the views were made under ([`crate::skin::generation`]).
+    skin: u64,
 }
 
 impl Default for ResearchWindow {
     fn default() -> ResearchWindow {
-        ResearchWindow { open: false, was_open: false, tab: 0, personal: 0, global: 0, goals: [(None, 0); 2], lines: [None; 2], info: String::new(), finished: 0, trees: None, built: None }
+        ResearchWindow { open: false, was_open: false, tab: 0, personal: 0, global: 0, goals: [(None, 0); 2], lines: [None; 2], info: String::new(), finished: 0, trees: None, built: None, skin: 0 }
     }
 }
 
@@ -554,6 +556,12 @@ impl ResearchWindow {
         let research = snapshot();
         let model = Model::new(&state.catalog, &research, stats, &state.owned);
         let key = (research.version, [33, 53, 54, 60].iter().map(|s| stats.get(s).copied().unwrap_or(0)).collect::<Vec<_>>(), state.owned.len() + state.catalog.records.len(), goals, self.lines);
+        // (made from another skin: the theme or the skin folder was switched)
+        if self.skin != crate::skin::generation() {
+            self.skin = crate::skin::generation();
+            self.trees = None;
+            self.built = None;
+        }
         if self.built.as_ref() != Some(&key) {
             // (a personal rank finished: the lists built again and the global lines asked for, FUN_100f70b0 through
             // FUN_100f6dce)

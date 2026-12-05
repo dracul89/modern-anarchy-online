@@ -144,6 +144,8 @@ impl SkillWindow {
     fn load(&mut self, ctx: &egui::Context) {
         let dirs: Vec<std::path::PathBuf> = crate::skin::skin(ctx).map(|s| s.dirs().into_iter().map(|d| d.to_path_buf()).collect()).unwrap_or_default();
         let Some((mut tree, root)) = crate::gui::load_view(&dirs, "Skills.xml", "parent") else { return };
+        self.buttons.clear();
+        self.held = None;
         tree.measure = crate::gui::font::Measure { ctx: Some(ctx.clone()) };
         // (every change this window makes to its views sets `relayout`: its views' sizes are kept between frames)
         tree.keep_preferred = true;
@@ -190,7 +192,7 @@ impl SkillWindow {
             }
         }
         self.names = index(&tree, root);
-        self.window = Some(crate::gui::window::XmlWindow { name: "Skills".into(), title: "Skills".into(), tree, root, open: true, default_size: egui::vec2(640.0, 480.0) });
+        self.window = Some(crate::gui::window::XmlWindow::new("Skills", "Skills", tree, root, egui::vec2(640.0, 480.0)));
         // (MAO_SKILL=<group number>,<stat>,<points added>: the window comes up on that group's page with the skill selected,
         // for pictures of it)
         if self.demo.is_none()
@@ -221,6 +223,11 @@ impl SkillWindow {
     }
 
     pub fn show(&mut self, ctx: &egui::Context, open: &mut bool, stats: &BTreeMap<u32, i64>, parts: &BTreeMap<u32, Breakdown>, palette: &Palette) {
+        // (another skin's view after a switch of theme or skin folder: made again from the new skin's Skills.xml; the
+        // points added and the skill selected are the window's own and stay)
+        if self.window.as_ref().is_some_and(|w| w.stale()) {
+            self.window = None;
+        }
         if self.window.is_none() {
             self.load(ctx);
         }

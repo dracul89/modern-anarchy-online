@@ -58,6 +58,8 @@ impl LftWindow {
             self.window = None;
             return;
         }
+        // (made from another skin: the theme or the skin folder was switched)
+        let old = self.window.take_if(|w| w.stale());
         if self.window.is_none() {
             let Some(mut w) = crate::gui::window::XmlWindow::load(ctx, "LFT", "Looking for team", "LFTView.xml") else {
                 self.open = false;
@@ -70,6 +72,9 @@ impl LftWindow {
             fill(&mut w.tree, root, "Location", &["Any"]);
             let professions: Vec<&str> = std::iter::once("Any").chain(PROFESSIONS.iter().copied().filter(|p| !p.is_empty())).collect();
             fill(&mut w.tree, root, "Profession", &professions);
+            if let Some(old) = &old {
+                w.carry_from(old);
+            }
             self.window = Some(w);
         }
         let Some(w) = self.window.as_mut() else { return };

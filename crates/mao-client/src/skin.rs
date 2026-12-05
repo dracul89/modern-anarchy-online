@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// One skin folder's index and atlas.
@@ -73,6 +74,27 @@ pub fn decode(png: &[u8]) -> Option<(Vec<u8>, [usize; 2])> {
 pub struct Sprite {
     pub texture: egui::TextureHandle,
     pub size: egui::Vec2,
+    /// The picture's mean colour, 0 to 1: red, green and blue weighted by each pixel's alpha, then the mean alpha
+    /// ([`mean_colour`]). This client's own (no original sprite has it): how dark a skin's piece is drawn, for the text
+    /// put on it.
+    pub mean: [f32; 4],
+}
+
+/// The mean colour of an RGBA picture (see [`Sprite::mean`]); a fully clear one is black and clear.
+pub fn mean_colour(rgba: &[u8]) -> [f32; 4] {
+    let (mut sum, mut alpha) = ([0.0f64; 3], 0.0f64);
+    for px in rgba.chunks_exact(4) {
+        let a = px[3] as f64 / 255.0;
+        for c in 0..3 {
+            sum[c] += a * px[c] as f64 / 255.0;
+        }
+        alpha += a;
+    }
+    let n = (rgba.len() / 4).max(1) as f64;
+    if alpha <= 0.0 {
+        return [0.0; 4];
+    }
+    [(sum[0] / alpha) as f32, (sum[1] / alpha) as f32, (sum[2] / alpha) as f32, (alpha / n) as f32]
 }
 
 /// The skin in use: its layers in search order and the sprites loaded so far.
@@ -114,6 +136,7 @@ impl Skin {
         let sprite = self.bytes(name).and_then(decode).map(|(rgba, size)| Sprite {
             texture: self.ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied(size, &rgba), egui::TextureOptions::NEAREST),
             size: egui::vec2(size[0] as f32, size[1] as f32),
+            mean: mean_colour(&rgba),
         });
         cache.insert(name.to_string(), sprite.clone());
         sprite
@@ -200,8 +223,20 @@ pub fn dirs(gui_dir: &str, theme: &str, aou_mod: &str) -> Vec<PathBuf> {
     out
 }
 
+/// How many times the skin's folders were set ([`configure`]). What is made from a skin's files once and kept (the control
+/// center from its `Views/ControlCenter.xml`, its menus and the docks its wings size, the option panel's pages, the Skills
+/// window's view) notes the number it was made under and is made again when the number moved on: until 2026-12-04 a
+/// theme switched in the game kept the old skin's control center and windows, drawn with the new skin's pictures.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// The number of the skin's folders now set ([`GENERATION`]).
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Relaxed)
+}
+
 /// Sets the folders the context's skin is read from (and drops the skin loaded before, so the next `skin` reloads it).
 pub fn configure(ctx: &egui::Context, dirs: Vec<PathBuf>) {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
     ctx.data_mut(|d| {
         d.insert_temp(egui::Id::unique("skin-dirs"), dirs);
         d.remove::<Option<Arc<Skin>>>(egui::Id::unique("skin"));
@@ -228,6 +263,16 @@ pub fn skin(ctx: &egui::Context) -> Option<Arc<Skin>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture's mean colour weighs each pixel by its alpha: a clear pixel adds nothing to the colour, only to the
+    /// count the mean alpha is over.
+    #[test]
+    fn the_mean_colour_weighs_by_alpha() {
+        let m = mean_colour(&[255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 0]);
+        assert!((m[0] - 0.5).abs() < 1e-6 && m[1] == 0.0 && (m[2] - 0.5).abs() < 1e-6, "{m:?}");
+        assert!((m[3] - 2.0 / 3.0).abs() < 1e-6);
+        assert_eq!(mean_colour(&[9, 9, 9, 0]), [0.0; 4]);
+    }
 
     #[test]
     fn the_index_is_read_with_or_without_a_title_line() {
@@ -277,6 +322,25 @@ mod tests {
         let (pixels, size) = decode(skin.bytes("GFX_GUI_B").unwrap()).unwrap();
         assert_eq!((size, pixels), ([1, 1], vec![0, 0, 0, 0]));
         assert!(Skin::open(&ctx, &[root.join("nowhere")]).is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_new_configuration_drops_the_skin_and_moves_the_generation_on() {
+        let root = std::env::temp_dir().join(format!("mao-skin-switch-test-{}", std::process::id()));
+        let (one, two) = (root.join("one"), root.join("two"));
+        write_layer(&one, &[("GFX_GUI_A", &png([255, 0, 0, 255], 2, 2))]);
+        write_layer(&two, &[("GFX_GUI_A", &png([0, 0, 255, 255], 3, 3))]);
+        let ctx = egui::Context::default();
+        configure(&ctx, vec![one.clone()]);
+        let first = generation();
+        assert_eq!(skin(&ctx).unwrap().dirs(), vec![one.as_path()]);
+        assert_eq!(skin(&ctx).unwrap().get("GFX_GUI_A").unwrap().size, egui::vec2(2.0, 2.0));
+        // (a switch: the next skin is the new folders', its pictures its own, and the number has moved on)
+        configure(&ctx, vec![two.clone()]);
+        assert!(generation() > first);
+        assert_eq!(skin(&ctx).unwrap().dirs(), vec![two.as_path()]);
+        assert_eq!(skin(&ctx).unwrap().get("GFX_GUI_A").unwrap().size, egui::vec2(3.0, 3.0));
         let _ = std::fs::remove_dir_all(root);
     }
 
