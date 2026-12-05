@@ -662,6 +662,9 @@ struct World {
     table: Vec<(u32, u32, [f32; 3], u32, String)>,
     /// Their meshes, for the mouse (`crate::table_pick_meshes`), by kind and instance.
     table_meshes: std::collections::HashMap<(u32, u32), (Arc<crate::picking::PickMesh>, mao_formats::model::Matrix)>,
+    /// The models of the objects the server announces with one (`props`), for the mouse, by the model's instance: read once
+    /// (`World::read_prop_pick_meshes`).
+    prop_pick_meshes: std::collections::HashMap<u32, Option<Arc<crate::picking::PickMesh>>>,
     /// The kind of mission each of the playfield's mission terminals gives, by its table number (`mission_terminals`).
     mission_kinds: std::collections::HashMap<u32, u8>,
     /// Pages for the info view (a target's description), until taken.
@@ -1444,6 +1447,26 @@ impl crate::requirements::Context for World {
 }
 
 impl World {
+    /// Reads the models of the announced objects the mouse has not met before (`prop_pick_meshes`).
+    fn read_prop_pick_meshes(&mut self, db: &ResourceDatabase) {
+        let new: Vec<u32> = self.props.range(..0xfe00_0000).map(|(_, p)| p.0).filter(|m| !self.prop_pick_meshes.contains_key(m)).collect();
+        for mesh in new {
+            self.prop_pick_meshes.insert(mesh, crate::pick_mesh(db, mesh));
+        }
+    }
+
+    /// The shape the mouse meets of something the server announced: the model it is drawn with, where it stands and turned as
+    /// it is drawn (`n3VisualDynel_t::FineCollisionCheck` casts the line against the dynel's own mesh). None for what has no
+    /// model here (or whose model is not read yet). The Shadowlands missions' lifts are two such things at one place: the
+    /// "Platform 1" pad on the floor (0 to 0.34 m up) and the "Button (up)" or "(down)" floating 1.5 to 2.7 m above it.
+    /// As upright posts of one size, both from the floor, the pad was always met first, and the button could hardly be
+    /// clicked (2026-12-05).
+    fn prop_pick_shape(&self, id: u32) -> Option<crate::picking::Shape> {
+        let &(mesh, position, rotation) = self.props.get(&id).filter(|_| id < 0xfe00_0000)?;
+        let mesh = self.prop_pick_meshes.get(&mesh)?.clone()?;
+        Some(crate::picking::Shape::Mesh { mesh, to_mesh: crate::pick_to_mesh(position, rotation) })
+    }
+
     /// The nano programs running on a character: one's own (`nanos`) or another's as the client has heard of them
     /// (`others_nanos`).
     fn running_nanos(&self, character: u32) -> Box<dyn Iterator<Item = u32> + '_> {
@@ -13356,9 +13379,11 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     location: pending_location.take(),
                     labels: pending_labels.take(),
                     // (what the mouse can point at: `picking`. A built-in object by its mesh, a character by the box its
-                    // posed body fills; what has neither here is an upright post of its kind's size)
+                    // posed body fills, an announced object by the model it is drawn with; what has none here is an upright
+                    // post of its kind's size)
                     pickables: Some({
                         use crate::picking::{Pickable, Shape};
+                        state.read_prop_pick_meshes(&gear_db);
                         let size = |kind: u32| match kind {
                             0xc75b => (1.0, 2.6),
                             DOOR_TYPE => (1.0, 3.0),
@@ -13370,7 +13395,10 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         let thing = |kind: u32, id: u32, p: &[f32; 3], class: crate::picking::Class| {
                             let at = [p[0], p[2], p[1]];
                             let (radius, height) = size(kind);
-                            let shape = state.table_meshes.get(&(kind, id)).map_or(Shape::Post { feet: at, radius, height }, |(mesh, to_mesh)| Shape::Mesh { mesh: mesh.clone(), to_mesh: *to_mesh });
+                            let shape = match state.table_meshes.get(&(kind, id)) {
+                                Some((mesh, to_mesh)) => Shape::Mesh { mesh: mesh.clone(), to_mesh: *to_mesh },
+                                None => state.prop_pick_shape(id).unwrap_or(Shape::Post { feet: at, radius, height }),
+                            };
                             Pickable { kind, id, at, shape, own: false, class }
                         };
                         let body = |id: &u32, at: [f32; 3]| match bodies.get(id) {
@@ -15827,6 +15855,52 @@ mod door_tests {
         let n_locked = w.door_number(locked_door).expect("a number");
         assert_ne!(n_locked, n);
         assert!(!w.approach_doors.contains(&n_locked) && !w.doors_open.contains_key(&n_locked));
+    }
+
+    /// The 15:05 capture's Shadowlands mission (playfield 0x20e027, lines 14164-14165): a lift is two things the server
+    /// announces at one place, the "Platform 1" pad (template 159862, `Can` 0) and the "Button (up)" (234529) floating above
+    /// it. The mouse meets each by its model (`MAO_GAME`), so a line at the button meets the button alone and one at the pad
+    /// the pad. As two posts of one size from the floor they were met together, the pad first, and a right click on the
+    /// button used the pad (the user's SL mission, 2026-12-05: twelve uses of the pad, then a left click to the button).
+    #[test]
+    fn a_lifts_button_is_met_before_its_platform() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let _ = ITEM_DB.set(db.clone());
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let told = |template: &str| format!("000000000b0000000000000000444deccd42500a3d4340cccc0000000000000000000000003f8000000020e027000f424f00000000006f00001b9700000000000814010000001700{template}000002bd00000001000002be00{template}000002bf00{template}0000019c0000000100000000");
+        let (pad, button) = (0x59142afc, 0x59142afe);
+        let mut w = World::default();
+        w.add(&Message { kind: 0x3b11256f, identity: (0xc73d, pad), data: hex(&told("027076")) }.frame(1));
+        w.add(&Message { kind: 0x3b11256f, identity: (0xc73d, button), data: hex(&told("039421")) }.frame(1));
+        assert_eq!(w.names.get(&pad).map(|n| n.0.as_str()), Some("Platform 1"));
+        assert_eq!(w.names.get(&button).map(|n| n.0.as_str()), Some("Button (up)"));
+        w.read_prop_pick_meshes(&db);
+        // (Z up: the place (823.7, 52.01, 192.8))
+        let at = [823.7, 192.8, 52.01];
+        let things: Vec<crate::picking::Pickable> = [pad, button]
+            .into_iter()
+            .map(|id| crate::picking::Pickable { kind: 0xc73d, id, at, shape: w.prop_pick_shape(id).expect("its model"), own: false, class: Default::default() })
+            .collect();
+        // (the eye six metres off and three up, the line towards a height over the floor: the button is an arrow, from 1.5 m
+        // up, as wide as the pad up to 2.1 m, its point at 2.6 m)
+        let line = |eye: [f32; 3], height: f32| {
+            let to = [at[0], at[1], at[2] + height];
+            let d = [to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]];
+            let k = crate::picking::LENGTH / (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            crate::picking::on_line(&things, eye, [eye[0] + d[0] * k, eye[1] + d[1] * k, eye[2] + d[2] * k], false)
+        };
+        for eye in [[at[0] - 6.0, at[1], at[2] + 3.0], [at[0], at[1] + 6.0, at[2] + 3.0], [at[0] + 4.0, at[1] - 4.0, at[2] + 3.0]] {
+            assert_eq!(line(eye, 2.1), vec![(0xc73d, button)], "at the button from {eye:?}");
+            assert_eq!(line(eye, 1.7), vec![(0xc73d, button)], "at the button's foot from {eye:?}");
+            assert_eq!(line(eye, 0.2), vec![(0xc73d, pad)], "at the pad from {eye:?}");
+        }
+        // (before: both upright posts of 0.8 m by 2.2 m, from the floor at the one place; the line at the button met both,
+        // the pad first)
+        let posts: Vec<crate::picking::Pickable> = things.iter().map(|p| crate::picking::Pickable { shape: crate::picking::Shape::Post { feet: at, radius: 0.8, height: 2.2 }, ..p.clone() }).collect();
+        let eye = [at[0] - 6.0, at[1], at[2] + 3.0];
+        let to = [at[0] + 6.0, at[1], at[2] + 1.2];
+        assert_eq!(crate::picking::on_line(&posts, eye, to, false), vec![(0xc73d, pad), (0xc73d, button)]);
     }
 
     /// The 16:55 capture's Malfunctioning Cleaning Robot: its two `SpellList`s make their effects on it; Cedric Harding's

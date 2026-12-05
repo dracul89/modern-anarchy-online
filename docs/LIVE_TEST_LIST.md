@@ -1887,3 +1887,10 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] The monsters stand on the floors, not in the air
 - [ ] The game log has a line `a generated building: ... floor step 0 ... the message's N bytes: <hex>`: keep it (`MAO_GENERATED=<hex> mao-client <game> map 362 --image out.png` draws that very building off the game; the fix was checked only with a building made up for the test, since the 2026-12-05 log kept 28 of the message's 255 bytes)
 - [ ] A Rubi-Ka mission (floors stacked, floor step 128) is as before
+
+## Shadowlands mission lifts (2026-12-05)
+
+- [ ] In a Shadowlands mission, right click the floating arrow of a lift ("Button (up)" or "Button (down)"): the first click uses the button and you change floors; no left click needed first
+- [ ] Hover over the arrow: the pointer and the name say "Button (up)" / "Button (down)", not "Platform 1"
+- [ ] Hover low over the round platform on the floor under it: that is "Platform 1" (as in the original, it can be pointed at; its use does nothing)
+- [ ] A shop booth and the doors of a Rubi-Ka mission are still easy to click (they are now met by their own shapes rather than a pillar)
