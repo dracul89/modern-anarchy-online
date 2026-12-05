@@ -1832,3 +1832,8 @@ are about real key and button timing). One character unless said.
 - [ ] A character kept only under `Prefs/derived/Char<id>` still gets its layout
 - [ ] A Prefs backup under another name (a .zip unpacked to `Anarchy Online Prefs`) imports from the settings' import button too, not only `mao-client prefs-import <folder>` (checked offline 2026-12-04: the user's backup, 40 characters, every one finds its frames, docks and rollup area; it holds no display size, so frames are placed as saved, unscaled)
 - [x] (2026-12-04, the user: "the layout is correct now") Re-import, then log in with Fallacy (310401): its layout comes from the `9486bac5` copy (208 dock areas), not the `17d207a6` one run once on 2026-10-24 (a rollup area only), and the places saved in the session before (default layout) are gone
+
+## Turning while running (2026-12-04)
+
+- [ ] Run forward and turn with the right mouse button: the way you run turns with the body at once, no swing round; the same with the turn keys, and running backwards
+- [ ] Other players see the turn where you made it (the server is told by the same messages as before)

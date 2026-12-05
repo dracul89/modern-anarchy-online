@@ -6637,6 +6637,17 @@ fn vehicle_step(velocity: [f32; 2], heading: f32, walk: i8, pushed: i8, top: f32
     v
 }
 
+/// The character's velocity after its vehicle was turned to `heading` (`Vehicle_t::SetRelRot`, Vehicle.dll 0x1000d11d,
+/// which the mouse's turn reaches through N3.dll's `n3Dynel_t::VehicleForwardUpdate`): the speed kept, along the new
+/// forward times the way it is pushed (`+0x90`, 1 forwards, −1 back). The turn keys' rotation steering (`Run`'s result 4,
+/// FUN_100014c3 on `+0x64`) turns the velocity by the same turn, which comes to the same for a velocity along the facing.
+/// So a running character's path turns the moment its body does. Until 2026-12-04 the velocity was only pushed along the
+/// new facing and swung round over half a second or more (the user: a delay from the mouse to the character's turn).
+fn vehicle_turned(velocity: [f32; 2], heading: f32, pushed: i8) -> [f32; 2] {
+    let speed = (velocity[0] * velocity[0] + velocity[1] * velocity[1]).sqrt() * pushed as f32;
+    [heading.sin() * speed, heading.cos() * speed]
+}
+
 /// Whether something worn lets the character fly (`grants` by its template), for the client's own reading of flight.
 /// A move is shown in the list at once and taken back when the server refuses it (`World::moves_asked`); flight goes
 /// by where each item was before the moves still asked, the place the server has agreed to. So a flying item put on
@@ -9338,6 +9349,8 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
         // (the character as the original's steered vehicle: its velocity, the direction it was pushed in, the walk toggle seen)
         let mut velocity = [0.0f32; 2];
         let mut pushed = 0i8;
+        // (the heading at the vehicle's last step: a turn since turns the velocity, `vehicle_turned`)
+        let mut stepped_heading = 0.0f32;
         let mut walk_toggle_seen = 0u8;
         // (the forward, back and sidestep keys as last seen, for the tip a seated character's movement key raises)
         let mut move_keys_seen = (false, false, 0i8);
@@ -12046,6 +12059,12 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
             // FUN_1006f9eb makes `2 × mass × the maximum speed`, so full speed comes in half a second; a stop or a change of
             // direction halts it at once, `Vehicle_t::Halt` from the stop transition FUN_1006f0ac and `SetDirection`)
             let top = if walk > 0 { SPEED } else { BACK_SPEED };
+            // (turned since the last step, by the mouse, the keys or the fight's facing: the velocity turns with it,
+            // `vehicle_turned`)
+            if heading != stepped_heading {
+                velocity = vehicle_turned(velocity, heading, pushed);
+            }
+            stepped_heading = heading;
             velocity = vehicle_step(velocity, heading, walk, pushed, top, dt);
             pushed = walk;
             // Walls stop the step (sliding along them where one axis is free).
@@ -17185,9 +17204,12 @@ mod movement_tests {
             v = vehicle_step(v, 0.0, 1, 1, 6.0, 1.0 / 60.0);
         }
         assert!((v[1] - 6.0).abs() < 1e-3);
-        // turning a quarter while running: the velocity swings round, not at once
-        let turned = vehicle_step(v, std::f32::consts::FRAC_PI_2, 1, 1, 6.0, 1.0 / 60.0);
-        assert!(turned[1] > 5.0 && turned[0] > 0.0 && turned[0] < 1.0, "{turned:?}");
+        // turning a quarter while running: the velocity turns with the body at once, its speed kept (`SetRelRot`);
+        // running backwards it points back along the new facing
+        let turned = vehicle_step(vehicle_turned(v, std::f32::consts::FRAC_PI_2, 1), std::f32::consts::FRAC_PI_2, 1, 1, 6.0, 1.0 / 60.0);
+        assert!((turned[0] - 6.0).abs() < 1e-4 && turned[1].abs() < 1e-4, "{turned:?}");
+        let back = vehicle_turned([0.0, -3.5], std::f32::consts::FRAC_PI_2, -1);
+        assert!((back[0] + 3.5).abs() < 1e-4 && back[1].abs() < 1e-4, "{back:?}");
         // a stop halts at once; a turn round starts from rest the other way
         assert_eq!(vehicle_step(v, 0.0, 0, 1, 6.0, 1.0 / 60.0), [0.0, 0.0]);
         assert!((vehicle_step(v, 0.0, -1, 1, 3.5, 1.0 / 60.0)[1] + 3.5 * 2.0 / 60.0).abs() < 1e-4);

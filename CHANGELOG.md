@@ -16,6 +16,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - Fixed: the clan shops' diagonal walls had a slit at every step, with the outside showing through. Rooms are now built as the original builds them: the corner cell of a wall's step gets its floor piece and the walls that close the step, a cell whose piece is all wall stands on its floor, and the floors of ramps meet without seams
 - Fixed: the baked lighting of shop and dungeon walls landed on the wrong places in most rooms (the colours were dealt out to more corners than the original's rooms have). It now falls where the original puts it in 2106 of the game's 2247 rooms, among them every room of the clan shops
 
+### Movement
+
+- Fixed: turning with the right mouse button (or the turn keys) while running lagged: the body turned at once but you kept going the old way for a moment, your path swinging round over half a second or more. As in the original, the way you run now turns the moment you turn, at the same speed
+
 ### Creatures
 
 - Fixed: see-through creatures are see-through again: Upper Scheol's Len-Dosa, the Redeemed and Unredeemed spirits and others whose body material asks for its texture's alpha (wings, hair, leaves, slime) were drawn as solid figures. Creatures whose skins carry meaningless alpha, as Arete's Garbage Fleas, stay solid as in the original
