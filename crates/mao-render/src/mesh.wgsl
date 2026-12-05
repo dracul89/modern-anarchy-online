@@ -203,6 +203,16 @@ fn shade(in: VertexOut) -> vec4<f32> {
         ambient = max(globals.script_ambient.rgb, globals.ambient.rgb);
         sun_colour = globals.script_sun.rgb;
     }
+    // (under the water, the client's own look: the sun's and the sky's light dimmed by the water they come down through;
+    // the sun's is rippled into caustics after the clamp below, so they show on ground the original's light already
+    // brightens to white)
+    var caustic = 0.0;
+    if under_water() {
+        let down = light_at_depth(water_depth(in.world));
+        sun_colour = sun_colour * 1.3 * down;
+        ambient = ambient * mix(vec3<f32>(0.25), vec3<f32>(0.8), down);
+        caustic = caustics(in.world) - 1.0;
+    }
     // A room's light map (its vertex colour, alpha 1) is the emissive term: the original's rooms take their emissive colour
     // from the vertex (`VisualRoom_t`'s state D3DRENDERSTATE_EMISSIVEMATERIALSOURCE = COLOR1), added to the lit colour.
     // (a highlight effect's emissive colour is added the same way: the original sets the frame's emissive material colour)
@@ -218,6 +228,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
         }
         colour = base.rgb * min(lit + lamp_light(in.world, n), vec3<f32>(1.6));
     }
+    colour = max(colour + max(base.rgb, vec3<f32>(0.12)) * sun_colour * diffuse * caustic, vec3<f32>(0.0));
     // The gathered fog (`VisualFog_t`: the area's fogs and the effect scripts' atmosphere) fades the distance into its
     // colour, linearly as Direct3D's did; with none the world is drawn clear to the far plane.
     let far = globals.horizon.w;
@@ -225,12 +236,24 @@ fn shade(in: VertexOut) -> vec4<f32> {
     let fog = clamp((distance(in.world, globals.eye.xyz) - near) / max(far - near, 1.0), 0.0, 1.0);
     let amount = fog * globals.fog.w * (1.0 - flags.z);
     colour = fogged_by(colour, amount);
+    if under_water() {
+        colour = through_water(colour, in.world, water_grain(in.clip.xy));
+        if globals.medium.w > 0.5 && globals.medium.w < 1.5 {
+            colour = vec3<f32>(caustics(in.world) / 3.0) * light_at_depth(water_depth(in.world));
+        } else if globals.medium.w > 4.5 && globals.medium.w < 5.5 {
+            colour = sun_colour * diffuse;
+        } else if globals.medium.w > 5.5 {
+            colour = ambient;
+        }
+    }
     return vec4<f32>(colour, alpha);
 }
 
 struct SkyOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) height: f32,
+    // The pixel's place on the screen (-1 to 1 both ways), for its way into the world.
+    @location(1) ndc: vec2<f32>,
 }
 
 // One triangle over the whole screen.
@@ -241,11 +264,18 @@ fn vs_sky(@builtin(vertex_index) index: u32) -> SkyOut {
     let y = f32(index & 2u);
     out.clip = vec4<f32>(x * 2.0 - 1.0, y * 2.0 - 1.0, 1.0, 1.0);
     out.height = y * 2.0 - 1.0;
+    out.ndc = vec2<f32>(x * 2.0 - 1.0, y * 2.0 - 1.0);
     return out;
 }
 
 @fragment
 fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
+    // (under the water, the client's own look: no sky, the water as far as the eye sees)
+    if under_water() {
+        let far = globals.inverse_vp * vec4<f32>(in.ndc, 0.5, 1.0);
+        let dir = normalize(far.xyz / far.w - globals.eye.xyz);
+        return vec4<f32>(water_beyond(dir, water_grain(in.clip.xy)), 1.0);
+    }
     let t = clamp(in.height * 0.5 + 0.5, 0.0, 1.0);
     // An area's fog hides the horizon in its colour (the lower half of the screen is at or under it), thinning towards the
     // zenith; the sky above is the day's.

@@ -87,6 +87,7 @@ mod sounds;
 mod hazards;
 mod spelllist;
 mod lightning;
+mod underwater;
 mod liquid;
 mod voices;
 mod friends;

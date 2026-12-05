@@ -1861,6 +1861,21 @@ are about real key and button timing). One character unless said.
 - [ ] Under aou_slim_cni (and aou_cyt, aou_translucent) the chat window's closed tabs (Combat, Chat) read in light grey; under original and built-in they stay black on the lighter tabs
 - [ ] The compass stays at the screen's middle after switching between skins whose compass frames differ (original <-> AOU_CYT); a compass you dragged elsewhere keeps its middle where you put it
 
+## Under water (2026-12-05)
+
+Checked offline with `mao-client map 4873 --image` (Adonis Abyss) and `MAO_UNDERWATER=original|modern`, the camera on the sea floor (`MAO_CAMERA=2165.8,1554,64,2.2,0.6,-0.25` looks up at the surface, `...,63,10,0.6,0.9` down at the floor); `MAO_UNDERWATER_DEBUG=1..6` shows a part alone (1 the caustics, 2 no shafts, 3 the shafts alone, 4 no water between the eye and the world, 5 the sunlight, 6 the ambient). The offline picture's breath bubbles rise from the camera's target.
+
+- [ ] Adonis Abyss (Under water: Modern): the sea floor fades to blue-green with the distance, with no open sky above; caustics move across the ground near you; light shafts slant down when looking toward the sun
+- [ ] Looking up from the Abyss's floor: the surface shows the sky in a bright circle overhead, the rest of it a darker mirror; its rim ripples
+- [ ] Your character breathes out a few bubbles every few seconds; they wobble up and vanish at the surface (not through it)
+- [ ] Silt drifts round you; it stays put in the water as you walk (it does not follow the camera)
+- [ ] Swimming in deep water elsewhere (a lake in Newland, the sea off Omni-1, Lush Fields' river): the same look under the surface; above it, the modern water as before
+- [ ] Coming up through the surface and going down again: the look switches at the surface, no flash of the old fog
+- [ ] Under water at night: the water darkens with the day, the shafts and caustics fade
+- [ ] Under lava or toxic liquid: the original's fog as before (the modern look is for water only)
+- [ ] Under water: Original (settings, launcher, `/setoption underwater original`): the original's fog and sky as before, no bubbles or silt; switching takes effect at once
+- [ ] The frame rate under water is close to the frame rate above it (the shafts are marched per pixel)
+
 ## Lighting in shops and dungeons (2026-12-05)
 
 Checked offline with `mao-client map <pf> --image` and `MAO_LIGHTING=original|modern` (the clan shop 1180, the Condemned Subway 127, Newland's plaza at `MAO_DAYLIGHT=0.1`); `MAO_LAMPS_LIST=1` lists the lamps found and where they fall on the picture, `MAO_LAMP_GAIN=<times>` makes them stronger to see their reach.
