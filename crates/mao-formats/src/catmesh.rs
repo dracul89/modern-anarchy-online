@@ -103,12 +103,16 @@ impl Material {
 /// How a character mesh's material treats its texture's alpha. The object's texture list holds a flag for each texture, read
 /// as alpha mode 5 when set and 0 when not (`operator>>(BinaryStream &, TextureData_t &)`, GameData 0x1000c0b4), and given to
 /// the material (randy31's FUN_10040645, by DisplaySystem's FUN_10074b03):
-/// - not `alpha_is_light` (mode 0): randy31's FUN_10040645 turns alpha blending on for a texture that has alpha, but the
-///   original's own screenshots show such bodies whole: Arete's Garbage Fleas and Waste Collectors, whose skins
-///   (`fleamonster1.png`, `floatingpicker2.png`) are RGBA PNGs with an alpha of nearly 0 everywhere, stand solid in the
-///   capture of 2026-10-30. What drops their alpha on the way (the bitmap, the surface's format or the device's states)
-///   was not found, so the texture's alpha is not used here and the body is drawn whole. (From 2026-11-18 to 2026-11-19
-///   it blended by that alpha, and those creatures were not seen at all.)
+/// - not `alpha_is_light` (mode 0): randy31's FUN_10040645 turns alpha blending on for a texture that has alpha. The
+///   original draws by it the materials whose own flags have 4 ([`crate::model::Material::texture_alpha`]) and the others
+///   whole: Arete's Garbage Fleas and Waste Collectors (bodies 0x3b7f, 0x43a4: flags 0; their skins `fleamonster1.png`,
+///   `floatingpicker2.png` have an alpha of nearly 0 everywhere) stand solid in its capture of 2026-10-30, and Upper
+///   Scheol's Len-Dosa (body 0x39c5d: flags 4, its skin 20% grey) is see-through (the user, 2026-12-04). Of the 159
+///   listed textures with alpha and a clear flag, 137 are on materials with flag 4: spirits, wings, hair, leaves, slime,
+///   materials named `_alpha` and `_opa`; the player bodies' have flags 0. Where the original reads the flag was not
+///   found (randy31's CAT reader keeps flags 1 and 8 only: `--example cattexflags`, `--example npcmesh`). (From
+///   2026-11-18 to 2026-11-19 every mode-0 texture blended by its alpha, and the fleas were not seen at all; from then
+///   until 2026-12-04 none did.)
 /// - `alpha_is_light` (mode 5): the alpha of a texture that has any is light added to the lighting, and nothing is blended.
 ///
 /// The material is blended by its opacity alone when that is under 255/256 (`set_opacity`). A texture a character wears is
@@ -120,8 +124,8 @@ pub fn set_texture_alpha(material: &mut crate::model::Material, alpha_is_light: 
     material.no_z_write = false;
     material.blend = blend;
     material.alpha_lights = alpha_is_light;
-    material.ignore_alpha = alpha_is_light || blend == Blend::None;
-    material.blend_by_texture = alpha_is_light;
+    material.ignore_alpha = alpha_is_light || (blend == Blend::None && !material.texture_alpha);
+    material.blend_by_texture = alpha_is_light || material.texture_alpha;
 }
 
 #[derive(Clone, Debug, Default)]
@@ -465,7 +469,7 @@ impl CatMesh {
                 if triangles.len() < 3 || l.vertices.is_empty() {
                     continue;
                 }
-                let mut material = ModelMaterial { name: m.name.clone(), diffuse: m.diffuse, specular: m.specular, ambient: m.ambient, emissive: m.emissive, opacity: m.opacity, textures: instance.map(|i| vec![(texture_kind, i)]).unwrap_or_default(), foliage: false, two_sided: m.two_sided(), ..Default::default() };
+                let mut material = ModelMaterial { name: m.name.clone(), diffuse: m.diffuse, specular: m.specular, ambient: m.ambient, emissive: m.emissive, opacity: m.opacity, textures: instance.map(|i| vec![(texture_kind, i)]).unwrap_or_default(), foliage: false, two_sided: m.two_sided(), texture_alpha: m.flags & 4 != 0, ..Default::default() };
                 set_texture_alpha(&mut material, listed.is_some_and(|t| t.flag != 0));
                 parts.push(Part {
                     name: format!("{}:{}", g.name, m.name),
@@ -601,5 +605,13 @@ mod alpha_tests {
         let mut faded = crate::model::Material { opacity: 0.5, ..Default::default() };
         set_texture_alpha(&mut faded, false);
         assert!(faded.blend == crate::model::Blend::Alpha && !faded.ignore_alpha && !faded.blend_by_texture);
+        // (a material with flag 4 goes by its texture: blended by an alpha it has, as Len-Dosa; and still when its texture
+        // is swapped for the server's)
+        let mut ghost = crate::model::Material { opacity: 1.0, texture_alpha: true, ..Default::default() };
+        set_texture_alpha(&mut ghost, false);
+        assert!(ghost.blend_by_texture && !ghost.alpha_lights && !ghost.ignore_alpha);
+        ghost.textures = vec![(0xf6954, 0x39c5f)];
+        set_texture_alpha(&mut ghost, false);
+        assert!(ghost.blend_by_texture && ghost.texture_alpha);
     }
 }

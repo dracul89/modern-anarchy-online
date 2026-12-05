@@ -6808,6 +6808,14 @@ be an alpha test at 0x80, which cuts nearly the whole body out of the creatures 
   Fleas and Waste Collectors solid, though their skins (`fleamonster1.png`, `floatingpicker2.png`) are RGBA PNGs whose alpha is
   nearly 0 everywhere. Blended by it they were not seen at all (the user's report). What drops that alpha in the original (the
   bitmap, the surface's format or the device's states) was not found.
+  **Since 2026-12-04 a material whose own flags have 4 is blended by its texture's alpha** (`Material::texture_alpha`): Upper
+  Scheol's Len-Dosa (body 0x39c5d, material "grey" flags 4, a 32 by 32 skin of grey at alpha 51) is see-through in the original
+  (the user), drawn solid here until then; the fleas' and collectors' bodies (0x3b7f, 0x43a4) have flags 0. Of the 159 listed
+  mode-0 textures with alpha, 137 are on flag-4 materials (spirits, wings, hair, leaves, slime, `_alpha`/`_opa` names), and the
+  player bodies' materials have 0. Where the original reads flag 4 was not found: randy31's CAT reader keeps flags 1 (two-sided)
+  and 8 (no alpha transparency) only. Tools: `--example cattexflags`, `--example npcmesh`, `--example texheads`; and
+  `mao-net --example entity_look <dump> <name>` decodes a captured creature's template. The renderer's whole-model upload now
+  notes see-through textures too (it did only for characters), so the offline `creature` pictures show it.
 - **Set (807):** the alpha of a texture that has any is light, added to the lighting before the colour is multiplied in, and
   nothing is blended. These are the glowing eyes, lamps and chest lights of the creatures; 738 of them have such alpha.
 - **A texture without alpha** is drawn whole either way. A material with an opacity under 255/256 is then blended by that

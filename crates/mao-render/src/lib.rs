@@ -2113,6 +2113,13 @@ impl Renderer {
             wanted.dedup();
             wanted.retain(|k| !cache.contains_key(k));
             let decoded: Vec<((u32, u32), Option<Texture>)> = wanted.into_iter().map(|(kind, instance)| ((kind, instance), texture(kind, instance))).collect();
+            // (whether each has a see-through pixel, for a material that goes by its texture: `blend_by_texture`; as
+            // the characters' uploads note it)
+            for (key, t) in &decoded {
+                if let Some(t) = t {
+                    note_see_through(&self.see_through, *key, t);
+                }
+            }
             let next = std::sync::atomic::AtomicUsize::new(0);
             let made: std::sync::Mutex<Vec<((u32, u32), Option<wgpu::TextureView>)>> = std::sync::Mutex::new(Vec::new());
             let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(16).min(decoded.len().max(1));

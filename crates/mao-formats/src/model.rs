@@ -88,6 +88,10 @@ pub struct Material {
     /// which ask the texture): the renderer knows, once it has the texture. With `alpha_lights`, the alpha of a texture that
     /// has any is light and nothing is blended; without, it is blended by that alpha. A texture without alpha is drawn whole.
     pub blend_by_texture: bool,
+    /// A character mesh's material that uses its texture's alpha (the CAT material's flag 4, `catmesh::set_texture_alpha`):
+    /// blended by it, where any other character material is drawn whole whatever its texture's alpha. Kept when the
+    /// texture is swapped for the server's or a worn item's.
+    pub texture_alpha: bool,
     /// The material turns depth writes off (`ZWRITEENABLE`, 14, set to 0).
     pub no_z_write: bool,
     /// The material's own alpha test (`ALPHATESTENABLE` 15 with a reference, `ALPHAREF` 24, above 0): pixels under it,
@@ -370,6 +374,7 @@ fn material(a: &Archive, index: i32) -> Material {
         // (a texture whose alpha is light is not a blend's alpha)
         blend: if alpha_lights { Blend::None } else { blend },
         blend_by_texture: false,
+        texture_alpha: false,
         no_z_write,
         alpha_ref,
         two_sided,
