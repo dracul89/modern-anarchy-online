@@ -25,6 +25,10 @@ struct Globals {
     // rgb: the fog's colour; w: 1 when the area has a fog (not scaled by the day: it was scaled by the fog light already), 0
     // for none.
     fog: vec4<f32>,
+    // The client's own lightning light (`Scene::flash`): rgb the flash's light (its colour times its strength now), w 1
+    // while one is lit; and its place (world, Z up) with w how far its direct light carries.
+    flash: vec4<f32>,
+    flash_at: vec4<f32>,
     // The effect scripts' lighting (the environment light's): rgb the ground light's colour, w 1 when it is given; and the
     // ambient light's colour.
     script_sun: vec4<f32>,
@@ -77,6 +81,35 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     // (many lamps in reach, a lit corridor's row of them, add up to a glow, not to white: a soft limit at LAMP_TOP)
     let light = sum * globals.lighting.w * LAMP_GAIN;
     return LAMP_TOP * (vec3<f32>(1.0) - exp(-light / LAMP_TOP));
+}
+
+// A lightning strike's light on a surface (the client's own, `Scene::flash`): the whole sky lit, from above, on
+// everything; and the strike's own light from where it struck, fading with the distance. (No shadows: a roof does not
+// keep it out.)
+fn flash_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if globals.flash.w < 0.5 {
+        return vec3<f32>(0.0);
+    }
+    let to = globals.flash_at.xyz - world;
+    let d = length(to);
+    let l = to / max(d, 0.001);
+    let x = d / globals.flash_at.w;
+    let near = 1.0 / (1.0 + x * x);
+    let sky = (n.z * 0.5 + 0.5) * 0.35;
+    let direct = (abs(dot(n, l)) * 0.75 + 0.25) * near;
+    return globals.flash.rgb * (sky + direct);
+}
+
+// A lightning strike's light in the sky, looking along `dir`: the clouds lit all over, brighter overhead, and a glow
+// round where it struck.
+fn sky_flash(dir: vec3<f32>) -> vec3<f32> {
+    if globals.flash.w < 0.5 {
+        return vec3<f32>(0.0);
+    }
+    let toward = normalize(globals.flash_at.xyz - globals.eye.xyz);
+    let glow = pow(max(dot(dir, toward), 0.0), 8.0);
+    let up = clamp(dir.z * 1.5 + 0.4, 0.0, 1.0);
+    return globals.flash.rgb * (0.3 * up + 1.1 * glow);
 }
 
 // Whether the effect scripts light the world (their colours already follow the day).

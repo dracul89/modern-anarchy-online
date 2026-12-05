@@ -1874,6 +1874,19 @@ Checked offline with `mao-client map 4873 --image` (Adonis Abyss) and `MAO_UNDER
 - [ ] Under water at night: the water darkens with the day, the shafts and caustics fade
 - [ ] Under lava or toxic liquid: the original's fog as before (the modern look is for water only)
 - [ ] Under water: Original (settings, launcher, `/setoption underwater original`): the original's fog and sky as before, no bubbles or silt; switching takes effect at once
+
+## Lightning light (2026-12-05)
+
+Checked offline only: `MAO_STRIKE=<dx>,<dy>[,<seconds>[,soft]]` with `mao-client map <pf> --image` lights a picture as a strike that far from the camera's target shines that long after it (with `MAO_DAYLIGHT=0.1` for night). The live strikes come from the weather's schedule: a thunderstorm (weather entries 2 at least 0.4 and 9 above 0).
+
+- [ ] In a thunderstorm at night (Lightning: Modern): each strike flickers the ground, buildings and characters bright for a moment, two to four quick flashes, then dark; the thunder still comes after, later the farther the strike
+- [ ] The sky brightens with each strike and glows toward it, with the playfield's sky domes as well as the plain sky; the rain's haze flashes too
+- [ ] By day the flashes are faint; a far strike lights less than a near one
+- [ ] The strike light casts no shadows: under a roof or inside a building in an outdoor playfield the floor still flashes; note it if that looks wrong
+- [ ] Lightning: Original: only the original's flashes in the clouds and the bolts, as before
+- [ ] Lightning flashes at 0%: the bolts show, the clouds and the world do not flash; at 50% half as bright
+- [ ] Soft lightning flashes on: each strike is one smooth brightening and fading, no flicker, the clouds' flashes steady
+- [ ] Lightning shakes the view off: a strike close by no longer jolts the camera; on (the default) it does, as before
 - [ ] The frame rate under water is close to the frame rate above it (the shafts are marched per pixel)
 
 ## Lighting in shops and dungeons (2026-12-05)

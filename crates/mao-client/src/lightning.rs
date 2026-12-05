@@ -29,6 +29,10 @@
 //!
 //! Not here: FUN_100b8b35's note of the bolt's ground place (radius 50) and the splash's sound (FUN_100f5573 asks
 //! `GetSoundID` for no name).
+//!
+//! The client's own, not the original's: each strike lit also lights the world round it for a moment ([`Sky::flash`],
+//! drawn by `mao_render::Scene::flash`): a few quick strokes and a short afterglow ([`flash_level`]), or one soft rise and
+//! fall with soft flashes on; and the flashes' strength can be turned down ([`Sky::dim`], the cloud lights' too).
 
 use crate::ambience::R250;
 use crate::audio::Rand;
@@ -107,6 +111,51 @@ pub struct Sky {
     bolts: Vec<Bolt>,
     rocks: Vec<Rock>,
     splashes: Vec<Splash>,
+    /// The strikes' light on the world, the client's own: where each struck (Y up), its seed and how long ago (seconds).
+    flashes: Vec<([f32; 3], u32, f32)>,
+    /// How much the flashes are turned down (0: as they are, 1: none), the world's light and the cloud lights' alike.
+    pub dim: f32,
+    /// The flashes rise and fall once, softly ([`flash_level`]), and the cloud lights do not flicker.
+    pub steady: bool,
+}
+
+/// How long a strike's light on the world lasts at most (seconds).
+const FLASH_LIFE: f32 = 1.8;
+
+/// A small hash of a number and a channel to 0..1, for a flash's strokes.
+fn unit(n: u32, k: u32) -> f32 {
+    let mut x = n.wrapping_mul(0x9e37_79b1) ^ k.wrapping_mul(0x85eb_ca77);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2c1b_3c6d);
+    x ^= x >> 12;
+    x = x.wrapping_mul(0x297a_2d39);
+    x ^= x >> 15;
+    (x >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// How bright a strike's light on the world is `t` seconds after it struck, about 1 at its brightest (the client's
+/// own). A strike is two to four strokes down the same channel, each a flash that fades within a tenth of a second, the
+/// first the brightest, with a dim afterglow under them; `soft`: one smooth rise and fall instead, no flicker.
+pub fn flash_level(t: f32, seed: u32, soft: bool) -> f32 {
+    if !(0.0..FLASH_LIFE).contains(&t) {
+        return 0.0;
+    }
+    if soft {
+        let x = (t / 0.15).min(1.0);
+        return 0.6 * x * x * (3.0 - 2.0 * x) * (-(t - 0.15).max(0.0) / 0.4).exp();
+    }
+    let strokes = 2 + (unit(seed, 0) * 3.0) as u32;
+    let mut level = 0.12 * (t / 0.03).min(1.0) * (-t / 0.4).exp();
+    let mut at = 0.0;
+    for k in 0..strokes {
+        let peak = if k == 0 { 1.0 } else { 0.4 + 0.5 * unit(seed, 2 * k + 1) };
+        let since = t - at;
+        if since >= 0.0 {
+            level += peak * (since / 0.012).min(1.0) * (-since / 0.045).exp();
+        }
+        at += 0.06 + 0.12 * unit(seed, 2 * k + 2);
+    }
+    level
 }
 
 fn normalized(v: [f32; 3]) -> [f32; 3] {
@@ -170,6 +219,7 @@ impl Sky {
             }
         }
         self.clouds.push(Cloud { flashes, ..cloud });
+        self.flashes.push((place, seed, 0.0));
         for (from, to) in bolts {
             // (the bolts' pool empty: this one is refused)
             if self.bolts.len() >= BOLT_POOL {
@@ -416,6 +466,10 @@ impl Sky {
         if let Some(Some(t)) = SPLASH.get() {
             self.splashes.retain(|s| (0..s.gone.len()).any(|i| !s.gone[i] && (s.t - t.delay * i as f32) / t.life < t.end));
         }
+        for f in &mut self.flashes {
+            f.2 += dt;
+        }
+        self.flashes.retain(|f| f.2 < FLASH_LIFE);
         for c in &mut self.clouds {
             c.age -= dt;
             c.lit = 0.01 < c.age;
@@ -481,7 +535,10 @@ impl Sky {
             let level = 1.0 - t * t * t;
             let mut vertices = Vec::new();
             for (f, bgr) in c.flashes.iter().zip(c.colours) {
-                let a = ((0xff - (self.rand.next() & 0x40)) as f32 * level) as i32 as f32 / 255.0;
+                // (steady: the flicker's middle, the random number still drawn; dimmed: the client's own setting)
+                let flicker = self.rand.next() & 0x40;
+                let flicker = if self.steady { 0x20 } else { flicker };
+                let a = ((0xff - flicker) as f32 * level) as i32 as f32 / 255.0 * (1.0 - self.dim).clamp(0.0, 1.0);
                 let centre = ShellVertex { position: world(c.at, f[4]), uv: [0.5, 0.5], colour: [bgr[2] as f32 / 255.0, bgr[1] as f32 / 255.0, bgr[0] as f32 / 255.0, a] };
                 let corner = |k: usize, uv: [f32; 2]| ShellVertex { position: world(c.at, f[k]), uv, colour: [0.0; 4] };
                 let corners = [corner(0, [1.0, 1.0]), corner(1, [0.0, 1.0]), corner(2, [1.0, 0.0]), corner(3, [0.0, 0.0])];
@@ -512,7 +569,23 @@ impl Sky {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.clouds.is_empty() && self.bolts.is_empty() && self.rocks.is_empty() && self.splashes.is_empty()
+        self.clouds.is_empty() && self.bolts.is_empty() && self.rocks.is_empty() && self.splashes.is_empty() && self.flashes.is_empty()
+    }
+
+    /// The strikes' light on the world now (the client's own): the brightest one's place (Y up) and their light added
+    /// up, turned down by [`Sky::dim`]; none while nothing shines.
+    pub fn flash(&self) -> Option<([f32; 3], f32)> {
+        let keep = (1.0 - self.dim).clamp(0.0, 1.0);
+        let mut best: Option<([f32; 3], f32)> = None;
+        let mut sum = 0.0;
+        for &(at, seed, t) in &self.flashes {
+            let level = flash_level(t, seed, self.steady);
+            sum += level;
+            if best.is_none_or(|b| level > b.1) {
+                best = Some((at, level));
+            }
+        }
+        best.map(|(at, _)| (at, sum * keep)).filter(|f| f.1 > 0.002)
     }
 }
 
@@ -555,6 +628,48 @@ mod tests {
             assert!(sky.rocks.iter().all(|r| r.at[1] >= 10.0 - 1e-3));
         }
         assert!(sky.is_empty());
+    }
+
+    #[test]
+    fn a_flash_flickers_then_fades_and_soft_ones_do_not_flicker() {
+        for seed in [1u32, 7, 0x1234, 0xdead_beef] {
+            let levels: Vec<f32> = (0..180).map(|i| flash_level(i as f32 / 100.0, seed, false)).collect();
+            let peak = levels.iter().cloned().fold(0.0, f32::max);
+            assert!(peak > 0.6 && peak < 2.0, "{peak}");
+            // (it flickers: it falls and rises again at least once in its first half second)
+            let rises = levels[..50].windows(2).filter(|w| w[1] > w[0] + 0.05).count();
+            assert!(rises >= 2, "seed {seed}: {rises}");
+            assert!(levels[150] < 0.02 && flash_level(1.8, seed, false) == 0.0);
+            // (soft: one rise and one fall, no higher than 0.6)
+            let soft: Vec<f32> = (0..180).map(|i| flash_level(i as f32 / 100.0, seed, true)).collect();
+            let top = soft.iter().cloned().fold(0.0, f32::max);
+            assert!(top <= 0.6 + 1e-4);
+            let turns = soft.windows(3).filter(|w| (w[1] - w[0]) * (w[2] - w[1]) < 0.0).count();
+            assert!(turns <= 1, "{turns}");
+        }
+    }
+
+    #[test]
+    fn a_strike_lights_the_world_and_dimming_turns_it_down() {
+        let ground = |_: f32, _: f32| Some(10.0);
+        let mut sky = Sky::default();
+        assert!(sky.flash().is_none());
+        sky.strike([100.0, 50.0, 200.0], 0x1234, &ground);
+        sky.step(0.01, &ground);
+        let (at, level) = sky.flash().unwrap();
+        assert_eq!(at, [100.0, 49.8, 200.0]);
+        assert!(level > 0.4);
+        sky.dim = 0.75;
+        assert!((sky.flash().unwrap().1 - level * 0.25).abs() < 1e-4);
+        sky.dim = 1.0;
+        assert!(sky.flash().is_none());
+        // (the cloud lights' alpha turned down to nothing too)
+        assert!(sky.shells(1, 2).iter().filter(|s| s.sprite == 2).all(|s| s.vertices.iter().all(|v| v.colour[3] == 0.0)));
+        sky.dim = 0.0;
+        for _ in 0..200 {
+            sky.step(0.01, &ground);
+        }
+        assert!(sky.flash().is_none());
     }
 
     /// The pools (`ActivateFX`): a third strike while two cloud lights are lit is refused whole; at most ten bolts at once;

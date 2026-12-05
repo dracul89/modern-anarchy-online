@@ -22,6 +22,21 @@ struct Globals {
     // rgb: the frame's fog colour, as shown; w: 1 when there is a fog (`globals.wgsl`); its start is `eye.w`, its end
     // `horizon.w`.
     fog: vec4<f32>,
+    // The client's own lightning light (`Scene::flash`): rgb the flash's light (its colour times its strength now), w 1
+    // while one is lit; and its place (world, Z up) with w how far its direct light carries.
+    flash: vec4<f32>,
+    flash_at: vec4<f32>,
+}
+
+// A lightning strike's light in the sky (`globals.wgsl`'s `sky_flash`, which this shader does not include).
+fn sky_flash(dir: vec3<f32>) -> vec3<f32> {
+    if globals.flash.w < 0.5 {
+        return vec3<f32>(0.0);
+    }
+    let toward = normalize(globals.flash_at.xyz - globals.eye.xyz);
+    let glow = pow(max(dot(dir, toward), 0.0), 8.0);
+    let up = clamp(dir.z * 1.5 + 0.4, 0.0, 1.0);
+    return globals.flash.rgb * (0.3 * up + 1.1 * glow);
 }
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -142,6 +157,8 @@ struct ShellOut {
     @location(1) colour: vec4<f32>,
     // A backdrop's depth along the view (the fog's measure); 0 for a shell.
     @location(2) depth: f32,
+    // Its place (world, Z up): a backdrop's way from the eye, for the lightning's light in the sky.
+    @location(3) world: vec3<f32>,
 }
 
 @vertex
@@ -151,6 +168,7 @@ fn vs_shell(in: ShellIn) -> ShellOut {
     out.uv = in.uv;
     out.colour = in.colour;
     out.depth = 0.0;
+    out.world = in.position;
     return out;
 }
 
@@ -164,6 +182,7 @@ fn vs_backdrop(in: ShellIn) -> ShellOut {
     out.uv = in.uv;
     out.colour = in.colour;
     out.depth = p.w;
+    out.world = in.position;
     return out;
 }
 
@@ -199,15 +218,25 @@ fn backdrop_fogged(shown: vec3<f32>, depth: f32) -> vec3<f32> {
     return mix(shown, globals.fog.rgb, amount);
 }
 
+// A sky layer's kept colour (`kept`) with a lightning strike's light added to it as light (the client's own,
+// `Scene::flash`): the sky's base and its clouds lit, its added glows left as they are.
+fn kept_lit(shown: vec3<f32>, in: ShellOut) -> vec3<f32> {
+    let k = kept(shown);
+    if globals.flash.w < 0.5 {
+        return k;
+    }
+    return sqrt(k * k + sky_flash(normalize(in.world - globals.eye.xyz)));
+}
+
 @fragment
 fn fs_backdrop_opaque(in: ShellOut) -> @location(0) vec4<f32> {
-    return vec4(kept(backdrop_texel(in).rgb), 1.0);
+    return vec4(kept_lit(backdrop_texel(in).rgb, in), 1.0);
 }
 
 @fragment
 fn fs_backdrop_blend(in: ShellOut) -> @location(0) vec4<f32> {
     let t = backdrop_texel(in);
-    return vec4(kept(t.rgb), t.a);
+    return vec4(kept_lit(t.rgb, in), t.a);
 }
 
 @fragment
@@ -224,13 +253,13 @@ fn fs_backdrop_add_one(in: ShellOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_backdrop_opaque_fogged(in: ShellOut) -> @location(0) vec4<f32> {
-    return vec4(kept(backdrop_fogged(backdrop_texel(in).rgb, in.depth)), 1.0);
+    return vec4(kept_lit(backdrop_fogged(backdrop_texel(in).rgb, in.depth), in), 1.0);
 }
 
 @fragment
 fn fs_backdrop_blend_fogged(in: ShellOut) -> @location(0) vec4<f32> {
     let t = backdrop_texel(in);
-    return vec4(kept(backdrop_fogged(t.rgb, in.depth)), t.a);
+    return vec4(kept_lit(backdrop_fogged(t.rgb, in.depth), in), t.a);
 }
 
 // The picture squared back to light after the backdrops: one triangle over the screen, the blending multiplying what

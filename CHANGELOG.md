@@ -6,6 +6,14 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Lightning
+
+Lightning now lights the world (Settings and the launcher: "Lightning", Modern by default; Original keeps the original's
+flashes in the clouds only). Each strike flickers bright for a moment over the ground, the buildings and the clouds,
+strongest near where it struck and at night, then the storm goes dark again. For anyone sensitive to flashing or motion,
+three new settings: "Lightning flashes" turns the flashes down (to none at 0%), "Soft lightning flashes" makes each one
+a single soft rise and fall instead of a flicker, and "Lightning shakes the view" can be turned off.
+
 ## 0.1.19 (2026-12-05)
 
 A modern look under water, with light rippling over the sea floor and shafts of sunlight slanting down through it; and

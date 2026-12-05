@@ -589,6 +589,17 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         }
         eprintln!("camera: under a liquid of type {kind}");
     }
+    // `MAO_STRIKE=<dx>,<dy>[,<seconds>[,soft]]`: a lightning strike's light on the world (the client's own), struck that far
+    // across the ground from the camera's target and 30 above it, as it shines that long after (default: at its brightest)
+    if let Ok(v) = std::env::var("MAO_STRIKE") {
+        let parts: Vec<&str> = v.split(',').collect();
+        let num = |i: usize, d: f32| parts.get(i).and_then(|p| p.trim().parse::<f32>().ok()).unwrap_or(d);
+        let soft = parts.get(3).is_some_and(|p| p.trim() == "soft");
+        let at = camera.target + mao_render::glam::Vec3::new(num(0, 0.0), num(1, 0.0), 30.0);
+        let level = crate::lightning::flash_level(num(2, 0.012), 0x1234, soft);
+        scene.flash = Some(strike_flash(at.to_array(), level, scene.daylight, camera.eye()));
+        eprintln!("strike: at {:.1?}, level {level:.2}", at.to_array());
+    }
     // `MAO_WEATHER=<entry>:<value>,…`: the weather's rain, snow or storms as they stand after two seconds of frames.
     if let Some(v) = crate::precipitation::forced() {
         let (eye, forward) = (camera.eye(), (camera.target - camera.eye()).normalize_or_zero());
@@ -990,6 +1001,19 @@ const UNDERWATER_VISIBILITY: f32 = 110.0;
 /// only (those [`under_water_fog`] gives the water's fog: not lava, the toxic liquids, the mud or the star water), with its
 /// surface and that fog's colour as the water's hue. However deep: under Adonis Abyss's sea too, which the game does not
 /// count the camera as in ([`crate::liquid::Liquid::over`]).
+/// A lightning strike's light on the world (the client's own, `mao_render::Scene::flash`): struck at `at` (Z up) at
+/// `level` ([`crate::lightning::flash_level`]), a cold white, weaker by day (the daylight drowns it) and the farther it
+/// is from the eye.
+pub fn strike_flash(at: [f32; 3], level: f32, daylight: f32, eye: mao_render::glam::Vec3) -> mao_render::Flash {
+    let at = mao_render::glam::Vec3::from(at);
+    let far = (at - eye).length() / STRIKE_SEEN;
+    let strength = level * (1.0 - 0.55 * daylight.clamp(0.0, 1.0)) / (1.0 + far * far);
+    mao_render::Flash { at, colour: [0.78, 0.84, 1.0], strength }
+}
+
+/// How far from the eye a strike's light on the world is half as strong (metres).
+const STRIKE_SEEN: f32 = 300.0;
+
 pub fn water_medium(eye: mao_render::glam::Vec3) -> Option<mao_render::WaterMedium> {
     let p = [eye.x, eye.z - 0.1, eye.y];
     let s = crate::liquid::current()?.over(p)?;
@@ -2539,8 +2563,11 @@ impl ApplicationHandler for App {
                                 self.sky.landing(at, &|x, z| ground.as_ref().map(|(t, o)| t.height_at(x, z, t.height_scale) + o));
                             }
                         }
+                        // (a strike near shakes the view, as the original's does, unless the setting says not to)
                         for level in std::mem::take(&mut u.jolts) {
-                            self.quake.jolt(level);
+                            if self.settings.lightning_shake {
+                                self.quake.jolt(level);
+                            }
                         }
                         if let Some(labels) = u.labels.take() {
                             self.hud.labels = labels.into_iter().map(|(p, text)| Label { world: mao_render::glam::Vec3::from(p), text }).collect();
@@ -2914,7 +2941,11 @@ impl ApplicationHandler for App {
                     let own_feet = [self.own_base[0] + own_motion[0] * ahead, self.own_base[2] + own_motion[2] * ahead, self.own_base[1]];
                     let mut sparks = Vec::new();
                     let mut shells = Vec::new();
-                    // (the lightning's flashes and bolts, with the environment's textures 0 and 7 as their sheets)
+                    // (the lightning's flashes and bolts, with the environment's textures 0 and 7 as their sheets; the
+                    // flashes turned down or steadied by the client's own settings, and with its own lightning their light
+                    // on the world)
+                    self.sky.dim = 1.0 - self.settings.lightning_flash.clamp(0.0, 1.0);
+                    self.sky.steady = self.settings.soft_flashes;
                     let terrain_ground = self.ground.clone();
                     self.sky.step(frame_time.min(0.5), &|x, z| terrain_ground.as_ref().map(|(t, o)| t.height_at(x, z, t.height_scale) + o));
                     if !self.sky.is_empty() {
@@ -2928,6 +2959,7 @@ impl ApplicationHandler for App {
                         shells.extend(self.sky.shells(BOLT_SHEET, CLOUD_SHEET));
                         shells.extend(self.sky.splash_shells());
                     }
+                    w.scene.flash = self.sky.flash().filter(|_| self.settings.modern_lightning).map(|(at, level)| strike_flash([at[0], at[2], at[1]], level, self.daylight, w.camera.eye()));
                     // (a character's posed mesh: the caster standing nearest a point, and the feet it stands on)
                     let follow = self.follow_shift;
                     let body_at = |point: [f32; 3]| {
