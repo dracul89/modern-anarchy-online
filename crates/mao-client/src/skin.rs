@@ -104,6 +104,41 @@ pub struct Sprite {
 }
 
 /// The mean colour of an RGBA picture (see [`Sprite::mean`]); a fully clear one is black and clear.
+/// The item slot picture whose middle decides [`Skin::slot_lift`].
+pub const SLOT_PICTURE: &str = "GFX_GUI_MULTILISTVIEW_SLOT_48_CLOSED";
+
+/// How bright the middle of a picture is (the middle half each way, where an item's icon sits on a slot), 0 to 1: the
+/// luma of each pixel times its alpha, so a clear pixel counts as black (the dark window under it).
+pub fn centre_luma(rgba: &[u8], size: [usize; 2]) -> f32 {
+    let [w, h] = size;
+    let (mut sum, mut n) = (0.0f64, 0u32);
+    for y in h / 4..(h * 3).div_ceil(4) {
+        for x in w / 4..(w * 3).div_ceil(4) {
+            let Some(p) = rgba.get((y * w + x) * 4..(y * w + x) * 4 + 4) else { continue };
+            sum += p[3] as f64 / 255.0 * (0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64) / 255.0;
+            n += 1;
+        }
+    }
+    if n == 0 { 0.0 } else { (sum / n as f64) as f32 }
+}
+
+/// The light layer an item slot gets under its icon (see [`Skin::slot_lift`]) for a slot picture whose middle is `centre`
+/// bright ([`centre_luma`]) and whose mean colour is `mean` ([`mean_colour`]): none when the middle is at least 0.3 (the
+/// game's own Default slot is 0.5); else the slot's own hue at its brightest, at the alpha that brings the middle to 0.4.
+pub fn lift_for(centre: f32, mean: [f32; 4]) -> Option<egui::Color32> {
+    const DARK: f32 = 0.3;
+    const AIM: f32 = 0.4;
+    if centre >= DARK {
+        return None;
+    }
+    let top = mean[0].max(mean[1]).max(mean[2]);
+    let hue = if top < 0.02 { [1.0; 3] } else { [mean[0] / top, mean[1] / top, mean[2] / top] };
+    let luma = 0.2126 * hue[0] + 0.7152 * hue[1] + 0.0722 * hue[2];
+    let alpha = ((AIM - centre) / (luma - centre).max(0.05)).clamp(0.0, 0.85);
+    let byte = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    Some(egui::Color32::from_rgba_unmultiplied(byte(hue[0]), byte(hue[1]), byte(hue[2]), byte(alpha)))
+}
+
 pub fn mean_colour(rgba: &[u8]) -> [f32; 4] {
     let (mut sum, mut alpha) = ([0.0f64; 3], 0.0f64);
     for px in rgba.chunks_exact(4) {
@@ -125,13 +160,28 @@ pub struct Skin {
     ctx: egui::Context,
     layers: Vec<Layer>,
     cache: Mutex<HashMap<String, Option<Sprite>>>,
+    /// [`Skin::slot_lift`], worked out on first use.
+    lift: std::sync::OnceLock<Option<egui::Color32>>,
 }
 
 impl Skin {
     /// Opens the folders that can be opened, in the order given; None when none can.
     pub fn open(ctx: &egui::Context, dirs: &[PathBuf]) -> Option<Skin> {
         let layers: Vec<Layer> = dirs.iter().filter_map(|d| Layer::open(d)).collect();
-        (!layers.is_empty()).then(|| Skin { ctx: ctx.clone(), layers, cache: Mutex::new(HashMap::new()) })
+        (!layers.is_empty()).then(|| Skin { ctx: ctx.clone(), layers, cache: Mutex::new(HashMap::new()), lift: std::sync::OnceLock::new() })
+    }
+
+    /// This client's own (WIN-181): the light layer laid over an item slot's picture, under the item's icon, when the skin's
+    /// slots are dark ([`lift_for`] of [`SLOT_PICTURE`]): AOU CYT's and Slim's dark teal slots and Translucent's near-clear
+    /// ones hid black item icons (players' complaints: the ndGUI and GoXYZ skin threads). None under the game's own skin,
+    /// whose slots are drawn as the original draws them. Inventory, bags, bank, loot, shops and the wear pages
+    /// (`gui::multilist`), the single slots of trade, mail, the market deposit and tradeskill (`gui::itemslot`) and the
+    /// shortcut bars take it.
+    pub fn slot_lift(&self) -> Option<egui::Color32> {
+        *self.lift.get_or_init(|| {
+            let (rgba, size) = self.bytes(SLOT_PICTURE).and_then(decode)?;
+            lift_for(centre_luma(&rgba, size), mean_colour(&rgba))
+        })
     }
 
     /// The folders in use, first searched first.
@@ -296,6 +346,35 @@ pub fn skin(ctx: &egui::Context) -> Option<Arc<Skin>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The middle of a picture is its middle half each way, a clear pixel counting as black.
+    #[test]
+    fn the_centre_luma_is_the_middle_half() {
+        let mut rgba = vec![0u8; 4 * 4 * 4];
+        for (x, y) in [(1, 1), (2, 1), (1, 2), (2, 2)] {
+            rgba[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4].copy_from_slice(&[255, 255, 255, 255]);
+        }
+        assert!((centre_luma(&rgba, [4, 4]) - 1.0).abs() < 1e-5);
+        rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 0);
+        assert_eq!(centre_luma(&rgba, [4, 4]), 0.0);
+    }
+
+    /// Item slots keep the game's own look (its Default slot's middle is 0.5) and get a light layer under AOU CYT's and
+    /// Slim's dark teal slots and Translucent's near-clear ones (the values measured from the skins, 2026-12-05) that
+    /// brings their middle to 0.4, in the slot's own hue.
+    #[test]
+    fn only_dark_slots_get_a_light_layer() {
+        assert_eq!(lift_for(0.5, [0.31, 0.43, 0.48, 1.0]), None);
+        assert_eq!(lift_for(0.452, [0.29, 0.40, 0.44, 1.0]), None);
+        for (centre, mean) in [(0.163, [0.09, 0.17, 0.20, 1.0]), (0.025, [0.24, 0.20, 0.13, 0.32])] {
+            let lift = lift_for(centre, mean).expect("a dark slot is lifted");
+            let [r, g, b, a] = lift.to_srgba_unmultiplied().map(|v| v as f32 / 255.0);
+            let shown = centre + a * (0.2126 * r + 0.7152 * g + 0.0722 * b - centre);
+            assert!((shown - 0.4).abs() < 0.02, "{centre}: {shown}");
+            // (the slot's own hue: teal stays bluer than red, Translucent's gold redder than blue)
+            assert!(if mean[2] > mean[0] { b > r } else { r > b });
+        }
+    }
 
     /// A picture's mean colour weighs each pixel by its alpha: a clear pixel adds nothing to the colour, only to the
     /// count the mean alpha is over.

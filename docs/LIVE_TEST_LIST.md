@@ -1887,3 +1887,12 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] The monsters stand on the floors, not in the air
 - [ ] The game log has a line `a generated building: ... floor step 0 ... the message's N bytes: <hex>`: keep it (`MAO_GENERATED=<hex> mao-client <game> map 362 --image out.png` draws that very building off the game; the fix was checked only with a building made up for the test, since the 2026-12-05 log kept 28 of the message's 255 bytes)
 - [ ] A Rubi-Ka mission (floors stacked, floor step 128) is as before
+
+## Item slots on dark skins (2026-12-05)
+
+- [ ] Under aou_slim_cni (and aou_cyt) the inventory, a backpack and the bank show lighter teal slots, and a black item (a black armour piece, a dark gun) is easy to see on them
+- [ ] Under aou_translucent the same slots get a light gold layer; over a bright sky the windows still read
+- [ ] The wear window's pages: the place names (Head, Deck 1, ...) stay readable on the lighter cells
+- [ ] An item on a shortcut bar gets the lighter layer under its icon; an empty cell and a nano or action keep the skin's look
+- [ ] Under original and built-in every slot looks exactly as before
+

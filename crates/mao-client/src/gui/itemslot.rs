@@ -52,6 +52,12 @@ impl Control for ItemSlot {
         if !self.background {
         } else if let Some(skin) = p.env.skin {
             skin.draw_in(p.painter, SLOT, p.rect, egui::Color32::WHITE);
+            // (this client's own, WIN-181: a light layer where the icon sits, on a skin whose slots are dark)
+            if let Some(lift) = skin.slot_lift() {
+                let room = p.rect.size() - egui::Vec2::splat(ICON);
+                let at = p.rect.min + egui::vec2((room.x * 0.5).floor(), (room.y * 0.5).floor());
+                p.painter.rect_filled(egui::Rect::from_min_size(at, egui::Vec2::splat(ICON)).shrink(1.0), 3.0, lift);
+            }
         } else {
             p.painter.rect_filled(p.rect, 2.0, egui::Color32::from_black_alpha(110));
         }
