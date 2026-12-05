@@ -9710,3 +9710,30 @@ The pictures outside the game had never shown it: a script variable that refers 
 The original's order alone stood the horizons on edge: Rubi-Ka's and Jobe's (`Tweak_Rubi-Ka_Horizon.txt`, `Tweak_Jobe_Horizon.txt`: `v(0,0,1),90 [ROT] v(0,1,0),90` over `horizon_object.abiff`, a ring stored z-up), a hard-edged band down one side of the sky. With the sky meshes read with z negated, the vortex wanted one order and the horizons the other: the cone, stored along y, keeps its axis only if the spin comes first; the ring lies level only if its z ends along the x the first turn (about z) carries to the vertical. Both hold if the mesh's z is read as x: the sky meshes are now read as (-z, y, -x), the old z negation followed by a quarter turn about y (`MAO_SKY_VARIANT`: `xzn` the default, `zneg,rev` the old way, `xz` the swap the other way round, which turns Rubi-Ka's domes over). Pictured against the old way in Borealis, Andromeda, Athen Shire and Jobe, looking up and down: the same skies and level horizons (a mean difference of 3 to 6 in 255); the vortex of Nascense, Elysium and Penumbra now round the sun. The moons, spheres lying off their mesh's middle, stand a quarter of their orbit from where they stood: neither place has been set beside the original. Borealis's mountain ring (`backdrop_mountains.abiff`) is turned a quarter about the vertical, other peaks in each direction, still round the horizon the right way up. The ships that fly in the sky (`Child_ROT_GSOrientation.txt`, `[ROT]` chains) are turned by the original's order too, not looked at.
 
 Test: `fxs::visuals::tests::the_shadowlands_vortex_spins_about_its_own_axis` (fails with the old order).
+
+### Back sitting after a normal logoff; standing up asks the server (2026-12-05)
+
+The user: a character that logged off normally (sitting, the countdown) should come back sitting; only a `/quit` or a
+crash should bring it back standing. The server decides it and says so in the full update one's own character is made
+from (`271b3a6b`): the movement mode, byte 12 of its vehicle block. The captures' logins: 8 (Conjecture, 2026-10-31
+08:42, after a camped logout), 8 (2026-11-08) and 3 (Unary, 15:05). The original makes the dynel from that message
+only when there is none (Gamecode FUN_1007835c), and the vehicle reads the mode straight in (FUN_1006f587, the status
+FUN_10070981): no transition, the sit mode's idle (`idle-ground`, 0xd7) from the first picture. The client keeps
+nothing of its own across a logout; the original neither.
+
+Two things in this client undid it. It sent `CharacterAction` 0x57 after ready at the login and after a redirect (since
+2026-10-22, taken then for the original's way: the captures' logins send their first 0x57 11 and 27 s later, after
+the sit key), so the server stood every character up; and the play loop's own `sitting` started false whatever the
+server said. Both are gone: `World::own_seat` carries the server's word (the own full update's mode, and the
+`CharacterAction`s 0x56 and 0x57 for one's own character, FUN_1006f2e1) to the play loop.
+
+Standing up: `N3Msg_SitToggle` (0x10028fcb) sits by the movement 0x1e when the mode is not 8, and otherwise (sit mode,
+sleeping, lounging) sends `CharacterAction` 0x57 and nothing else. Every stand-up in the captures is the client's 0x57
+and the server's 0x57 back (no movement 0x25 from the client in any capture, against 16 sits); a camp countdown under
+way is ended by the server's 0x7a after it (2026-10-31 15:05), not by the client's 0x79. The X key now does that and the
+character rises on the server's 0x57; the movement `LeaveSit` and the 0x79 on standing are gone (`/camp`'s Disrupt tile
+still sends 0x79, `N3Msg_StopCamping`). The movement keys seated only raise `OnMovementWhileSitting`
+(`SlotMovementForward` 0x100289f5), as before: no stand-up by moving in the original either.
+
+Not tried live (see `LIVE_TEST_LIST.md`). Test: `net::movement_tests::one_logged_off_by_camp_comes_back_sitting`
+(the two captured logins, names blanked; `MAO_GAME`: the bodies' `idle-ground`).

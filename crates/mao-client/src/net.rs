@@ -354,6 +354,14 @@ struct World {
     /// the ground's idle (action 0xd7) and do not sit down first. Arete Landing's Wounded Dockworkers are these: their
     /// template names `idle-sleep-ground` for that action, and they lie flat (the original's shot 474 of 2026-10-30).
     grounded: std::collections::BTreeSet<u32>,
+    /// What the server last said of one's own sitting, for the play loop to take (its `sitting`): the full update one's
+    /// own character is made from (Gamecode FUN_1007835c makes the dynel only when there is none, at the login and in a
+    /// new playfield, and its vehicle reads the movement mode straight in, FUN_1006f587: mode 8 sitting on the ground, as
+    /// a character that logged off by `/camp` comes back; any other standing), and the `CharacterAction`s 0x56 and 0x57
+    /// for it, which give its movement controller sitting down and standing up (FUN_1006f2e1). The original's sit toggle
+    /// (`N3Msg_SitToggle`, 0x10028fcb) sits by the movement 0x1e but stands only by asking 0x57: the character is up when
+    /// the server's 0x57 comes back.
+    own_seat: Option<bool>,
     /// The seated characters sleeping or lounging: their `WaitState` (stat 430), 0xf sleeping and 0x10 lounging, as the
     /// transitions `SwitchToSleepMode` (FUN_1006ec48) and `SwitchToLoungeMode` (FUN_1006edf2) set it. A `SocialActionCmd`
     /// of 0x44 or 0x45 (FUN_1007aec0) hands the movement controller 0x21 or 0x22; `CharacterAction` 0x57 (case 22) then
@@ -3673,14 +3681,28 @@ impl World {
                 // - 0x56 (case 21, 0x1005dc6a) and 0x57 (case 22, 0x1005dc76) give the character's movement controller (+0x50,
                 //   FUN_1006f2e1: its +0x178, vtable +0x18) a movement: 0x56 sitting down (0x1e), 0x57 standing up (0x25
                 //   `LeaveSit`; 0x29 or 0x2a when its `WaitState`, stat 430, is 0xf or 0x10, which this client does not keep).
-                //   The play loop keeps one's own sitting itself (the server echoes the client's own 0x57).
-                0x56 if m.identity.1 != self.own => {
-                    self.seated.insert(m.identity.1);
+                //   One's own too, for the play loop (`own_seat`): the original stands only by the server's 0x57, the echo
+                //   of the one its sit toggle asks (every stand-up in the captures: the client's 0x57, the server's 0x57
+                //   back, and never the movement 0x25 from the client).
+                0x56 => {
+                    // (one announced on the ground stays in the ground's idle: it does not sit down again)
+                    if !self.grounded.contains(&m.identity.1) {
+                        self.seated.insert(m.identity.1);
+                    }
+                    if m.identity.1 == self.own {
+                        self.own_seat = Some(true);
+                    }
                 }
                 // - 0x57 when sleeping or lounging (`WaitState` 0xf or 0x10): back to sitting on the ground, one's own too
                 0x57 if self.resting.remove(&m.identity.1).is_some() => {}
                 0x57 if m.identity.1 != self.own => {
                     self.stand_up(m.identity.1);
+                }
+                // (`LeaveSit` ends only the sit mode: one's own crawling, a mode of its own, is left as it is)
+                0x57 => {
+                    self.seated.remove(&m.identity.1);
+                    self.grounded.remove(&m.identity.1);
+                    self.own_seat = Some(false);
                 }
                 // - 0xa2 (case 55, 0x1005e54d, after the client's `/sneak` 0xa3): FUN_10044ff9 gives the movement controller the
                 //   sneak mode (0x1c, `SwitchToSneakMode`): the character is sneaking
@@ -5184,6 +5206,18 @@ impl World {
                     self.grounded.remove(&m.identity.1);
                 }
                 None => {}
+            }
+            // (one's own character comes in sitting after a logout by `/camp`, standing after a `/quit` or a lost
+            // connection: the server's word, its movement mode, which the original's new dynel takes as it is. The
+            // captures' logins: modes 8, 8 and 3. The play loop takes it as its own sitting, `own_seat`.)
+            if m.identity.1 == self.own {
+                if let Some(mode) = info.move_mode {
+                    if mode != 8 {
+                        self.seated.remove(&m.identity.1);
+                        self.resting.remove(&m.identity.1);
+                    }
+                    self.own_seat = Some(mode == 8);
+                }
             }
             let player = info.is_player();
             // (a player already moving as it is announced moves on from its announced status until its next movement
@@ -8886,7 +8920,10 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
     }
     // The world has loaded: now the server may move us.
     connection.send(&n3::ready(state.own)).map_err(|e| e.to_string())?;
-    connection.send(&n3::action(state.own, n3::STAND)).map_err(|e| e.to_string())?;
+    // (and nothing more: the original asks no stand-up at the login. One logged off by `/camp` comes in sitting, as its
+    // full update says (`own_seat`), and stays so until the sit key asks the server's leave, `CharacterAction` 0x57. Until
+    // 2026-12-05 this client sent 0x57 here, taken for the original's way on 2026-10-22, and the server stood every
+    // character up as it came: the captures' logins send their first 0x57 11 and 27 s later, after the sit key.)
     let focus = state.entities.get(&state.own).map(|&([x, y, z], _)| [x, z, y]);
     let mut characters = Characters::new(db.clone()).ok();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -9413,7 +9450,6 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
         eprintln!("message log: {} (settings {})", if tracing { "on" } else { "off" }, crate::settings::Settings::path().display());
         crate::settings::LOG_MESSAGES.store(tracing, std::sync::atomic::Ordering::Relaxed);
         let mut last_report = Instant::now();
-        let mut fresh = false;
         // (the playfield message of the login names the playfield already drawn, as a rule, and is done with. Inside an
         // owned building it does not: the character list's playfield is the building's own number, which has nothing to
         // draw, and the message names the template playfield to draw, `Message::owned_building`. Such a message is kept
@@ -9697,7 +9733,6 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                 connection = next;
                                 // The new playfield is loaded even if its number repeats.
                                 current = u32::MAX;
-                                fresh = true;
                                 continue;
                             }
                             Err(e) => {
@@ -10206,10 +10241,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     if connection.send(&n3::ready(own)).is_err() {
                         break;
                     }
-                    // A new connection (a redirect) also starts with the stand-up.
-                    if std::mem::take(&mut fresh) && connection.send(&n3::action(own, n3::STAND)).is_err() {
-                        break;
-                    }
+                    // (a new connection, a redirect, asks no stand-up either: the original sends none at a zoning)
                 } else {
                     // (set down in the playfield it was in: after a death, at the reclaim terminal. The original says it is
                     // ready after every playfield message, 52 of the captures' 52, the one after its own death in the same
@@ -10753,6 +10785,11 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     keys.forward = true;
                 }
             }
+            // One's own sitting as the server has it: the login's full update (sitting after a `/camp`), a zoning's, and
+            // the server's sitting down and standing up (`World::own_seat`).
+            if let Some(seat) = state.own_seat.take() {
+                sitting = seat;
+            }
             // `/camp` (`FlowControlModule_t::StartQuitToLoginMessage` → `N3Msg_StartCamping`, Gamecode 0x1001c9c6): not while
             // anyone fights the character ("Feedback_CantLogOutInAFight"); an attack of one's own stops; the character sits and
             // the server is told to log it out (CharacterAction 0x78), and the logout bar starts (`CampStartedMessage`).
@@ -10821,19 +10858,15 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     continue;
                 }
                 if slot == 5 {
-                    // X: sit down on the ground (`SwitchToSit`; a fight of one's own stops first), or stand up
-                    // (`LeaveSit`), which also gives up a `/camp` under way. Sleeping or lounging (`WaitState` 0xf, 0x10),
-                    // `N3Msg_SitToggle` (0x10028fcb) sends `CharacterAction` 0x57 instead, which only sits the character up.
-                    if sitting && state.resting.remove(&own).is_some() {
+                    // X: sit down on the ground (`SwitchToSit`; a fight of one's own stops first), or stand up.
+                    // `N3Msg_SitToggle` (0x10028fcb) sits by the movement but stands by asking: in the sit mode (8),
+                    // sleeping or lounging (`WaitState` 0xf, 0x10) it sends `CharacterAction` 0x57, and the character
+                    // gets up (sits up, from sleeping or lounging) when the server's 0x57 comes back (`own_seat`). A
+                    // `/camp` under way is given up by the server (its 0x7a after the 0x57: the 2026-10-31 capture), not
+                    // by the client. Until 2026-12-05 this client sent the movement `LeaveSit` (0x25), which the original
+                    // never sends (none in the captures, against 16 sits and their 0x57s), and stood up at once.
+                    if sitting {
                         let _ = connection.send(&n3::action(own, n3::STAND));
-                    } else if sitting {
-                        sitting = false;
-                        send(&mut connection, n3::movement::LEAVE_SIT, heading, position, &mut sent);
-                        state.stand_up(own);
-                        if crate::ui::CAMP.lock().unwrap_or_else(|e| e.into_inner()).take().is_some() {
-                            let _ = connection.send(&n3::action(own, n3::STOP_LOGOUT));
-                            pending_messages.push(crate::feedback::gui("TimedLogoutAborted", &[]));
-                        }
                     } else {
                         // (`N3Msg_StopAttack` sends nothing for a held character, +0x21d)
                         if state.fighting.contains_key(&own) && !state.own_held() {
@@ -17495,6 +17528,57 @@ mod movement_tests {
         assert_eq!(w.held_action(7), Some(0xd5));
         w.add(&n3::position_update(7, n3::movement::LEAVE_SIT, 0.0, [1.0, 2.0, 3.0], 0));
         assert_eq!(w.held_action(7), None);
+    }
+
+    /// The original's captures (names blanked): one's own character comes back sitting after a logout by `/camp` (the
+    /// 2026-10-31 08:42 login: its full update's movement mode is 8) and standing otherwise (the 15:05 login, mode 3).
+    /// The new dynel takes the mode as it is (Gamecode FUN_1007835c, FUN_1006f587): already down, in the ground's idle,
+    /// seated for the play loop (`own_seat`) and nothing to send. The server's 0x57, its answer to the sit toggle's,
+    /// stands it up; sleeping or lounging, the same 0x57 only sits it up.
+    #[test]
+    fn one_logged_off_by_camp_comes_back_sitting() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        const CAMPED: &str = "003a00006ac80000028f45431cc94188e14844575a53000000003f3ad3e8000000003f2f04ac000006490b414141414141414141410000181241000000ab00002c74000000000126045803f90429037903e0035adc1f98000000000000640020000000002a00000000000000008000000008010001000100010001000000030000000000000000000000000000000000009d5006c100002b5b0000cf1b000366c700000000000c0956000c09560000cf1b000373eb0000000000092de600092de60000cf1b00041c94000000000009267a0009267a0000cf1b00042baa0000000000091d7e00091d7e0000cf1b0003185e0000000000091c5200091c520000cf1b0003186a0000000000091a5e00091a5e0000cf1b0003689400000000001f116a001f116a0000cf1b0003688000000000001f1106001f11060000cf1b000348e000000000001f10a2001f10a20000cf1b0003689200000000001f086e001f086e000017a60000000000041f9300000000000000010000b48b00000000000000020000b2e000000000000000030000b48c00000000000000040000b48d0000000000001b970000009d50000000000401000448dd000000000202000409f3000000000205000477e000000000000500047dce00000000000500044cb80000000000000000020000";
+        const STANDING: &str = "003a00006ac80000021c43db3d084102992643d9b59900000000bf2b3025800000003f3e57ef00000f290641414141410000181241000000ab000025cf0000000000e6042d04210416042e04420430dc1559000000000000640071000000002a80000000000000000000000003010001000100010001000000030000000000000000000000000000000000009eb20615000007e20000cf1b00042bc200000000001d6e6e001d6e6e000017a6000000000003da0700000000000000010003da0500000000000000020003da0600000000000000030000000000000000000000040003da090000000000001f880000009eb200000000040100040175000000000202000409f700000000020300045ff100000000000500047f3a00000000000500044cb8000000000005000467a800000000000000000000";
+        let own = 0x4bc80;
+        let mut w = World { own, ..World::default() };
+        w.add(&Message { kind: n3::ENTITY_INFO, identity: (n3::CHARACTER, own), data: hex(CAMPED) }.frame(1));
+        assert_eq!(w.infos.get(&own).and_then(|i| i.move_mode), Some(8));
+        assert_eq!(w.own_seat.take(), Some(true));
+        assert_eq!(w.held_action(own), Some(0xd7));
+        // (the turns and the reports keep it down; the forward key does nothing seated, as when sat down by the key)
+        for kind in [n3::movement::TURN_LEFT_START, n3::movement::TURN_LEFT_STOP, n3::movement::FULL] {
+            w.add(&n3::position_update(own, kind, 1.0, [1.0, 2.0, 3.0], 0));
+        }
+        assert_eq!((w.own_seat, w.held_action(own)), (None, Some(0xd7)));
+        assert_eq!(seated_keys(true, false, 0, false), (false, false, 0, false));
+        // (the server's 0x57 stands it up)
+        w.add(&n3::action(own, n3::STAND));
+        assert_eq!((w.own_seat.take(), w.held_action(own)), (Some(false), None));
+        // (sitting down again by the key, the server's 0x56 agrees; its 0x57 to a sleeper only sits it up)
+        w.add(&n3::position_update(own, n3::movement::SIT, 0.0, [1.0, 2.0, 3.0], 0));
+        w.add(&n3::action(own, 0x56));
+        assert_eq!((w.own_seat.take(), w.held_action(own)), (Some(true), Some(0xd5)));
+        w.resting.insert(own, 0xf);
+        w.add(&n3::action(own, n3::STAND));
+        assert_eq!((w.own_seat, w.held_action(own)), (None, Some(0xd5)));
+        // (a login after a `/quit` or a lost connection: standing, and a seat the client still thought it had is gone)
+        let own = 0x4bc82;
+        let mut w = World { own, ..World::default() };
+        w.seated.insert(own);
+        w.add(&Message { kind: n3::ENTITY_INFO, identity: (n3::CHARACTER, own), data: hex(STANDING) }.frame(1));
+        assert_eq!(w.infos.get(&own).and_then(|i| i.move_mode), Some(3));
+        assert_eq!((w.own_seat.take(), w.held_action(own)), (Some(false), None));
+        // (another character announced sitting is drawn so; the play loop's own sitting is not touched by it)
+        w.add(&Message { kind: n3::ENTITY_INFO, identity: (n3::CHARACTER, 0x4bc80), data: hex(CAMPED) }.frame(1));
+        assert_eq!((w.own_seat, w.held_action(0x4bc80)), (None, Some(0xd7)));
+        // (`MAO_GAME`: the bodies have the ground's idle a login in the sit mode plays)
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = std::sync::Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let mut chars = Characters::new(db).unwrap();
+        for (breed, sex) in [(1, mao_formats::appearance::MALE), (1, mao_formats::appearance::FEMALE), (mao_formats::appearance::ATROX, 1)] {
+            assert!(chars.ensure_action_file(breed, sex, 0xd7).is_some(), "{breed} {sex}");
+        }
     }
 
     #[test]

@@ -1870,3 +1870,12 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] Into a shop and a mission or dungeon and out again: walls, floors and doors as before; walking into walls and up ramps as before (the collision is built the same, only quicker)
 - [ ] Into the Shadowlands (Nascense, Jobe): no stutter in the first seconds after the loading picture goes, and walking and the camera's lines of sight work as before
 - [ ] A city with houses: the houses are there after the zoning, as before
+
+## Logging in sitting after a normal logoff (2026-12-05)
+
+- [ ] Log off normally (sit, `/camp` or the logout button, let the 30 s run out), log back in: the character is sitting on the ground from the first picture, without sitting down again, as in the original
+- [ ] Seated after that login, the movement keys only show the tip about moving while sitting (turning still turns); the sit key stands the character up, then it walks
+- [ ] Standing up from an ordinary sit (and a camp countdown given up by standing) works as before: the logout line says it was aborted
+- [ ] `/quit` (or end the client while standing), log back in: standing
+- [ ] Sitting, end the client from the task manager (a crash), log back in: standing, unless the server kept the character sitting (then it comes in sitting, as the original would show it)
+- [ ] Zone while standing: still standing in the new playfield

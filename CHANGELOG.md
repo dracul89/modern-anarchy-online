@@ -39,6 +39,8 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ### Movement
 
+- Fixed: a character that logged off normally (sitting down, the logout countdown) came back standing; it now comes back sitting, as in the original, and stays seated until you stand up (the sit key). After a `/quit` or a lost connection it comes back standing, as the server has it. The client no longer stands every character up as it enters the world
+- Changed: standing up from sitting now asks the server, as the original does, and you rise when it agrees (a moment later); a logout countdown under way is ended by the server's word, with the same line as before
 - Fixed: turning with the right mouse button (or the turn keys) while running lagged: the body turned at once but you kept going the old way for a moment, your path swinging round over half a second or more. As in the original, the way you run now turns the moment you turn, at the same speed
 
 ### Creatures
