@@ -129,15 +129,26 @@ fn is_prefs(dir: &Path) -> bool {
     dir.join("Prefs.xml").is_file() || !character_folders(dir).is_empty()
 }
 
+/// A `Prefs` folder under another name, a copy the player kept (a backup unpacked from a `.zip`): known by its
+/// account folders' `Char<id>` folders (`Prefs.xml` alone is in every account's folder too).
+fn is_renamed_prefs(dir: &Path) -> bool {
+    !named(dir, "Prefs") && !character_folders(dir).is_empty()
+}
+
 /// The `Prefs` folders in `source` (itself one, or an install's, an install hash's or the Funcom folder: down to three
-/// levels), each with the two folder names above it that name it under [`FOLDER`].
+/// levels), each with the two folder names above it that name it under [`FOLDER`]. A copy under another name
+/// ([`is_renamed_prefs`]) is named by its own folder's name.
 pub fn find(source: &Path) -> Vec<(PathBuf, [String; 2])> {
     let label = |prefs: &Path| -> [String; 2] {
+        if is_renamed_prefs(prefs) {
+            let own = prefs.file_name().map(|n| clean(&n.to_string_lossy())).filter(|s| !s.is_empty());
+            return ["imported".to_string(), own.unwrap_or_else(|| "Anarchy Online".to_string())];
+        }
         let above: Vec<String> = prefs.ancestors().skip(1).take(2).map(|p| p.file_name().map(|n| clean(&n.to_string_lossy())).unwrap_or_default()).collect();
         let pick = |k: usize, or: &str| above.get(k).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| or.to_string());
         [pick(1, "imported"), pick(0, "Anarchy Online")]
     };
-    if named(source, "Prefs") && is_prefs(source) {
+    if (named(source, "Prefs") && is_prefs(source)) || is_renamed_prefs(source) {
         return vec![(source.to_path_buf(), label(source))];
     }
     let mut found = Vec::new();
@@ -146,7 +157,7 @@ pub fn find(source: &Path) -> Vec<(PathBuf, [String; 2])> {
         let mut next = Vec::new();
         for dir in level {
             for sub in subfolders(&dir) {
-                if named(&sub, "Prefs") && is_prefs(&sub) {
+                if (named(&sub, "Prefs") && is_prefs(&sub)) || is_renamed_prefs(&sub) {
                     found.push((sub.clone(), label(&sub)));
                 } else if !named(&sub, "Prefs") {
                     next.push(sub);
@@ -698,6 +709,22 @@ mod tests {
             assert_eq!(find(&from), vec![(prefs.clone(), label.clone())], "from {}", from.display());
         }
         assert!(find(&root.join("nothing")).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A backup of the Prefs folder under another name (unpacked from a `.zip`) is found from itself and from the
+    /// folder it was unpacked into, named by its own name; an account's folder alone is not one.
+    #[test]
+    fn a_renamed_prefs_backup_is_found() {
+        let root = temp("renamed");
+        let funcom = original(&root);
+        let backup = root.join("unpacked").join("Anarchy Online Prefs");
+        copy_tree(&funcom.join("17d207a6").join("Anarchy Online").join("Prefs"), &backup, &|_| true, true).unwrap();
+        let label = ["imported".to_string(), "Anarchy Online Prefs".to_string()];
+        for from in [backup.clone(), root.join("unpacked")] {
+            assert_eq!(find(&from), vec![(backup.clone(), label.clone())], "from {}", from.display());
+        }
+        assert!(find(&backup.join("acct")).is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -89,7 +89,7 @@ fn imported_roots() -> Vec<PathBuf> {
     if crate::charprefs::detached() { Vec::new() } else { crate::prefsimport::imported_roots(&crate::settings::Settings::path()) }
 }
 
-/// The Prefs folder and the character's own `derived/Char<id>` folder in it, when the original has played the
+/// The Prefs folder and the character's own `<user>/Char<id>` folder in it, when the original has played the
 /// character here; none otherwise. (The original reads a character's window places from that character's own
 /// files, `ControlCenterModule_c::LoadUserConfig` 0x1006c3b1, and a character it never played has none: the shipped
 /// `CharPrefs.xml` holds no frames, so its windows start at their views' own places. No other character's layout
@@ -98,10 +98,29 @@ pub fn prefs_dirs(character: u32) -> Option<(PathBuf, PathBuf)> {
     prefs_dirs_in(&prefs_roots()?, character)
 }
 
-/// [`prefs_dirs`] under these `Prefs` folders.
+/// [`prefs_dirs`] under these `Prefs` folders. The user's folder is the account's name, or `derived` for the
+/// characters an older client kept apart from their accounts (the current client writes the account's: most
+/// characters are there). Where more than one has the character, the one whose `Prefs.xml` was written last, as
+/// [`character_prefs_in`] and the import pick; a folder without one only when none has it. Until 2026-12-04 only
+/// `derived` was looked in, so a character the original keeps under its account got no window places, and after an
+/// import (which drops the client's own) the default layout.
 pub fn prefs_dirs_in(roots: &[PathBuf], character: u32) -> Option<(PathBuf, PathBuf)> {
     let own = format!("Char{character}");
-    roots.iter().find(|p| p.join("derived").join(&own).is_dir()).map(|root| (root.clone(), root.join("derived").join(&own)))
+    // (the newest written; ties and folders without a `Prefs.xml` keep the roots' order, the first found)
+    let mut best: Option<(Option<std::time::SystemTime>, PathBuf, PathBuf)> = None;
+    for root in roots {
+        for user in folders(root) {
+            let dir = user.join(&own);
+            if !dir.is_dir() {
+                continue;
+            }
+            let written = std::fs::metadata(dir.join("Prefs.xml")).ok().and_then(|m| m.modified().ok());
+            if best.as_ref().is_none_or(|b| written > b.0) {
+                best = Some((written, root.clone(), dir));
+            }
+        }
+    }
+    best.map(|(_, root, dir)| (root, dir))
 }
 
 /// The Prefs folder the player's original client wrote last (the one holding the most recently written character
@@ -109,9 +128,8 @@ pub fn prefs_dirs_in(roots: &[PathBuf], character: u32) -> Option<(PathBuf, Path
 pub fn newest_prefs_root() -> Option<PathBuf> {
     let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
     for root in prefs_roots()? {
-        let Ok(entries) = std::fs::read_dir(root.join("derived")) else { continue };
-        for e in entries.flatten() {
-            let dir = e.path();
+        // (every user's folder: the accounts' and `derived`, as [`prefs_dirs_in`])
+        for dir in folders(&root).iter().flat_map(|user| folders(user)) {
             if !dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Char")) {
                 continue;
             }
@@ -501,6 +519,17 @@ mod tests {
         let roots = [root.clone()];
         assert_eq!(prefs_dirs_in(&roots, 5), Some((root.clone(), root.join("derived/Char5"))));
         assert_eq!(prefs_dirs_in(&roots, 6), None);
+        // (the current client keeps a character under its account's folder: found there too)
+        std::fs::create_dir_all(root.join("someaccount/Char7")).unwrap();
+        std::fs::write(root.join("someaccount/Char7/Prefs.xml"), "<Root />").unwrap();
+        assert_eq!(prefs_dirs_in(&roots, 7), Some((root.clone(), root.join("someaccount/Char7"))));
+        // (in two folders, the one written last; one without a Prefs.xml only when none has it)
+        std::fs::create_dir_all(root.join("aaa/Char5")).unwrap();
+        assert_eq!(prefs_dirs_in(&roots, 5), Some((root.clone(), root.join("derived/Char5"))));
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(root.join("derived/Char5/Prefs.xml")).unwrap().set_modified(old).unwrap();
+        std::fs::write(root.join("aaa/Char5/Prefs.xml"), "<Root />").unwrap();
+        assert_eq!(prefs_dirs_in(&roots, 5), Some((root.clone(), root.join("aaa/Char5"))));
         let _ = std::fs::remove_dir_all(&base);
     }
 

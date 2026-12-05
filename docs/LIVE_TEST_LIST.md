@@ -1818,3 +1818,16 @@ are about real key and button timing). One character unless said.
 ## Item modifiers at the item's QL (2026-12-04)
 
 - [ ] An item between its kind's lowest and highest QL (an implant, a piece of armour) shows modifiers between the two in its info window and tooltip, the same numbers as in the original
+
+## Room walls and baked light (2026-12-04)
+
+- [ ] In a clan shop the diagonal walls are closed at every step: no slit with the outside showing through
+- [ ] The steps of those walls look as in the original (here they show thin streaks of stretched texture: compare)
+- [ ] The baked light on a shop's and a dungeon's walls falls as in the original: dark and lit patches in the same places
+- [ ] Walking up and down a dungeon ramp, the floor has no seams or lighting jumps between cells
+
+## Imported layouts from account folders (2026-12-04)
+
+- [ ] Import a backup of the original's Prefs whose characters sit under account folders (`Prefs/<account>/Char<id>`): logging in with one of them shows its windows, docks, chat windows and shortcut bars where the original had them, not the default layout
+- [ ] A character kept only under `Prefs/derived/Char<id>` still gets its layout
+- [ ] A Prefs backup under another name (a .zip unpacked to `Anarchy Online Prefs`) imports from the settings' import button too, not only `mao-client prefs-import <folder>` (checked offline 2026-12-04: the user's backup, 40 characters, every one finds its frames, docks and rollup area; it holds no display size, so frames are placed as saved, unscaled)

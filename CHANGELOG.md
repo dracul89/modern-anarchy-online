@@ -11,12 +11,19 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - Fixed: an item's info window and tooltip showed its modifiers (and its other effects) at the lowest quality of its kind, whatever its QL. They are now worked out at the item's own quality, between the low and the high template, as the original does (a QL 100 piece of QL 1-200 armour adds 105, not 10)
 - Fixed: a social item put on the social page of the wear window was refused for a level, skill or attribute it names. As in the original, the social page asks only for what the item says of the body and the side (sex, breed, faction, profession, fatness); the same item on another page is judged in full
 
+### Shops and dungeons
+
+- Fixed: the clan shops' diagonal walls had a slit at every step, with the outside showing through. Rooms are now built as the original builds them: the corner cell of a wall's step gets its floor piece and the walls that close the step, a cell whose piece is all wall stands on its floor, and the floors of ramps meet without seams
+- Fixed: the baked lighting of shop and dungeon walls landed on the wrong places in most rooms (the colours were dealt out to more corners than the original's rooms have). It now falls where the original puts it in 2106 of the game's 2247 rooms, among them every room of the clan shops
+
 ### Creatures
 
 - Fixed: see-through creatures are see-through again: Upper Scheol's Len-Dosa, the Redeemed and Unredeemed spirits and others whose body material asks for its texture's alpha (wings, hair, leaves, slime) were drawn as solid figures. Creatures whose skins carry meaningless alpha, as Arete's Garbage Fleas, stay solid as in the original
 
 ### Settings
 
+- Fixed: after importing the original client's preferences, most characters started with the default screen layout instead of their windows, docks, chat windows and shortcut bars from the original. The original keeps a character's layout in its account's folder (older versions kept it in a shared "derived" folder), and only that older place was looked in
+- Fixed: a backup of the original's Prefs folder kept under another name (unpacked from a .zip, "Anarchy Online Prefs" for example) was refused by the import as "no preferences of the original client"; it is now taken like the Prefs folder itself, whether you name the backup's folder or the folder it was unpacked into
 - The import of the original client's preferences now takes over much more: each character's shortcut bars with their actions, perks, nano programs and macros; the macros of every character (merged into one list, the same macro once); the account's camera, effects and world settings and each character's (the original's Login.cfg and Char.cfg: no-bob camera, buffs and tracers effects, view distance, names over heads, fading your character ...); the chat font, the chat filter's rules and the sound switch; the ignore lists; the tips switched off; the planet map's zoom; where the items stand in your inventory. Fixed keys changed in the original (camera, targets, chat) are used too. Not taken: the bank's and backpacks' item places, and shortcuts to an item carried or worn (the original keeps those by their slot)
 
 ## 0.1.17 (2026-12-02)
