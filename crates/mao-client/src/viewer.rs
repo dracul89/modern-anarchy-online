@@ -3811,14 +3811,13 @@ impl ApplicationHandler for App {
                     ui.paint(&w.gpu, &view, size, frame);
                     prof_t = crate::prof::lap("paint", prof_t);
                     if let Some(theme) = requests.theme {
-                        ui.set_theme(&theme, &self.settings.aou_mod);
                         self.settings.theme = theme;
-                        ui.set_skin(&self.settings);
+                        ui.switch_theme(&self.settings);
                         self.settings.save();
                     }
                     if let Some(dir) = requests.gui_dir {
                         self.settings.gui_dir = dir;
-                        ui.set_skin(&self.settings);
+                        ui.switch_theme(&self.settings);
                         self.settings.save();
                     }
                     if let Some(preset) = requests.preset {

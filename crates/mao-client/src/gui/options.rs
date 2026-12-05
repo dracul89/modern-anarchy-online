@@ -377,12 +377,16 @@ pub struct OptionPanel {
     tab: usize,
     /// The "Key bindings" tab (`BindView_c`), made with its rows when the window opens.
     binds: Option<super::bindview::BindView>,
+    /// The skin configuration the pages were read under ([`crate::skin::generation`]).
+    built: u64,
 }
 
 impl OptionPanel {
     /// The pages of the first skin folder whose `OptionPanel/Root.xml` has any.
     fn load(&mut self, dirs: &[std::path::PathBuf]) {
         self.loaded = true;
+        self.built = crate::skin::generation();
+        self.pages.clear();
         // (the fixed keys: the first skin folder whose `HotKeys.xml` has any)
         self.fixed = dirs.iter().filter_map(|d| mao_formats::files::read_to_string(d.join("OptionPanel/HotKeys.xml")).ok()).map(|text| fixed_keys(&text)).find(|groups| !groups.is_empty()).unwrap_or_default();
         for d in page_dirs(dirs) {
@@ -408,6 +412,9 @@ impl OptionPanel {
     /// The option controls of every page, for the search bar (`search.rs`): each with its page, its label in plain
     /// text and, for a check box that stands for a whole on/off value the store has, its state.
     pub fn listed(&mut self, ctx: &egui::Context, store: Option<&Store>) -> Vec<crate::search::OptionRow> {
+        if self.loaded && self.built != crate::skin::generation() {
+            self.loaded = false;
+        }
         if !self.loaded {
             let dirs: Vec<std::path::PathBuf> = crate::skin::skin(ctx).as_ref().map(|s| s.dirs().into_iter().map(|d| d.to_path_buf()).collect()).unwrap_or_default();
             self.load(&dirs);
@@ -473,9 +480,14 @@ impl OptionPanel {
             return false;
         }
         let skin = crate::skin::skin(ctx);
+        // (another skin's pages and fixed keys after a switch: read again, the page picked kept where it still is)
+        if self.loaded && self.built != crate::skin::generation() {
+            self.loaded = false;
+        }
         if !self.loaded {
             let dirs: Vec<std::path::PathBuf> = skin.as_ref().map(|s| s.dirs().into_iter().map(|d| d.to_path_buf()).collect()).unwrap_or_default();
             self.load(&dirs);
+            self.selected = self.selected.min(self.pages.len().saturating_sub(1));
         }
         let mut open = self.open;
         let binds = self.binds.get_or_insert_with(|| super::bindview::BindView::new(keymap));

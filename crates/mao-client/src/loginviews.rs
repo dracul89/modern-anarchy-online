@@ -94,16 +94,22 @@ impl LoginWindow {
         {
             t.feature |= crate::gui::text::flags::PASSWORD;
         }
-        self.window = Some(XmlWindow { name: "Login".into(), title: "Login".into(), tree, root, open: true, default_size: egui::vec2(300.0, 0.0) });
+        self.window = Some(XmlWindow::new("Login", "Login", tree, root, egui::vec2(300.0, 0.0)));
         self.listed.clear();
     }
 
     /// Shows the window over the screen's middle, `lower` under it; `user` and `password` follow the fields.
     pub fn show(&mut self, ctx: &egui::Context, palette: &Palette, user: &mut String, password: &mut String, accounts: &[String], message: &str, busy: bool, lower: f32) -> Option<LoginAction> {
+        // (made from another skin: the theme or the skin folder was switched): the password typed carried over, the username list filled again
+        let old = self.window.take_if(|w| w.stale());
         if self.window.is_none() {
             self.load(ctx);
+            self.listed.clear();
             if let Some(w) = self.window.as_mut() {
                 let root = w.root;
+                if let Some(old) = &old {
+                    w.carry_from(old);
+                }
                 if let Some(id) = w.tree.find(root, "username") {
                     crate::gui::textinput::set_text(&mut w.tree, id, user);
                 }
@@ -255,10 +261,14 @@ impl ProgressWindow {
     /// Shows the window; true when it was cancelled or the time ran out.
     pub fn show(&mut self, ctx: &egui::Context, palette: &Palette) -> bool {
         let Some(started) = self.started else { return false };
+        // (made from another skin: the theme or the skin folder was switched)
+        if self.window.as_ref().is_some_and(|w| w.stale()) {
+            self.window = None;
+        }
         if self.window.is_none() {
             let Some((mut tree, root)) = crate::gui::load_view(&dirs(ctx), "ProgressDialog.xml", "") else { return false };
             tree.measure = crate::gui::font::Measure { ctx: Some(ctx.clone()) };
-            self.window = Some(XmlWindow { name: "Progress".into(), title: "Progress".into(), tree, root, open: true, default_size: egui::vec2(220.0, 0.0) });
+            self.window = Some(XmlWindow::new("Progress", "Progress", tree, root, egui::vec2(220.0, 0.0)));
         }
         let Some(w) = self.window.as_mut() else { return false };
         let root = w.root;
@@ -315,6 +325,8 @@ struct DeleteWindow {
 #[derive(Default)]
 pub struct CharSelectScreen {
     view: Option<(Tree, Id)>,
+    /// The skin configuration the view was made under ([`crate::skin::generation`]).
+    built: u64,
     /// The characters the items were made for, and each one's item.
     made_for: Vec<(u32, String, i32, String)>,
     /// Each character's item, in the list's order.
@@ -371,6 +383,7 @@ fn fill_item(tree: &mut Tree, item: Id, c: &Character, selected: bool) {
 impl CharSelectScreen {
     fn load(&mut self, ctx: &egui::Context) {
         let Some((mut tree, root)) = crate::gui::load_view(&dirs(ctx), "CharacterSelectionWindow.xml", "") else { return };
+        self.built = crate::skin::generation();
         tree.measure = crate::gui::font::Measure { ctx: Some(ctx.clone()) };
         if let Some(list) = tree.find(root, "characters_view") {
             tree.get_mut(list).layout = crate::gui::view::Layout::Vertical;
@@ -383,7 +396,8 @@ impl CharSelectScreen {
     /// The items again when the list changed.
     fn build(&mut self, ctx: &egui::Context, list: &[&Character]) {
         let key: Vec<(u32, String, i32, String)> = list.iter().map(|c| (c.id, c.name.clone(), c.level, c.area.clone())).collect();
-        if self.made_for == key {
+        // (made from another skin: the theme or the skin folder was switched): the list and its items made again
+        if self.made_for == key && self.built == crate::skin::generation() {
             return;
         }
         self.load(ctx);
@@ -463,7 +477,7 @@ impl CharSelectScreen {
                                     let text = crate::gui::xml::ldb_named(700, "ActivateCharacterWarning", "Activate %s? %d of %d character slots are free.");
                                     let shown = mao_formats::ldb::format(&text, &[mao_formats::ldb::Arg::Text(&c.name), mao_formats::ldb::Arg::Int(slots.max(0) - taking), mao_formats::ldb::Arg::Int(slots.max(0))]);
                                     set_text(&mut atree, aroot, "confirmation_text", &shown);
-                                    self.activate = Some(DeleteWindow { window: XmlWindow { name: "Activate Character".into(), title: "Activate Character".into(), tree: atree, root: aroot, open: true, default_size: egui::vec2(340.0, 0.0) }, character: (*c).clone() });
+                                    self.activate = Some(DeleteWindow { window: XmlWindow::new("Activate Character", "Activate Character", atree, aroot, egui::vec2(340.0, 0.0)), character: (*c).clone() });
                                 } else {
                                     action = Some(CharAction::Play(c.name.clone()));
                                 }
@@ -480,7 +494,7 @@ impl CharSelectScreen {
                         dtree.measure = crate::gui::font::Measure { ctx: Some(ctx.clone()) };
                         let question = crate::gui::xml::ldb_text("#DeleteCharacter").replace("%s", &c.name);
                         set_text(&mut dtree, droot, "confirmation_text", &question);
-                        self.delete = Some(DeleteWindow { window: XmlWindow { name: "Delete Character".into(), title: "Delete Character".into(), tree: dtree, root: droot, open: true, default_size: egui::vec2(340.0, 0.0) }, character: (*c).clone() });
+                        self.delete = Some(DeleteWindow { window: XmlWindow::new("Delete Character", "Delete Character", dtree, droot, egui::vec2(340.0, 0.0)), character: (*c).clone() });
                     }
                 }
                 _ => {}
@@ -619,6 +633,10 @@ impl LimboWindow {
         let (bar, up) = limbo_bar(started.elapsed().as_secs_f32(), self.timeout);
         // (without the view the window is empty in the original, and still times out: `SlotFrameProcess` counts with or
         // without its bar)
+        // (made from another skin: the theme or the skin folder was switched)
+        if self.window.as_ref().is_some_and(|w| w.stale()) {
+            self.window = None;
+        }
         let view = if self.window.is_none() { crate::gui::load_view(&dirs(ctx), "LimboWindow.xml", "") } else { None };
         if let Some((mut tree, root)) = view {
             tree.measure = crate::gui::font::Measure { ctx: Some(ctx.clone()) };
@@ -633,7 +651,7 @@ impl LimboWindow {
             let breed = crate::launcher::breed(character.breed);
             set_text(&mut tree, root, "breed", if breed.is_empty() { "unknown" } else { breed });
             set_text(&mut tree, root, "profession", &limbo_profession(character.profession));
-            self.window = Some(XmlWindow { name: "Limbo".into(), title: String::new(), tree, root, open: true, default_size: egui::vec2(240.0, 0.0) });
+            self.window = Some(XmlWindow::new("Limbo", "", tree, root, egui::vec2(240.0, 0.0)));
         }
         ctx.request_repaint();
         let Some(w) = self.window.as_mut() else {

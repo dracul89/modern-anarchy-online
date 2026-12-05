@@ -1837,3 +1837,14 @@ are about real key and button timing). One character unless said.
 
 - [ ] Run forward and turn with the right mouse button: the way you run turns with the body at once, no swing round; the same with the turn keys, and running backwards
 - [ ] Other players see the turn where you made it (the server is told by the same messages as before)
+
+## Switching themes in the game (2026-12-04)
+
+- [ ] In the client's own settings window switch the theme from `original` to `aou_cyt` and back: the control center at the bottom changes at once to the new skin's whole layout (CYT: the View / Team / Maps / Options / Skills / Implant Designer / AOU row and NCU / credits at the top; original: the item buttons under the wings and NCU / credits at the bottom), nothing of the old one left over (checked offline 2026-12-04 by `MAO_THEME_SWITCH`: the same pixels as starting in the theme)
+- [ ] With the Skills window open, switch the theme: the window takes the new skin's look and the points you added but had not saved are still there
+- [ ] With the option panel (Preferences) open, switch the theme: its pages and the Fixed keys tab are still there and the page picked stays picked
+- [ ] The control center's own values (wings shown or rolled, the bars, AGG/DEF) are the same after the switch as before it
+- [ ] With a mail half written (to, subject, text), switch the theme: the mail window takes the new skin's look and keeps what was written; the same with credits typed in the market deposit or in a shop / trade window, and with the LFT window's text and choices (info, laser target, research and tradeskill were checked offline: the same pixels as starting in the theme; mail, shop, trade, LFT and the login screens have no preview and were not)
+- [ ] With an item in each tradeskill slot, switch the theme: both items and the share slider are still there
+- [ ] Where the theme can be switched while the login, character select or limbo screen is up: the screen takes the new skin at once and a typed user name and password stay (if no switch reaches those screens, they simply open in the theme picked)
+- [ ] The compass stays at the screen's middle after switching between skins whose compass frames differ (original <-> AOU_CYT); a compass you dragged elsewhere keeps its middle where you put it

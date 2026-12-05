@@ -530,7 +530,7 @@ impl ShopWindow {
         if let Some(id) = tree.find(root, "PartnerStatusDock") {
             tree.get_mut(id).min_size = crate::gui::geom::Point::new(110.0, 16.0);
         }
-        self.window = Some(crate::gui::window::XmlWindow { name: "Shop".into(), title: "Shop".into(), tree, root, open: true, default_size: egui::vec2(TRADE_SIZE.0, TRADE_SIZE.1) });
+        self.window = Some(crate::gui::window::XmlWindow::new("Shop", "Shop", tree, root, egui::vec2(TRADE_SIZE.0, TRADE_SIZE.1)));
     }
 
     /// Draws the window; returns what to send, if anything.
@@ -540,8 +540,13 @@ impl ShopWindow {
         }
         let right_held = self.right_since.map_or(0.0, |t| t.elapsed().as_secs_f32());
         let wanted = self.wanted_view();
+        // (made from another skin: the theme or the skin folder was switched): the credits typed carried over
+        let old = self.window.take_if(|w| w.stale());
         if self.window.is_none() || self.view != wanted {
             self.load(ctx);
+            if let (Some(old), Some(w)) = (&old, self.window.as_mut()) {
+                w.carry_from(old);
+            }
         }
         let player = self.partner.is_some();
         // ("Are you sure you want to complete this trade?": yes accepts, no aborts, FUN_100e0132)

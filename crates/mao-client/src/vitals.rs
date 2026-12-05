@@ -44,7 +44,16 @@ fn compass(ctx: &egui::Context, skin: &Skin, yaw: f32) {
     let place = crate::layout::pos("compass", start);
     let id = egui::Id::unique("compass");
     let area = egui::Area::new(id).movable(true).constrain(false);
-    let area = if crate::layout::relocate("compass") { area.current_pos(place) } else { area.default_pos(place) };
+    // (a frame of another width than the one last drawn, after a theme or skin folder switch: the compass kept by its
+    // middle, where it was put or started, not by its left edge, which left it off the screen's middle)
+    let resized = ctx.memory(|m| m.area_rect(id)).filter(|r| (r.width() - frame.x).abs() > 0.5);
+    let area = if crate::layout::relocate("compass") {
+        area.current_pos(place)
+    } else if let Some(was) = resized {
+        area.current_pos(egui::pos2(was.center().x - frame.x * 0.5, was.top()))
+    } else {
+        area.default_pos(place)
+    };
     keep_reachable(ctx, id, area).show(ctx, |ui| {
         let (rect, _) = ui.allocate_exact_size(frame, egui::Sense::hover());
         // the bearing, clockwise from north (the map's +z), of the way the camera looks

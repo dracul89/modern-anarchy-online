@@ -181,7 +181,7 @@ impl MessageWindow {
                 crate::gui::radio::set_value(&mut tree, id, "0");
             }
         }
-        self.window = Some(crate::gui::window::XmlWindow { name: "Message".into(), title: "Message".into(), tree, root, open: true, default_size: egui::vec2(380.0, 0.0) });
+        self.window = Some(crate::gui::window::XmlWindow::new("Message", "Message", tree, root, egui::vec2(380.0, 0.0)));
     }
 
     /// Draws the window; returns what to send, if anything.
@@ -189,8 +189,14 @@ impl MessageWindow {
         if !self.open {
             return None;
         }
+        // (made from another skin: the theme or the skin folder was switched): what was written carried over
+        let old = self.window.take_if(|w| w.stale());
         if self.window.is_none() {
             self.load(ctx);
+            if let (Some(old), Some(w)) = (&old, self.window.as_mut()) {
+                w.carry_from(old);
+                self.filled = None;
+            }
         }
         let w = self.window.as_mut()?;
         let root = w.root;

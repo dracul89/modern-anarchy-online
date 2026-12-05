@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// One skin folder's index and atlas.
@@ -200,8 +201,20 @@ pub fn dirs(gui_dir: &str, theme: &str, aou_mod: &str) -> Vec<PathBuf> {
     out
 }
 
+/// How many times the skin's folders were set ([`configure`]). What is made from a skin's files once and kept (the control
+/// center from its `Views/ControlCenter.xml`, its menus and the docks its wings size, the option panel's pages, the Skills
+/// window's view) notes the number it was made under and is made again when the number moved on: until 2026-12-04 a
+/// theme switched in the game kept the old skin's control center and windows, drawn with the new skin's pictures.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// The number of the skin's folders now set ([`GENERATION`]).
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Relaxed)
+}
+
 /// Sets the folders the context's skin is read from (and drops the skin loaded before, so the next `skin` reloads it).
 pub fn configure(ctx: &egui::Context, dirs: Vec<PathBuf>) {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
     ctx.data_mut(|d| {
         d.insert_temp(egui::Id::unique("skin-dirs"), dirs);
         d.remove::<Option<Arc<Skin>>>(egui::Id::unique("skin"));
@@ -277,6 +290,25 @@ mod tests {
         let (pixels, size) = decode(skin.bytes("GFX_GUI_B").unwrap()).unwrap();
         assert_eq!((size, pixels), ([1, 1], vec![0, 0, 0, 0]));
         assert!(Skin::open(&ctx, &[root.join("nowhere")]).is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_new_configuration_drops_the_skin_and_moves_the_generation_on() {
+        let root = std::env::temp_dir().join(format!("mao-skin-switch-test-{}", std::process::id()));
+        let (one, two) = (root.join("one"), root.join("two"));
+        write_layer(&one, &[("GFX_GUI_A", &png([255, 0, 0, 255], 2, 2))]);
+        write_layer(&two, &[("GFX_GUI_A", &png([0, 0, 255, 255], 3, 3))]);
+        let ctx = egui::Context::default();
+        configure(&ctx, vec![one.clone()]);
+        let first = generation();
+        assert_eq!(skin(&ctx).unwrap().dirs(), vec![one.as_path()]);
+        assert_eq!(skin(&ctx).unwrap().get("GFX_GUI_A").unwrap().size, egui::vec2(2.0, 2.0));
+        // (a switch: the next skin is the new folders', its pictures its own, and the number has moved on)
+        configure(&ctx, vec![two.clone()]);
+        assert!(generation() > first);
+        assert_eq!(skin(&ctx).unwrap().dirs(), vec![two.as_path()]);
+        assert_eq!(skin(&ctx).unwrap().get("GFX_GUI_A").unwrap().size, egui::vec2(3.0, 3.0));
         let _ = std::fs::remove_dir_all(root);
     }
 

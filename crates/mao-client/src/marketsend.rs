@@ -69,7 +69,7 @@ impl MarketSendWindow {
         let dirs: Vec<std::path::PathBuf> = crate::skin::skin(ctx).map(|s| s.dirs().into_iter().map(|d| d.to_path_buf()).collect()).unwrap_or_default();
         let Some((mut tree, root)) = crate::gui::load_view(&dirs, "MarketSendWindow.xml", "") else { return };
         tree.measure = crate::gui::font::Measure { ctx: Some(ctx.clone()) };
-        self.window = Some(crate::gui::window::XmlWindow { name: "Deposit to Market".into(), title: "Deposit to Market".into(), tree, root, open: true, default_size: egui::vec2(300.0, 0.0) });
+        self.window = Some(crate::gui::window::XmlWindow::new("Deposit to Market", "Deposit to Market", tree, root, egui::vec2(300.0, 0.0)));
     }
 
     /// Draws the window; the deposit to send, and the feedback to show, if any.
@@ -77,8 +77,13 @@ impl MarketSendWindow {
         if !self.open {
             return (None, None);
         }
+        // (made from another skin: the theme or the skin folder was switched): the credits typed carried over
+        let old = self.window.take_if(|w| w.stale());
         if self.window.is_none() {
             self.load(ctx);
+            if let (Some(old), Some(w)) = (&old, self.window.as_mut()) {
+                w.carry_from(old);
+            }
         }
         let Some(w) = self.window.as_mut() else { return (None, None) };
         let (mut deposit, mut feedback) = (None, None);

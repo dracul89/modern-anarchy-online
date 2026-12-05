@@ -109,6 +109,10 @@ impl LaserWindow {
             self.window = None;
             return;
         }
+        // (made from another skin: the theme or the skin folder was switched)
+        if self.window.as_ref().is_some_and(|w| w.stale()) {
+            self.window = None;
+        }
         if self.window.is_none() && !self.load(ctx) {
             self.open = false;
             return;

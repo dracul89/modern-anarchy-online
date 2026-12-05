@@ -6,6 +6,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Interface
+
+- Fixed: switching the theme (or the skin folder) in the options kept the old skin's control center: its menu rows, buttons, wings and strips stayed where the old skin had them and were drawn with the new skin's pictures, so they overlapped or went missing (AOU_CYT's Team / Maps / Options row stayed under the original's wings, the original's item buttons never came). The control center, the option panel's pages and every window laid out by the skin (Skills, info, LFT, laser target, mail, market deposit, research, shop and trade, tradeskill, and the login, character select and limbo screens) are now made again from the new skin the moment you switch, as if the game had started in it. What you had typed or picked in an open window (a mail being written, credits, the LFT text, the password) stays
+- Fixed: after a theme switch the compass at the top of the screen sat off the middle when the new skin's compass frame was of another width. It now keeps its middle where it was
+
 ### Items
 
 - Fixed: an item's info window and tooltip showed its modifiers (and its other effects) at the lowest quality of its kind, whatever its QL. They are now worked out at the item's own quality, between the low and the high template, as the original does (a QL 100 piece of QL 1-200 armour adds 105, not 10)
