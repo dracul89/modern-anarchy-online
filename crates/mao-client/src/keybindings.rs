@@ -439,4 +439,14 @@ mod tests {
         assert!(!shipped.binds.iter().filter_map(|b| binding(b.0)).any(|b| b == parse_binding("Ctrl+K").unwrap()));
         assert!(shipped.binds.iter().filter_map(|b| binding(b.0)).any(|b| b == parse_binding("K").unwrap()));
     }
+
+    /// `MAO_GAME`: this client's hide-interface key, Alt+Z, is none of the shipped binds' keys (Z alone strafes left there).
+    #[test]
+    fn the_hide_key_is_free_in_the_original() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let shipped = parse(&read(&Path::new(&game).join("cd_image/gui/Default/CharPrefs.xml")).unwrap()).unwrap();
+        let keys: Vec<Binding> = shipped.binds.iter().filter_map(|b| binding(b.0)).collect();
+        assert!(!keys.contains(&parse_binding("Alt+Z").unwrap()));
+        assert!(keys.contains(&parse_binding("Z").unwrap()));
+    }
 }

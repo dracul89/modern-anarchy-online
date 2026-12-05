@@ -412,6 +412,35 @@ pub struct Ui {
     last_frame: Instant,
     fps: f32,
     perf: crate::perf::Perf,
+    /// The interface hidden by the hide-interface key (`Action::HideInterface`, this client's own), since when: the
+    /// frame still runs (the windows keep up with the game) but nothing of it is painted but a short hint, and the
+    /// mouse goes to the world.
+    hidden: Option<Instant>,
+}
+
+/// How long the hint that the interface is hidden stays, and over how much of its end it fades.
+const HIDDEN_HINT: (f32, f32) = (3.0, 1.0);
+
+/// The hint's strength `seconds` after the interface was hidden: 1 at first, fading to nothing at the end.
+fn hidden_hint_alpha(seconds: f32) -> f32 {
+    ((HIDDEN_HINT.0 - seconds) / HIDDEN_HINT.1).clamp(0.0, 1.0)
+}
+
+/// The short line at the top of the screen that tells the interface is hidden and which key shows it, at `alpha`.
+fn paint_hidden_hint(ctx: &egui::Context, text: &str, alpha: f32) {
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("hidden_hint")));
+    let font = egui::FontId::proportional(14.0);
+    let galley = painter.layout_no_wrap(text.to_string(), font, egui::Color32::WHITE.gamma_multiply(alpha));
+    let screen = ctx.content_rect();
+    let pad = egui::vec2(12.0, 6.0);
+    let rect = egui::Rect::from_center_size(egui::pos2(screen.center().x, screen.top() + 24.0 + galley.size().y / 2.0), galley.size() + pad * 2.0);
+    painter.rect_filled(rect, 4.0, egui::Color32::from_black_alpha((160.0 * alpha) as u8));
+    painter.galley(rect.min + pad, galley, egui::Color32::WHITE);
+}
+
+/// Whether an input event is the pointer's (kept from the interface while it is hidden).
+fn pointer_event(event: &egui::Event) -> bool {
+    matches!(event, egui::Event::PointerMoved(_) | egui::Event::MouseMoved(_) | egui::Event::PointerButton { .. } | egui::Event::PointerGone | egui::Event::MouseWheel { .. } | egui::Event::Touch { .. } | egui::Event::Zoom(_))
 }
 
 /// An `esc_*` option's value in the game's LoginPrefs.xml (for when the skin's values are not loaded).
@@ -654,7 +683,7 @@ impl Ui {
         let state = egui_winit::State::new(ctx.clone(), egui::ViewportId::ROOT, window, Some(window.scale_factor() as f32), window.theme(), Some(gpu.device.limits().max_texture_dimension_2d as usize));
         // (the widest picture the card takes, not egui's own 2048: on a screen of two pixels to the point a skin's long strip, GFX_GUI_CONTROLCENTER_WING_LEFT, is 6000 across, and egui stops the program over a wider one)
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
-        let mut ui = Ui { ctx, state, renderer, open_seen: Vec::new(), injected: Default::default(), script_bag: None, script_invite: None, script_target: None, script_object: None, script_cast: None, script_use: None, script_use_on: None, script_give: None, script_move: None, duel_done: 0, duel_told: 0, options_open: false, gear_open: false, whompah_open: false, mission: Default::default(), mail: Default::default(), teleport: Default::default(), signup: Default::default(), laser: Default::default(), battle: Default::default(), tower: Default::default(), city_terminal: Default::default(), shop: Default::default(), npc_chat: Default::default(), mission_log: Default::default(), planet: Default::default(), actions: Default::default(), automap: Default::default(), stats: Default::default(), skills: Default::default(), team: Default::default(), pets: Default::default(), tradeskill: Default::default(), research: Default::default(), vehicles: Default::default(), extras: Default::default(), faction: Default::default(), raid: Default::default(), lft: Default::default(), knowledge: Default::default(), ncu: Default::default(), target_ncu: [crate::ncu::TargetNcu::new(false), crate::ncu::TargetNcu::new(true)], friends: Default::default(), programs: Default::default(), perks: Default::default(), help: Default::default(), tips: Default::default(), notices: Default::default(), info: Default::default(), browser: Default::default(), market_send: Default::default(), control_center: None, option_panel: Default::default(), visual_flags: Default::default(), bag_windows: Default::default(), chat: Default::default(), gear: Default::default(), hotbars: hotbar::load(), shortcut_bars: crate::shortcutbar::load(), clock: Instant::now(), rebinding: None, palette, themes: theme::available(&settings.aou_mod), last_frame: Instant::now(), fps: 60.0, perf: Default::default() };
+        let mut ui = Ui { ctx, state, renderer, open_seen: Vec::new(), injected: Default::default(), script_bag: None, script_invite: None, script_target: None, script_object: None, script_cast: None, script_use: None, script_use_on: None, script_give: None, script_move: None, duel_done: 0, duel_told: 0, options_open: false, gear_open: false, whompah_open: false, mission: Default::default(), mail: Default::default(), teleport: Default::default(), signup: Default::default(), laser: Default::default(), battle: Default::default(), tower: Default::default(), city_terminal: Default::default(), shop: Default::default(), npc_chat: Default::default(), mission_log: Default::default(), planet: Default::default(), actions: Default::default(), automap: Default::default(), stats: Default::default(), skills: Default::default(), team: Default::default(), pets: Default::default(), tradeskill: Default::default(), research: Default::default(), vehicles: Default::default(), extras: Default::default(), faction: Default::default(), raid: Default::default(), lft: Default::default(), knowledge: Default::default(), ncu: Default::default(), target_ncu: [crate::ncu::TargetNcu::new(false), crate::ncu::TargetNcu::new(true)], friends: Default::default(), programs: Default::default(), perks: Default::default(), help: Default::default(), tips: Default::default(), notices: Default::default(), info: Default::default(), browser: Default::default(), market_send: Default::default(), control_center: None, option_panel: Default::default(), visual_flags: Default::default(), bag_windows: Default::default(), chat: Default::default(), gear: Default::default(), hotbars: hotbar::load(), shortcut_bars: crate::shortcutbar::load(), clock: Instant::now(), rebinding: None, palette, themes: theme::available(&settings.aou_mod), last_frame: Instant::now(), fps: 60.0, perf: Default::default(), hidden: None };
         // (the windows the player left open come back open; the first time, the planet map, open in the original's default
         // layout at the top left)
         for name in crate::layout::load_open().unwrap_or_else(|| vec!["map".to_string()]) {
@@ -684,6 +713,27 @@ impl Ui {
         crate::pointer::reset();
     }
 
+    /// Whether the hide-interface key has the interface hidden.
+    pub fn is_hidden(&self) -> bool {
+        self.hidden.is_some()
+    }
+
+    /// Hides the whole interface (the hide-interface key): a text field typed in lets go of the keyboard first, so the
+    /// keys go to the game and not to a field no one sees.
+    pub fn hide(&mut self) {
+        if self.hidden.is_none() {
+            if let Some(id) = self.ctx.memory(|m| m.focused()) {
+                self.ctx.memory_mut(|m| m.surrender_focus(id));
+            }
+            self.hidden = Some(Instant::now());
+        }
+    }
+
+    /// Shows the interface again; true when it was hidden.
+    pub fn show(&mut self) -> bool {
+        self.hidden.take().is_some()
+    }
+
     /// Sets the window's pointer to the skin's picture of the one egui wants; over the world (no window under the pointer)
     /// the look of what is there (`world`, `pointer::world`).
     pub fn pointer(&self, event_loop: &winit::event_loop::ActiveEventLoop, window: &Window, cursor: egui::CursorIcon, world: Option<crate::pointer::Look>) {
@@ -705,6 +755,11 @@ impl Ui {
     }
 
     pub fn event(&mut self, window: &Window, event: &WindowEvent) -> bool {
+        // (the interface hidden: nothing of it is there to take a click or a key, `Ui::run` keeps the pointer from it)
+        if self.hidden.is_some() {
+            let _ = self.state.on_window_event(window, event);
+            return false;
+        }
         // (a key is the interface's only while a text field is typed in: egui takes the keyboard whenever any widget has
         // the focus, and its Tab moves the focus to the first button, after which every game key went to the interface)
         if matches!(event, WindowEvent::KeyboardInput { .. }) && !self.ctx.text_edit_focused() && !crate::gui::host::keyboard_taken() {
@@ -1173,6 +1228,19 @@ impl Ui {
         if let Some(events) = self.injected.pop_front() {
             raw.events.extend(events);
         }
+        // (the interface hidden: the pointer is gone from its point of view, so no hidden window is hovered, pressed or
+        // scrolled; the keys still reach it as they do, only while a text field is typed in, which hiding ended)
+        if self.hidden.is_some() {
+            raw.events.retain(|e| !pointer_event(e));
+            raw.events.push(egui::Event::PointerGone);
+        }
+        let hint = self.hidden.map(|since| hidden_hint_alpha(since.elapsed().as_secs_f32())).filter(|a| *a > 0.0).map(|alpha| {
+            let key = settings.keymap.saved_keys(Action::HideInterface);
+            let key = key.split(", ").find(|k| *k != crate::settings::INACTIVE).unwrap_or("");
+            let text = if key.is_empty() { "The interface is hidden: the hide_interface key shows it again (Escape too)".to_string() } else { format!("The interface is hidden: {key} shows it again (Escape too)") };
+            (text, alpha)
+        });
+        let hidden = self.hidden.is_some();
         let mut requests = Requests::default();
         // (a test script's bags: used as the inventory's menu uses an item)
         if let Some(name) = self.script_invite.take() {
@@ -1921,6 +1989,13 @@ impl Ui {
             wt = crate::prof::lap("ui-w-options", wt);
             crate::docks::end_frame(&ctx, palette);
             crate::prof::lap("ui-w-docks", wt);
+            // (the interface hidden: everything the windows painted is let go, and the hint is all there is)
+            if hidden {
+                ctx.graphics_mut(|layers| *layers = Default::default());
+                if let Some((text, alpha)) = &hint {
+                    paint_hidden_hint(&ctx, text, *alpha);
+                }
+            }
             closure_end = std::time::Instant::now();
         });
         crate::prof::add("ui-w-egui-end", closure_end.elapsed());
@@ -3422,6 +3497,23 @@ fn options_window(ctx: &egui::Context, open: &mut bool, rebinding: &mut Option<A
 
 #[cfg(test)]
 mod tests {
+    /// The hide-interface key's hint: whole for two seconds, fading over the third, then gone; Escape and the window
+    /// keys bring the interface back, walking, the camera, the shortcut slots and the screenshot key do not.
+    #[test]
+    fn hidden_interface_hint_and_keys() {
+        use crate::settings::Action;
+        assert_eq!(super::hidden_hint_alpha(0.0), 1.0);
+        assert_eq!(super::hidden_hint_alpha(2.0), 1.0);
+        assert!((super::hidden_hint_alpha(2.5) - 0.5).abs() < 1e-6);
+        assert_eq!(super::hidden_hint_alpha(3.5), 0.0);
+        for shows in [Action::CloseWindows, Action::ChatInput, Action::InventoryWindow, Action::ToggleOptions, Action::SearchBar] {
+            assert!(shows.shows_interface(), "{shows:?}");
+        }
+        for keeps in [Action::Forward, Action::CameraZoomIn, Action::NextHostileTarget, Action::HotbarSlot(0), Action::Screenshot, Action::HideInterface, Action::Attack] {
+            assert!(!keeps.shows_interface(), "{keeps:?}");
+        }
+    }
+
     /// CMB-038: a floating fight text stands 1.5 above its place and rises 0.4 a second, 0.12 high.
     #[test]
     fn a_fight_text_rises_from_head_height() {
