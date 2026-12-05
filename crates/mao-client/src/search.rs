@@ -174,6 +174,10 @@ pub const SETTINGS: &[(&str, &str, &str, bool)] = &[
     ("Modern smoke and steam", "modern_smoke", "smoke steam vapour chimney original look", true),
     ("Modern lighting", "modern_lighting", "lamps lights light sources shops dungeons night original look", true),
     ("Modern underwater look", "modern_underwater", "under water underwater swim diving sea adonis caustics light shafts original look", true),
+    ("Modern lightning", "modern_lightning", "lightning storm thunder flash rain weather original look", true),
+    ("Lightning flash strength", "lightning_flash", "lightning flash flashing strobe photosensitive epilepsy accessibility storm", false),
+    ("Soft lightning flashes", "soft_flashes", "lightning flash flicker strobe photosensitive epilepsy accessibility", true),
+    ("Lightning shakes the view", "lightning_shake", "lightning camera shake quake jolt motion sickness accessibility", true),
     ("Camera mode", "camera_mode", "free rubber lock trail", false),
 ];
 
@@ -191,6 +195,9 @@ pub fn switched(settings: &Settings, name: &str) -> Option<bool> {
         "modern_smoke" => settings.modern_smoke,
         "modern_lighting" => settings.modern_lighting,
         "modern_underwater" => settings.modern_underwater,
+        "modern_lightning" => settings.modern_lightning,
+        "soft_flashes" => settings.soft_flashes,
+        "lightning_shake" => settings.lightning_shake,
         _ => return None,
     })
 }
@@ -209,6 +216,9 @@ pub fn switch(settings: &mut Settings, name: &str) -> Option<bool> {
         "modern_smoke" => &mut settings.modern_smoke,
         "modern_lighting" => &mut settings.modern_lighting,
         "modern_underwater" => &mut settings.modern_underwater,
+        "modern_lightning" => &mut settings.modern_lightning,
+        "soft_flashes" => &mut settings.soft_flashes,
+        "lightning_shake" => &mut settings.lightning_shake,
         _ => return None,
     };
     *flag = !*flag;
@@ -225,6 +235,7 @@ fn setting_value(settings: &Settings, name: &str) -> String {
         "sharpness" => format!("{:.2}", settings.sharpness),
         "antialiasing" => settings.antialiasing.name().to_string(),
         "camera_mode" => settings.camera_mode.clone(),
+        "lightning_flash" => format!("{:.0}%", settings.lightning_flash * 100.0),
         _ => String::new(),
     }
 }

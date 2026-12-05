@@ -229,6 +229,13 @@ fn shade(in: VertexOut) -> vec4<f32> {
         colour = base.rgb * min(lit + lamp_light(in.world, n), vec3<f32>(1.6));
     }
     colour = max(colour + max(base.rgb, vec3<f32>(0.12)) * sun_colour * diffuse * caustic, vec3<f32>(0.0));
+    // (a lightning strike's light, the client's own: added past the original's clamp so it shows on lit ground too;
+    // under water dimmed by the water it comes down through)
+    var flash = flash_light(in.world, n);
+    if under_water() {
+        flash = flash * light_at_depth(water_depth(in.world));
+    }
+    colour = colour + base.rgb * flash;
     // The gathered fog (`VisualFog_t`: the area's fogs and the effect scripts' atmosphere) fades the distance into its
     // colour, linearly as Direct3D's did; with none the world is drawn clear to the far plane.
     let far = globals.horizon.w;
@@ -236,6 +243,8 @@ fn shade(in: VertexOut) -> vec4<f32> {
     let fog = clamp((distance(in.world, globals.eye.xyz) - near) / max(far - near, 1.0), 0.0, 1.0);
     let amount = fog * globals.fog.w * (1.0 - flags.z);
     colour = fogged_by(colour, amount);
+    // (the fog itself lit by a strike: the rain's haze flashes with it)
+    colour = colour + globals.flash.rgb * 0.3 * amount * globals.flash.w;
     if under_water() {
         colour = through_water(colour, in.world, water_grain(in.clip.xy));
         if globals.medium.w > 0.5 && globals.medium.w < 1.5 {
@@ -270,10 +279,10 @@ fn vs_sky(@builtin(vertex_index) index: u32) -> SkyOut {
 
 @fragment
 fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
+    let far = globals.inverse_vp * vec4<f32>(in.ndc, 0.5, 1.0);
+    let dir = normalize(far.xyz / far.w - globals.eye.xyz);
     // (under the water, the client's own look: no sky, the water as far as the eye sees)
     if under_water() {
-        let far = globals.inverse_vp * vec4<f32>(in.ndc, 0.5, 1.0);
-        let dir = normalize(far.xyz / far.w - globals.eye.xyz);
         return vec4<f32>(water_beyond(dir, water_grain(in.clip.xy)), 1.0);
     }
     let t = clamp(in.height * 0.5 + 0.5, 0.0, 1.0);
@@ -285,7 +294,9 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     if scripted() {
         sky = shown_to_light(globals.horizon.rgb);
     }
-    let light = fogged_by(sky, globals.fog.w * (1.0 - smoothstep(0.5, 1.0, t)));
+    // (a lightning strike lights the sky, the client's own)
+    sky = sky + sky_flash(dir);
+    let light = fogged_by(sky, globals.fog.w * (1.0 - smoothstep(0.5, 1.0, t))) + globals.flash.rgb * 0.3 * globals.fog.w * globals.flash.w;
     // (backdrops follow: the picture holds the light's square roots until they are drawn, `particle.wgsl`)
     if globals.zenith.w > 0.5 {
         return vec4<f32>(sqrt(max(light, vec3<f32>(0.0))), 1.0);

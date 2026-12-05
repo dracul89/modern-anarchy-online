@@ -850,6 +850,14 @@ impl Dialog {
                 ui.radio_value(&mut self.settings.modern_underwater, true, "Modern").on_hover_text("The water takes the colours away with the distance, red first, and glows in its own colour; the sunlight comes down in rippling caustics and shafts, dimmer the deeper; the surface above shows the sky in a circle, as from under real water.");
                 ui.radio_value(&mut self.settings.modern_underwater, false, "Original").on_hover_text("The original game's look: a fog in the water's colour.");
             });
+            ui.horizontal(|ui| {
+                ui.label("Lightning");
+                ui.radio_value(&mut self.settings.modern_lightning, true, "Modern").on_hover_text("A strike lights the ground, the buildings and the clouds round it for a moment, as real lightning does.");
+                ui.radio_value(&mut self.settings.modern_lightning, false, "Original").on_hover_text("The original game's lightning: the bolts and the flashes in the clouds only.");
+            });
+            ui.add(egui::Slider::new(&mut self.settings.lightning_flash, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text("Lightning flashes")).on_hover_text("How strong the lightning's flashes are, in the world and in the clouds. At 0% the bolts still show, with no flash.");
+            ui.checkbox(&mut self.settings.soft_flashes, "Soft lightning flashes").on_hover_text("Each strike's light rises and falls once, softly, instead of flickering.");
+            ui.checkbox(&mut self.settings.lightning_shake, "Lightning shakes the view").on_hover_text("A strike near the character jolts the view, as in the original game.");
             ui.checkbox(&mut self.settings.texture_compression, "Compressed textures").on_hover_text("Keeps the textures on the graphics card in compressed blocks: about a quarter of the video memory, for a little longer loading. Off: as the files are.");
             ui.horizontal(|ui| {
                 ui.label("Drawing scale");

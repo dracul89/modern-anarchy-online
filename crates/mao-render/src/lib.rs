@@ -196,6 +196,11 @@ struct Globals {
     ambient: [f32; 4],
     /// rgb: the fog's colour; w: 1 when the area has a fog (from the camera out), 0 for none.
     fog: [f32; 4],
+    /// The client's own lightning light ([`Scene::flash`]): rgb its light now, w 1 while one is lit; its place (world, Z
+    /// up) and the reach of its direct light. (Here, after the fog, so that `particle.wgsl`'s shorter copy of the
+    /// globals reaches them.)
+    flash: [f32; 4],
+    flash_at: [f32; 4],
     /// The effect scripts' ground light colour (w: 1 when given) and ambient colour.
     script_sun: [f32; 4],
     script_ambient: [f32; 4],
@@ -610,7 +615,25 @@ pub struct Scene {
     /// The water the camera is under, for the client's own underwater look ([`Renderer::modern_underwater`]): `None` under
     /// any other liquid or none. Set by the caller every frame.
     pub water_medium: Option<WaterMedium>,
+    /// A lightning strike's flash lighting the world, the client's own (`globals.wgsl`'s `flash_light` and `sky_flash`):
+    /// `None` when there is none, or with the original's lightning. Set by the caller every frame.
+    pub flash: Option<Flash>,
 }
+
+/// A lightning strike's light on the world ([`Scene::flash`]): the ground, the buildings and the characters lit from
+/// where it struck, the whole sky brightened and glowing toward it.
+#[derive(Clone, Copy, Debug)]
+pub struct Flash {
+    /// Where it struck (world, Z up): the cloud's place over the ground.
+    pub at: Vec3,
+    /// Its colour, as light.
+    pub colour: [f32; 3],
+    /// How bright it is now (0 to about 1.5).
+    pub strength: f32,
+}
+
+/// How far a strike's direct light carries (metres: at this distance it is half as bright as near it).
+const FLASH_REACH: f32 = 140.0;
 
 /// The water the camera is under ([`Scene::water_medium`]).
 #[derive(Clone, Copy, Debug)]
@@ -2563,7 +2586,7 @@ impl Renderer {
         if std::env::var_os("MAO_PROFILE").is_some() && fn_started.elapsed() > std::time::Duration::from_millis(20) {
             eprintln!("[profile] upload whole {:?}", fn_started.elapsed());
         }
-        Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lights: Vec::new(), interior: false, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false, water_medium: None }
+        Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lights: Vec::new(), interior: false, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false, water_medium: None, flash: None }
     }
 
     fn depth_view(&mut self, gpu: &Gpu, size: (u32, u32), samples: u32) {
@@ -2792,6 +2815,8 @@ impl Renderer {
                 [light[0] * UNDERWATER_HUE[0], light[1] * UNDERWATER_HUE[1], light[2] * UNDERWATER_HUE[2], underwater_debug()]
             }),
             inverse_vp: unjittered.inverse().to_cols_array(),
+            flash: scene.flash.filter(|f| f.strength > 0.0).map_or([0.0; 4], |f| [f.colour[0] * f.strength, f.colour[1] * f.strength, f.colour[2] * f.strength, 1.0]),
+            flash_at: scene.flash.map_or([0.0; 4], |f| [f.at.x, f.at.y, f.at.z, FLASH_REACH]),
             view_proj: view_proj.to_cols_array(),
             current_vp: unjittered.to_cols_array(),
             previous_vp: previous_vp.to_cols_array(),
