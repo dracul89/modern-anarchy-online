@@ -897,6 +897,9 @@ impl Dialog {
                 ui.label("Breath in the cold");
                 ui.radio_value(&mut self.settings.modern_breath, true, "Modern").on_hover_text("In the cold, among Penumbra's snow and ice or where snow is falling, the characters' breath shows as small puffs of vapour, quicker when they run.");
                 ui.radio_value(&mut self.settings.modern_breath, false, "Original").on_hover_text("The original game's characters: no breath to be seen.");
+                ui.label("Mist and light shafts");
+                ui.radio_value(&mut self.settings.modern_fog, true, "Modern").on_hover_text("A thin mist lies in the low ground, thicker in the mornings, evenings and rain; where the sun reaches it, it glows, and the shadows of trees and buildings cut dark shafts through it. Costs some speed.");
+                ui.radio_value(&mut self.settings.modern_fog, false, "Original").on_hover_text("The original game's air: the distance fog alone, no mist and no shafts of light.");
             });
             ui.add(egui::Slider::new(&mut self.settings.lightning_flash, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text("Lightning flashes")).on_hover_text("How strong the lightning's flashes are, in the world and in the clouds. At 0% the bolts still show, with no flash.");
             ui.checkbox(&mut self.settings.soft_flashes, "Soft lightning flashes").on_hover_text("Each strike's light rises and falls once, softly, instead of flickering.");

@@ -1999,6 +1999,23 @@ which way a head faces (the body placement's third row) is read from the entitie
 - [ ] Walking out of Penumbra or into a building: the breath fades out over a few seconds, nothing pops
 - [ ] Breath in the cold: Original (settings, launcher, `/setoption breath original`): none
 
+## Mist and light shafts (2026-12-06)
+
+Checked offline only, with `mao-client map 540 --image` and `MAO_FOG=original|modern` (Old Athen's park at
+`MAO_PLAYER=404.5,370,16.5 MAO_CAMERA=404.5,370,18,14,2.6,-0.3` looking into a dawn sun with `MAO_SKY=6`, the same at
+yaw 2.1 and pitch -0.1, in the rain with `MAO_WEATHER=0:0.9,8:5`, and Athen Shire at `MAO_PLAYER=240,235,13
+MAO_CAMERA=240,235,14,40,5.2,0.3` at midday): `AnarchyReimagined/handoff/volumetric-fog-before-after.png`. The frame
+rate was not measured: it walks 32 steps for every pixel.
+
+- [ ] At dawn or dusk in a park or a forest, looking towards the sun: a glow round it, and lighter shafts through the
+  tree crowns; no stripes or rings that crawl, no shimmer that stays when the camera stands still
+- [ ] Turning away from the sun: only a faint haze in the distance; near things keep their colour
+- [ ] Midday in a city: the far buildings a little softer, nothing greyed near the character
+- [ ] Night: no glow, no lighter air; in the rain the air thicker and grey
+- [ ] Indoors, in water (swimming, the camera under the surface), in the Shadowlands' dungeons: no mist
+- [ ] Frame rate with it on against `/setoption fog original` (Settings or the launcher): note the difference
+- [ ] Mist and light shafts: Original: the picture as before
+
 ## Ambient particles (2026-12-06)
 
 Checked offline only, with `mao-client map <pf> --image` and `MAO_MOTES=<seconds>[,indoors]` (Old Athen's park 540 at

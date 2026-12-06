@@ -413,6 +413,10 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     renderer.modern_ao = std::env::var("MAO_AO").ok().and_then(|v| crate::settings::modern_look(&v)).unwrap_or(true);
     // `MAO_LIQUIDS=original|modern`: the lava, the toxic liquid and the ice (modern without)
     renderer.modern_liquids = std::env::var("MAO_LIQUIDS").ok().and_then(|v| crate::settings::modern_look(&v)).unwrap_or(true);
+    // `MAO_FOG=original|modern`: the client's volumetric fog and light shafts (modern without; `MAO_FOG_SCALE` thickens it,
+    // `MAO_FOG_DEBUG=1` shows its light alone, `=2` its walk's length; `MAO_FOG_FORWARD=<g>` and `MAO_FOG_SKY=<share>` tune
+    // how much it lights towards the sun and by the sky)
+    renderer.modern_fog = std::env::var("MAO_FOG").ok().and_then(|v| crate::settings::modern_look(&v)).unwrap_or(true);
     let decoding = std::time::Instant::now();
     textures.prefetch(model);
     profile!("[profile] textures decoded in {:?}", decoding.elapsed());
@@ -3676,6 +3680,7 @@ impl ApplicationHandler for App {
                 w.renderer.modern_effect_lights = self.settings.modern_effect_lights;
                 w.renderer.modern_ao = self.settings.modern_ao;
                 w.renderer.modern_liquids = self.settings.modern_liquids;
+                w.renderer.modern_fog = self.settings.modern_fog;
                 // (the options window's other choices, each as it changes: the shadow map made anew at its size, the
                 // textures uploaded from now on in blocks or plain, the wait for the monitor's refresh)
                 if self.applied_shadows != self.settings.shadows {

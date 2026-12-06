@@ -9122,6 +9122,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Where: `crates/mao-client/src/breath.rs`; `crates/mao-client/src/net.rs` (`load_area_with`); `crates/mao-client/src/main.rs`; `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
+#### `RND-210` Mist and light shafts: a volumetric fog lit by the sun
+
+- ADDITION, medium
+- Original: the only fog is a colour faded in by the distance alone (the area's and the scripts' fogs, `VisualFog_t`); no mist lies in the air, the sun lights nothing between the eye and what it sees, and nothing shades the air
+- Client: under "Mist and light shafts: Modern" (the default; `Settings::modern_fog`, `Renderer::modern_fog`, `volume.wgsl`), after the scene is drawn the depth is copied and each pixel's way from the eye (out to 300 m for the sky) is walked in 32 steps, short near the eye and long far off, jittered per pixel and per frame: a thin mist (0.0012 a metre on the ground round the eye, a third of that 18 m higher, an eighth of it everywhere) scatters the sun's light where the shadow map says the sun reaches (dark behind trees, walls and characters, so the light shows as shafts) and a fifth as much of the sky's, mostly forward (Henyey-Greenstein, g 0.8: a glow round the sun), and dims what lies behind it. It lies 2.6 times as thick with the sun low and 2.5 times in the rain; the sun's part is gone at night and under a storm's overcast; the scripts' and the storms' light colour it. Off indoors, under water or any liquid, and in the modern underwater look. With modern exposure the picture adapts to the brighter glow (the near ground a little darker looking into the sun). `MAO_FOG=original|modern` for headless pictures (`MAO_FOG_DEBUG=1` the scattered light alone, `MAO_FOG_SCALE`, `MAO_FOG_FORWARD`, `MAO_FOG_SKY` to tune); `/setoption fog modern|original`
+- A player notices: a soft haze in the distance, a glow round a low sun, and the sunlight falling in shafts through tree crowns and past buildings at dawn and dusk; a thicker grey air in the rain
+- Where: `crates/mao-render/src/volume.wgsl`; `crates/mao-render/src/lib.rs` (`VolumeResources`, `fog_strength`, `Renderer::modern_fog`, `Renderer::draw`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
 ## Sound and music
 
 ### Sound and music: the client knowingly does otherwise (1)
