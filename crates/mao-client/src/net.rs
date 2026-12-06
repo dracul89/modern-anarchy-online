@@ -8825,6 +8825,8 @@ pub(crate) fn load_area_with(game: &str, db: &Arc<ResourceDatabase>, playfield: 
     }
     // (the lamps, for the client's own lighting)
     let lamps = crate::lamps::lights(game, db, playfield);
+    // (the statels of snow or ice, where the footprints are left on the snow's meshes: `footprints.rs`)
+    crate::footprints::note_playfield(game, db, playfield);
     let mut area = Area { scene, terrain, collision, booths, booth_signs, areas, base_environment, teleportals, zones, animated, interior, falls, statel_effects, lamps };
     // (`MAO_HOUSES=<hex>`: a city's houses for the offline views, `crate::houses::from_env`)
     if let Some(houses) = crate::houses::from_env() {
