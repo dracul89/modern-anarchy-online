@@ -483,6 +483,9 @@ struct World {
     /// Each character's state flags (stat 224) as the spell lists' stuns change them (`spelllist::StateFlags`): one's own
     /// cannot move while neither bit 2 nor 4 is set.
     state_flags: BTreeMap<u32, crate::spelllist::StateFlags>,
+    /// The nano programs read for starting and ending them (`World::program`): each one's line and its own spell lists,
+    /// read from the database once.
+    programs: BTreeMap<u32, Arc<Program>>,
     /// The state flags' changes queued for later (`spelllist::Outcome::FlagsLater`, the character's signal holder's timed
     /// events, FUN_1002dfc8 / FUN_1002dc9e): (character, flags, added or taken away, due on the spell runner's clock).
     flag_events: Vec<(u32, u32, bool, f64)>,
@@ -861,6 +864,20 @@ fn cast_seconds(attack_time: i64, least: Option<i64>, initiative: i64, aggressio
 fn nano_stat(nano: u32, stat: u32) -> Option<i64> {
     let data = ITEM_DB.get()?.get(mao_formats::resource::Id { kind: 0xfde85, instance: nano }).ok().flatten()?;
     mao_formats::item::Item::parse(&data)?.stat(stat).map(|v| v as i64)
+}
+
+/// What starting and ending a nano program on a character takes of its template (FUN_100517f3, FUN_10050b90): its line
+/// (`combat::NanoLine`, for the programs it replaces) and its own spell lists as it starts and as it ends
+/// (`spelllist::program_lists`).
+struct Program {
+    line: crate::combat::NanoLine,
+    start: Vec<(Vec<mao_formats::spell::Spell>, bool)>,
+    end: Vec<(Vec<mao_formats::spell::Spell>, bool)>,
+}
+
+/// A nano program's template (type 0xfde85), as the game's database holds it.
+fn nano_template(nano: u32) -> Option<Vec<u8>> {
+    ITEM_DB.get()?.get(mao_formats::resource::Id { kind: mao_formats::item::NANO_TEMPLATE, instance: nano }).ok().flatten()
 }
 
 /// The name of an item template.
@@ -1857,22 +1874,80 @@ impl World {
     /// 1500 after 15.07 s). Until 2026-11-18 the client read this for its own character only, and only when its own
     /// character was the caster (it took the first parameter for the character the nano is on), so a program
     /// another player cast on it never joined its list; and it took the time for milliseconds.
-    fn program_started(&mut self, on: u32, nano: u32, hundredths: u32) {
+    ///
+    /// With a time and the program's template (FUN_100517f3 does nothing without either), the programs of its line
+    /// running on the character are ended first (0x1005182a..0x1005189b: FUN_1004e9cc, the running one's order at most
+    /// the new one's and the same line, `combat::same_line` replacing, each ended by FUN_10051041 as a `Buff` ends it):
+    /// the same program among them, started again. Then the program's own spell lists run on the character
+    /// (`spelllist::program_lists`, [`World::run_program_lists`]). Until 2026-12-06 the client ran none of them: ordering a
+    /// vehicle starts "Order Mech Stun" (266721), whose stun the server holds the character to for 17 seconds, and the
+    /// client walked on and was put back at the stun's place by the server after each step (the user's log of
+    /// 2026-12-06: 39 times).
+    fn program_started(&mut self, on: u32, nano: u32, caster: u32, hundredths: u32) {
+        let program = if hundredths > 0 { self.program(nano) } else { None };
+        if let Some(new) = &program {
+            let running: Vec<u32> = if on == self.own { self.nanos.clone() } else { self.others_nanos.get(&on).map(|m| m.keys().copied().collect()).unwrap_or_default() };
+            for r in running {
+                if self.program(r).is_some_and(|old| crate::combat::same_line(&new.line, &old.line, true)) {
+                    self.program_ended(on, r);
+                }
+            }
+        }
         let ms = hundredths.saturating_mul(10);
         if on == self.own {
             self.nano_duration(nano, ms);
         } else {
             self.others_nanos.entry(on).or_default().insert(nano, (ms, Instant::now()));
         }
+        if let Some(program) = program {
+            self.run_program_lists(on, caster, &program.start);
+        }
+    }
+
+    /// A nano program as starting and ending it needs it ([`Program`]), read once from the database (none while the
+    /// database is not open or has no such program, which is asked again next time).
+    fn program(&mut self, nano: u32) -> Option<Arc<Program>> {
+        if let Some(p) = self.programs.get(&nano) {
+            return Some(p.clone());
+        }
+        let template = nano_template(nano)?;
+        let item = mao_formats::item::Item::parse(&template);
+        let line = crate::combat::NanoLine::of(nano, |s| item.as_ref()?.stat(s).map(|v| v as i64));
+        let program = Arc::new(Program { line, start: crate::spelllist::program_lists(&template, true), end: crate::spelllist::program_lists(&template, false) });
+        self.programs.insert(nano, program.clone());
+        Some(program)
+    }
+
+    /// A program's own spell lists (`spelllist::program_lists`) run on the character `on`, each as FUN_1004ecb4 hands it to the
+    /// character's `Beholder_t` +0x30 ([`crate::spelllist::run`]): the character the list's caster (+0x1c), `caster` its +0x28
+    /// identity, then the waiting runs' turn in the same moment, as for the server's `SpellList`.
+    fn run_program_lists(&mut self, on: u32, caster: u32, lists: &[(Vec<mao_formats::spell::Spell>, bool)]) {
+        let character = (crate::requirements::CHARACTER, on);
+        for (spells, ending) in lists {
+            let list = crate::spelllist::SpellList { spells: spells.clone(), caster: character, target: (crate::requirements::CHARACTER, caster), ending: *ending, ..Default::default() };
+            let now = self.spell_now();
+            let mut queue = std::mem::take(&mut self.spell_queue);
+            let mut out = crate::spelllist::run(&list, character, &*self, &mut queue, now);
+            out.extend(queue.tick(&*self, now));
+            self.spell_queue = queue;
+            self.spell_outcomes(out);
+        }
     }
 
     /// The server takes a program off a character: `Buff` (see `others_nanos`). One's own leaves the running list
     /// (and what it added to the stats); another's leaves that character's. A polymorph's body goes with its
     /// program, when the body is still that program's (FUN_100a7aa2 ending: only while `MonsterData` is the spell's
-    /// template).
+    /// template). A program that was running has its lists run ending (FUN_10051041 → FUN_10050b90, only for one on the
+    /// character's running list, FUN_1004f34f): a stun's ends and the character may move again.
     fn program_ended(&mut self, on: u32, nano: u32) {
+        let was_running = if on == self.own { self.nanos.contains(&nano) } else { self.others_nanos.get(&on).is_some_and(|m| m.contains_key(&nano)) };
+        if was_running {
+            if let Some(program) = self.program(nano) {
+                self.run_program_lists(on, on, &program.end);
+            }
+        }
         if on == self.own {
-            if self.nanos.contains(&nano) {
+            if was_running {
                 self.nano_times.retain(|t| t.0 != nano);
                 self.nanos.retain(|n| *n != nano);
                 self.nano_list_changed = true;
@@ -3528,7 +3603,7 @@ impl World {
         if m.kind == 0x5e477770 && m.data.len() >= 25 {
             let word = |at: usize| u32::from_be_bytes(m.data[at..at + 4].try_into().unwrap());
             if word(1) == 0x62 && word(9) == 0xcf1b {
-                self.program_started(m.identity.1, word(13), word(21));
+                self.program_started(m.identity.1, word(13), word(17), word(21));
             }
         }
         if m.kind == 0x2e2a4a6b {
@@ -15591,7 +15666,11 @@ mod door_tests {
         // (one's own, as the capture has it; and one another player cast on one's own character, which joins too)
         w.add(&action(own, "0000000062000000000000cf1b0002682f0004bc80000005dc0000"));
         w.add(&action(own, "0000000062000000000000cf1b0004050570cbbed0000013880000"));
-        assert_eq!((w.nanos.clone(), on(&w, own)), (vec![0x2682f, 0x40505], vec![(0x2682f, Some(15_000)), (0x40505, Some(50_000))]));
+        // (the first one's time is told less what went by before the second came: with the database open, as another test may
+        // have it, reading the second program takes a few milliseconds)
+        let times = on(&w, own);
+        assert_eq!((w.nanos.clone(), times[1]), (vec![0x2682f, 0x40505], (0x40505, Some(50_000))));
+        assert!(times[0].0 == 0x2682f && times[0].1.is_some_and(|ms| (14_900..=15_000).contains(&ms)), "{times:?}");
         w.mods_dirty = false;
         w.add(&buff(own, "0000000004bc800002682f"));
         assert_eq!((w.nanos.clone(), w.mods_dirty), (vec![0x40505], true));
@@ -15972,6 +16051,37 @@ mod door_tests {
         w.walk_paths(0.1, [-20.0, 0.0, 0.0]);
         let q = w.rotations.get(&bull).copied().unwrap();
         assert!((2.0 * q[1].atan2(q[3]) + std::f32::consts::FRAC_PI_2).abs() < 1e-4, "{q:?}");
+    }
+
+    /// `MAO_GAME`: the user's log of 2026-12-06. Ordering a vehicle, the server starts "Awaiting Hardware Activation" (262573)
+    /// and "Order Mech Stun" (266721) on the character (`CharacterAction` 0x62): the stun's list runs on it and holds it
+    /// still (FUN_100517f3), where the client used to walk on and be put back by the server after each step. Started again
+    /// without its `Buff` the program is ended first, so one end frees the character; its `Buff` runs the list ending
+    /// (FUN_10051041 → FUN_10050b90) and the character may move; a `Buff` for a program not running does nothing.
+    #[test]
+    fn ordering_a_vehicle_holds_the_character_still_for_the_stun() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let _ = ITEM_DB.set(Arc::new(mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap()));
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let own = 0x4bc80;
+        let mut w = World { own, ..World::default() };
+        w.stats.insert(224, 6);
+        let say = |w: &mut World, kind: u32, data: &str| w.add(&Message { kind, identity: (0xc350, own), data: hex(data) }.frame(1));
+        say(&mut w, 0x5e477770, "0000000062000000000000cf1b000401ad0004bc80000008980000");
+        assert!(!w.own_stunned());
+        say(&mut w, 0x5e477770, "0000000062000000000000cf1b000411e10004bc80000006a40000");
+        assert!(w.own_stunned());
+        assert!(w.nanos.contains(&0x401ad) && w.nanos.contains(&0x411e1));
+        say(&mut w, 0x5e477770, "0000000062000000000000cf1b000411e10004bc80000006a40000");
+        assert!(w.own_stunned());
+        assert_eq!(w.nanos.iter().filter(|&&n| n == 0x411e1).count(), 1);
+        say(&mut w, 0x39343c68, "0000000004bc80000411e1");
+        assert!(!w.own_stunned());
+        assert!(!w.nanos.contains(&0x411e1));
+        say(&mut w, 0x39343c68, "0000000004bc80000411e1");
+        assert!(!w.own_stunned());
+        say(&mut w, 0x39343c68, "0000000004bc80000401ad");
+        assert!(!w.own_stunned() && w.nanos.is_empty());
     }
 
     /// A spell list's stun on one's own character holds it still until the list ends it (state flags 2 and 4 of stat 224); a

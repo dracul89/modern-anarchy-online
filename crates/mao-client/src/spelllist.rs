@@ -54,6 +54,9 @@
 //!   0xcf16 runs (left out).
 //! * 0xcfff (FUN_100a9af8): its string 0 told in the notification window (`GlobalSignals_c` +0x298), see
 //!   [`crate::notifications`]. Ported: [`Outcome::Text`]. None of the captures has one.
+//!
+//! The same runner takes a nano program's own lists, which the server never sends: as the program starts on a character
+//! (`CharacterAction` 0x62, FUN_100517f3) and as it ends (`Buff`, FUN_10051041 → FUN_10050b90), see [`program_lists`].
 
 use mao_formats::spell::Spell;
 
@@ -378,6 +381,41 @@ pub fn run(list: &SpellList, character: Holder, scene: &dyn Scene, queue: &mut Q
         }
     }
     out
+}
+
+/// The flag of a nano program (its stat 0) without which FUN_100517f3 starts none of its lists on the character (0x100518a9)
+/// and FUN_10051041 ends none (0x100511c5).
+pub const PROGRAM_RUNS: u32 = 0x10000;
+
+/// The spell lists of a nano program (its template) that the client runs itself on the character the program starts on
+/// (`start`) or leaves, in their order, each with whether it runs ending. The server sends no `SpellList` for them: the
+/// `CharacterAction` 0x62 that starts the program and the `Buff` that ends it are all it tells.
+/// * Starting (FUN_100517f3, 0x100519cb..0x10051a43): its event 4 list, then its event 0 list, not ending, run on the
+///   character (FUN_1004ecb4 → `Beholder_t` +0x30, [`run`]) with the character as the list's caster (+0x1c) and the
+///   message's caster as its +0x28 identity.
+/// * Ending (FUN_10050b90, from FUN_10051041: the server's `Buff`, or a program of its line replacing it): event 4 and event 0
+///   ending (0x10050d32, 0x10050d7c), then event 0x14 not ending, the character as both.
+///
+/// Only for a program whose flags have [`PROGRAM_RUNS`], and of each event only a list none of whose spells has criteria:
+/// every one of these calls hands FUN_1004ecb4 a last argument of 0, so FUN_100a70a1 (FUN_100a5e1e: a spell's criteria,
+/// `SpellData_t` +0x28 to +0x2c, not empty) keeps any other list from running. The chunks of one event add up (FUN_1000210d).
+/// "Order Mech Stun" (266721), which ordering a vehicle starts on the character for 17 seconds, is one 0xcf82 on the caster:
+/// the character cannot move until it ends (see [`StateFlags::stun`]).
+/// Not ported: FUN_10050b90's lists of the program its stat 0x14c names, run as it ends, and its event 0x1c, which only a
+/// caller that passes its third argument set runs (neither the `Buff`'s FUN_100726e5 nor FUN_100517f3 does).
+pub fn program_lists(template: &[u8], start: bool) -> Vec<(Vec<Spell>, bool)> {
+    let flags = mao_formats::item::Item::parse(template).and_then(|t| t.stat(0)).unwrap_or(0);
+    if flags & PROGRAM_RUNS == 0 {
+        return Vec::new();
+    }
+    let lists = mao_formats::spell::lists(template);
+    let event = |e: u32| -> Vec<Spell> { lists.iter().filter(|(event, _)| *event == e).flat_map(|(_, spells)| spells.iter().cloned()).collect() };
+    let order: &[(u32, bool)] = if start { &[(4, false), (0, false)] } else { &[(4, true), (0, true), (0x14, false)] };
+    order
+        .iter()
+        .map(|&(e, ending)| (event(e), ending))
+        .filter(|(spells, _)| !spells.is_empty() && spells.iter().all(|s| s.criteria.is_empty()))
+        .collect()
 }
 
 /// A character's state flags (stat 224) as FUN_10044aac (add) and FUN_10044c71 (remove) keep them: a count for each bit,
@@ -872,5 +910,73 @@ mod tests {
         let flare = gfx.get(0xa8e3).and_then(mao_formats::gfx::Flare::read).expect("0xa8e3 is a flare");
         assert_eq!(flare.duration, 4.0);
         assert!(matches!(gfx.visual(0xa871), Some(mao_formats::gfx::Visual::Stars(_))));
+    }
+
+    /// A nano program's template, little-endian as the database holds it: its flags (stat 0), a name, then the lists given
+    /// as (event, spells' words).
+    fn program(flags: u32, lists: &[(u32, &[&[u32]])]) -> Vec<u8> {
+        let name = "Order Mech Stun";
+        let mut words = vec![mao_formats::item::NANO_TEMPLATE, 266721, 1_000_000, 0xc74e, 0, flags, 0x17, 2 * 1009, 8, 1700, name.len() as u32];
+        let mut bytes: Vec<u8> = words.drain(..).flat_map(|w| w.to_le_bytes()).collect();
+        bytes.extend_from_slice(name.as_bytes());
+        for (event, spells) in lists {
+            words.extend([2, *event, (spells.len() as u32 + 1) * 1009]);
+            for s in *spells {
+                words.extend_from_slice(s);
+            }
+        }
+        words.extend([0; 4]);
+        bytes.extend(words.iter().flat_map(|w| w.to_le_bytes()));
+        bytes
+    }
+
+    /// FUN_100517f3 and FUN_10050b90: a program's event 4 and event 0 lists run as it starts, the same ending and then event
+    /// 0x14 as it ends; a list with a spell that has criteria does not run (FUN_100a70a1), nor anything of a program without
+    /// the flag 0x10000. "Order Mech Stun" (266721): its stun runs on the list's caster, the character, and holds it still.
+    #[test]
+    fn a_programs_own_lists_run_as_it_starts_and_ends() {
+        // (0xcf82 on the caster, target 3; a 0xcf3b "Cast nano" with its nano; a stun with a level criterion)
+        let stun: &[u32] = &[0xcf82, 0, 4, 0, 1, 0, 3, 9];
+        let cast: &[u32] = &[0xcf3b, 0, 4, 0, 1, 0, 2, 9, 266721];
+        let judged: &[u32] = &[0xcf82, 0, 4, 1, 0x36, 10, 2, 1, 0, 3, 9];
+        let template = program(0x149c000, &[(0, &[stun]), (4, &[cast, judged]), (0x14, &[cast])]);
+        let start = program_lists(&template, true);
+        assert_eq!(start.len(), 1, "the event 4 list has a spell with criteria");
+        assert_eq!((start[0].0.iter().map(|s| s.kind).collect::<Vec<_>>(), start[0].1), (vec![0xcf82], false));
+        let end = program_lists(&template, false);
+        assert_eq!(end.iter().map(|(s, ending)| (s.iter().map(|s| s.kind).collect::<Vec<_>>(), *ending)).collect::<Vec<_>>(), vec![(vec![0xcf82], true), (vec![0xcf3b], false)]);
+        // (the chunks of one event add up)
+        let two = program(0x10000, &[(0, &[cast]), (0, &[stun])]);
+        assert_eq!(program_lists(&two, true)[0].0.len(), 2);
+        assert!(program_lists(&program(0x8000, &[(0, &[stun])]), true).is_empty());
+        // (run as FUN_1004ecb4 runs them: the character the list's caster, the stun on it)
+        let me = (0xc350, 0x4bc80);
+        let w = World { own: me, ..World::default() };
+        let run_on = |spells: Vec<Spell>, ending: bool| {
+            let l = SpellList { spells, caster: me, target: me, ending, ..Default::default() };
+            run(&l, me, &w, &mut Queue::default(), 0.0)
+        };
+        let (spells, ending) = start.into_iter().next().unwrap();
+        assert_eq!(run_on(spells, ending), vec![(me, Outcome::Stun { begin: true, npc: false })]);
+        let (spells, ending) = end.into_iter().next().unwrap();
+        assert_eq!(run_on(spells, ending), vec![(me, Outcome::Stun { begin: false, npc: false })]);
+        let mut flags = StateFlags::new(6);
+        flags.stun(true, false);
+        assert!(!flags.can_move());
+        flags.stun(false, false);
+        assert!(flags.can_move());
+    }
+
+    /// `MAO_GAME`: ordering a vehicle starts "Awaiting Hardware Activation" (262573: an effect and a cast of the stun, which the
+    /// server makes itself) and "Order Mech Stun" (266721: the stun on the character), the user's log of 2026-12-06.
+    #[test]
+    fn ordering_a_vehicle_stuns_the_character() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        let get = |n: u32| db.get(mao_formats::resource::Id { kind: mao_formats::item::NANO_TEMPLATE, instance: n }).unwrap().unwrap();
+        let kinds = |n: u32, start: bool| program_lists(&get(n), start).into_iter().map(|(s, e)| (s.iter().map(|s| (s.kind, s.stat(0x20))).collect::<Vec<_>>(), e)).collect::<Vec<_>>();
+        assert_eq!(kinds(266721, true), vec![(vec![(0xcf82, 3)], false)]);
+        assert_eq!(kinds(266721, false), vec![(vec![(0xcf82, 3)], true)]);
+        assert_eq!(kinds(262573, true), vec![(vec![(0xcf26, 2), (0xcf3b, 2)], false)]);
     }
 }

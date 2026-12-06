@@ -6,6 +6,14 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Ordering a vehicle no longer pulls you back over and over
+
+Ordering a vehicle stuns your character for 17 seconds, and the client now holds it still meanwhile, as the original does. The
+client used to let you walk on, and the server put you back where you stood after every step, which felt like heavy
+lag. The same goes for any other program that roots or stuns you: the client now runs a program's own effects when the
+server starts it on a character and when it ends, as the original does, so you stand still for as long as the server
+holds you.
+
 ### Faster storms, and quality presets that cover the modern looks
 
 A heavy downpour cost more than twice what clear weather does to draw: at 2560 by 1440 on a laptop-class graphics chip
