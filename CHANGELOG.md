@@ -6,6 +6,12 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+## 0.1.21 (2026-12-06)
+
+A modern look for the world's liquids and air: lava, toxic pools and ice, mist and light shafts, fireflies, pollen,
+falling leaves and dust, breath in the cold, footprints and splashes, ambient occlusion and confetti parades on the
+game's holidays; and fixes for the Shadowlands' dungeon doors, the portal statues and the cliffs seen from afar.
+
 ### Confetti parades
 
 On New Year's Day and on the game's anniversary (27 June), confetti and ticker tape now fall over the cities'
@@ -17,8 +23,6 @@ carries it all, and it thickens over a few seconds and thins out after. The citi
 Newland City, Tir, Omni-1 (Headquarters, Entertainment and Trade), Rome (Park, Blue and Green) and Borealis, by your
 computer's clock. To see it any day, anywhere outdoors: `/fxscript confetti` (`/fxscript confetti off` stops it).
 
-Checked in offline pictures only, not yet in a played game.
-
 ### Ambient occlusion
 
 Corners, creases and the ground under things are now shaded by how much of the scene closes round them (Settings and
@@ -28,8 +32,6 @@ under overhangs are a little darker, so rooms and streets look solid and things 
 on it. It shades the nearby scene and fades out in the distance. It costs a little speed; turn it to Original on a
 small graphics device.
 
-Checked in offline pictures only, not yet in a played game.
-
 ### Ambient particles
 
 There is now a little life in the air (Settings and the launcher: "Ambient particles", Modern by default; Original
@@ -37,8 +39,6 @@ keeps the air empty, as the original has it). Among bushes and trees, fireflies 
 drifting low over the ground; by day, specks of pollen and seeds float past in the sun; now and then a leaf comes loose
 from a tree, tumbles down on the wind and lies a moment on the ground; and indoors, fine dust hangs in the air. The
 fireflies and the pollen stay away in rain, snow and storms, and only come where plants grow.
-
-Checked in offline pictures only, not yet in a played game.
 
 ### Lava, toxic liquid and ice
 
@@ -48,15 +48,11 @@ open and close, molten rivers and pools flowing downhill, and a hot edge where i
 and lights the rocks round it. Toxic pools are a murky sludge with swirls, bubbles that swell and burst, an oily sheen
 and scum at the edge. Ice mirrors the sky, glints in the sun and glitters close up; the change to ice is a subtle one.
 
-Checked in offline pictures only, not yet in a played game.
-
 ### Breath in the cold
 
 In the cold the characters' breath now shows (Settings and the launcher: "Breath in the cold", Modern by default;
 Original shows none, as the original game does). Among Penumbra's snow and ice, and wherever snow is falling, a small
 plume of vapour leaves each character's mouth every few seconds, quicker when they run, and drifts off on the wind.
-
-Checked in offline pictures only, not yet in a played game.
 
 ### Mist and light shafts
 
@@ -64,8 +60,6 @@ A thin mist now hangs in the air, lit by the sun (Settings and the launcher: "Mi
 Original keeps the original game's plain distance fog). The distance softens into haze, a low sun glows through it,
 and at dawn and dusk the sunlight falls in shafts through the trees and past the buildings, dark where something
 stands in its way. It lies thicker in the morning, the evening and the rain, and is off indoors and under water.
-
-Checked in offline pictures only, not yet in a played game, and its cost on the frame rate is not measured yet.
 
 ### Footprints and splashes
 
@@ -75,8 +69,6 @@ trail of footprints that fades after a while, darker in the rain and blue-grey i
 water throws up splashes and leaves rings spreading on the surface, more of them at a run; swimming leaves a wake of
 rings behind you, with a little spray when you swim fast.
 
-Checked in offline pictures only, not yet in a played game.
-
 ### Clicking past your own character
 
 A click on something just in front of you, past your own shoulder (the Shadowlands' portal statues, most often), now
@@ -84,13 +76,11 @@ takes that thing, not your own character. Your character is pointed at by its bo
 until now its head, helmet, shoulder pads, backpack and weapon counted too, and its box reached over its head and out
 in front of it.
 
-Not yet tried in a played game.
-
 ### Cliffs in the distance
 
 Seen from some eighty metres off, the cliffs and rock walls of the Shadowlands no longer turn into flat grey slabs
 (Inferno's dark cliffs round the Hive looked broken, grey and full of gaps). The simpler far-off version of a cliff now
-wears the same rock as the cliff itself, as in the original game. Checked in offline pictures.
+wears the same rock as the cliff itself, as in the original game.
 
 ### Shadowlands dungeons
 
@@ -100,7 +90,12 @@ beyond stayed dark and shut off. Each door the server places in a dungeon now op
 its own, wherever in the dungeon it stands, as in the original game. (Doors told of later, as you walked on, took the
 place of the first ones, so a door could open somewhere else when you touched it, or not at all.)
 
-Not yet tried in a played game.
+### Not yet seen in a live game
+
+The lava, the toxic pools, the mist, the fireflies, the indoor dust, the splashes and the Inferno dungeon's doors
+were seen in a played game. The confetti parades, the ambient occlusion, the ice, the pollen and leaves, the breath
+in the cold, the footprints and the clicks past your own character were checked in offline pictures or tests only;
+the cost of the mist on the frame rate is not measured yet.
 
 ## 0.1.20 (2026-12-05)
 
