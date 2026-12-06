@@ -2925,7 +2925,7 @@ mod generated_tests {
     }
 
     /// (the tests that set the generated building take turns: it is one for the whole process)
-    static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// A Shadowlands mission's playfield message (proxy 0xc7a1, template 362 "SL ACG(dng)", 30 x 30 blocks, floor step 0)
     /// with the user's header of 2026-12-05 and rooms of its own: a 4x4 room at block (0, 8) on each of three floors.
@@ -2978,6 +2978,61 @@ mod generated_tests {
         let heights: Vec<f32> = under.map(|t| (t[0][1] + t[1][1] + t[2][1]) / 3.0).collect();
         super::set_generated(None);
         assert!(heights.iter().any(|h| (h - 52.0).abs() < 1.0), "floors under the character at {heights:?}");
+    }
+
+    /// The user's Inferno dungeon of 2026-12-06 (the log's whole message; its way in at (2840, 3273) in Inferno): 30 x 30
+    /// blocks, floor step 0, 45 rooms on five floors.
+    pub(crate) fn inferno_dungeon() -> mao_net::n3::Message {
+        let hex = "000000000444ed465e42500a3e42aa0520610000c7a1c00311fd000000000000000000009c500020fa200000c7a1c00311fd000000010003001e001e00000000016a3232320000002d0017001b1403000a00121503002d00100f00001800171202001a00101600001e00180e02001a000d1503001e000e1901001d00160a02001c000b18020011001a1403001100131c02000c00171d020011001c1101000c001c0e01000c000d1400000c000e1800001100121c010011000d1c03000c00170900000c000a1a030021ff0103030027ff0500000026ff030902000cff0004030018fe1a07010027fe110403001bfe150d00002efe1510020011fe1d08010011fe1c1301001ffd010700001afd0507010021fd020b020022fd0402020021fd060a020028fd010f000019fd0104010024fd070e020020fd0114020023fd0118010011fd0008030011fd070100000cfd0005030042fc0b0b00ffffffffffffffff";
+        let data: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+        mao_net::n3::Message { kind: mao_net::n3::PLAYFIELD, identity: (0x9c50, 0x20fa20), data }
+    }
+
+    /// `MAO_GAME`: the user's Inferno dungeon (2026-12-06): every door the server placed on its top floor stands in a doorway
+    /// of the rooms built from the message (the floors side by side, FUN_100ca6f8), the way out excepted, and 0x10cbb28c is
+    /// the one from the entry room (room 0, where the server put the character) into the hall (room 1).
+    #[test]
+    fn the_inferno_dungeons_doors_stand_in_its_doorways() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let _one = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+        let db = mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        super::set_generated(inferno_dungeon().generated());
+        let interior = inferno_interior(&db);
+        super::set_generated(None);
+        assert_eq!(interior.room_at([1898.2, 52.01, 85.0], None), Some(0));
+        for (id, at) in INFERNO_DOORS {
+            let doorway = interior.doorway_at(at);
+            match id {
+                0x10cbb28b => assert_eq!(doorway, None, "the way out"),
+                0x10cbb28c => assert_eq!(doorway, Some((0, 1)), "the way into the hall"),
+                _ => assert!(doorway.is_some(), "door {id:#x} at {at:?} stands in no doorway"),
+            }
+        }
+    }
+
+    /// The doors the server placed in the Inferno dungeon, in the order it told of them (the log of 2026-12-06): eight at
+    /// once as the character came in, three more as it walked, the ids 0x10cbb293 and 294 never.
+    pub(crate) const INFERNO_DOORS: [(u32, [f32; 3]); 11] = [
+        (0x10cbb28b, [1900.0, 52.0, 85.0]),
+        (0x10cbb28c, [1870.0, 52.0, 75.0]),
+        (0x10cbb28d, [1795.0, 52.0, 80.0]),
+        (0x10cbb28e, [1845.0, 52.0, 90.0]),
+        (0x10cbb28f, [1790.0, 52.0, 75.0]),
+        (0x10cbb295, [1870.0, 52.0, 95.0]),
+        (0x10cbb296, [1795.0, 52.0, 20.0]),
+        (0x10cbb297, [1835.0, 52.0, 10.0]),
+        (0x10cbb290, [1845.0, 52.0, 120.0]),
+        (0x10cbb291, [1760.0, 52.0, 75.0]),
+        (0x10cbb292, [1775.0, 52.0, 50.0]),
+    ];
+
+    /// The Inferno dungeon's rooms as the client walks them (the generated building must be set).
+    pub(crate) fn inferno_interior(db: &mao_formats::resource::ResourceDatabase) -> crate::interior::Interior {
+        let (rooms, _) = super::generated_rooms(db, 362).expect("the generated rooms");
+        let template = super::template_rooms(db, 362).unwrap();
+        let object = db.get(mao_formats::resource::Id { kind: 0xf4249, instance: template.tilemap }).ok().flatten().unwrap();
+        let grid = mao_formats::rooms::Grid::new(&mao_formats::tilemap::parse_new(&object).unwrap()).unwrap();
+        crate::interior::Interior { rooms, grid, parts: Vec::new() }
     }
 }
 

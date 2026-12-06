@@ -695,6 +695,9 @@ struct World {
     door_stats: std::collections::HashMap<u8, crate::DoorStats>,
     /// Whether the playfield is an owned building's inside (its playfield message says so, `Message::owned_building`).
     owned_inside: bool,
+    /// Whether the playfield is a generated building (a mission or Shadowlands dungeon: `Message::generated`), whose doors
+    /// no table numbers ([`World::door_number`]).
+    in_generated: bool,
     /// The keys the character holds (stat 195 of each item's template), and what they were read for: the items' count
     /// and ids added up, so that they are read again when the items change.
     held_keys: (u64, Vec<u32>),
@@ -2577,6 +2580,14 @@ impl World {
         if id >> 24 == 0xc0 {
             return Some((id >> 16) as u8);
         }
+        // (a generated building has no table whose order the numbers must follow: its doors' ids are one block, which the
+        // server announces in pieces as the character comes near, so a door is numbered by its id's last byte, the same
+        // whichever others have come. Counted along the runs that had come, the Inferno dungeon of 2026-12-06 gave
+        // 0x10cbb295 and 0x10cbb296 the numbers of 0x10cbb28b and 0x10cbb28c, the 293 and 294 between not yet told: the
+        // way from the entry room into the hall had no door of its own, and could not be passed.)
+        if self.in_generated {
+            return self.door_ids.contains(&id).then_some(id as u8);
+        }
         // (where the playfield message has the runs: the table record the id stands for, and that record's own number.
         // The org headquarters' four doors are the table's records 4, 7, 9 and 10 with the numbers 3, 2, 0 and 1: counted
         // along the run of ids, the server's word on the way out's door opened the auditorium's, 2026-11-15.)
@@ -2850,6 +2861,12 @@ impl World {
             if let Some(b) = &building {
                 // (the whole message too: `MAO_GENERATED=<it>` draws the same building off the game)
                 eprintln!("  a generated building: {} x {} blocks, floor step {}, template {}, {} rooms; the message's {} bytes: {}", b.width, b.height, b.floor_step, b.template, b.rooms.len(), m.data.len(), m.data.iter().map(|b| format!("{b:02x}")).collect::<String>());
+            }
+            self.in_generated = building.is_some();
+            // (and the doors told of before are another playfield's: numbered by their last byte, one of them would stand
+            // for a door of this building)
+            if self.in_generated {
+                self.door_ids.clear();
             }
             crate::set_generated(building);
             if std::env::var_os("MAO_TRACE_ALL").is_some() {
@@ -17015,6 +17032,52 @@ mod door_tests {
         w.approach_doors.insert(3);
         w.tick_doors([10.0, 0.0, 21.0], NO_MESH_SPHERE);
         assert!(w.doors_open.contains_key(&3));
+    }
+
+    /// `MAO_GAME`: the user's Inferno dungeon (2026-12-06). Its doors come in two pieces with a gap in their ids (0x10cbb293
+    /// and 294 never told), and each keeps a number of its own whatever has come: 0x10cbb28c's slot stays at its place, it
+    /// opens at a touch, and the character may cross from the entry room into the hall through it. Numbered along the runs
+    /// that had come, 0x10cbb295 and 296 took the numbers of 28b and 28c: the user stood at 28c for half a minute, used
+    /// an item on it twice, and went back out.
+    #[test]
+    fn a_generated_buildings_doors_keep_numbers_of_their_own() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let _one = crate::generated_tests::BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+        let db = ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        // (a door as the server tells of it: the version, no owner, its place, no turn, and one stat: 0, its flags, unlocked)
+        let door = |at: [f32; 3]| {
+            let mut d = vec![0, 0, 0, 0, 0x0b, 0, 0, 0, 0, 0, 0, 0, 0];
+            for v in at {
+                d.extend_from_slice(&v.to_be_bytes());
+            }
+            d.extend_from_slice(&[0; 16 + 14]);
+            for w in [2 * 0x3f1u32, 0, 0] {
+                d.extend_from_slice(&w.to_be_bytes());
+            }
+            d
+        };
+        let crossing = |numbered_by_id: bool| {
+            let mut w = World { own: 7, ..World::default() };
+            // (a shop's door from before, whose last byte is 28c's: forgotten on the way in)
+            w.door_ids.insert(0x10c1a58c);
+            w.add(&crate::generated_tests::inferno_dungeon().frame(1));
+            assert!(w.in_generated && w.door_ids.is_empty());
+            w.in_generated = numbered_by_id;
+            for (id, at) in crate::generated_tests::INFERNO_DOORS {
+                w.add(&Message { kind: DOOR_FULL_UPDATE, identity: (DOOR_TYPE, id), data: door(at) }.frame(1));
+            }
+            let interior = crate::generated_tests::inferno_interior(&db);
+            let mut rooms = crate::interior::RoomState::default();
+            rooms.register(&interior, &w.door_slots);
+            let passable = |n: u8| w.approach_doors.contains(&n);
+            let numbers: std::collections::BTreeSet<u8> = crate::generated_tests::INFERNO_DOORS.iter().filter_map(|(id, _)| w.door_number(*id)).collect();
+            (numbers.len(), w.door_number(0x10cbb28c).and_then(|n| w.door_slots.get(&n)).map(|s| s.1), rooms.allowed(&interior, 0, 1, &passable))
+        };
+        crate::set_generated(crate::generated_tests::inferno_dungeon().generated());
+        let (now, before) = (crossing(true), crossing(false));
+        crate::set_generated(None);
+        assert_eq!(now, (11, Some([1870.0, 52.0, 75.0]), true));
+        assert_eq!(before, (8, Some([1795.0, 52.0, 20.0]), false));
     }
 
     /// FUN_10001fba in the world: "On Self" is the character, "On Fight Target" finds nothing (the list fails), "On

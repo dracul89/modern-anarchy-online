@@ -9840,3 +9840,35 @@ arrow meet the button alone, at the pad the pad alone; the old posts met both, t
 
 The pad stays pickable, as in the original (`IsVisible` is not ported; nothing marks it unpickable), but only where its
 model is. The places are the server's own, so the floors' new layout did not move them. Not tried live.
+
+### Shadowlands dungeons: doors numbered by their ids (2026-12-06)
+
+The user: "inferno static dungeons are not mapped out right and cannot be used". Their log of 2026-12-06 went from
+Inferno (4605) through the way in near (2840, 3273) (door `dac6:c00311fd`) into a generated building, playfield 362 "SL
+ACG(dng)" (proxy `0xc7a1 c00311fd`, 0x11fd being Inferno), 30 x 30 blocks, floor step 0, 45 rooms on five floors (0 down
+to -4, the last a single room), the whole message in the log. Inside, the user walked the first room for two
+minutes: door `0x10cbb295` opened at a touch (a closet, room 10), `0x10cbb28c` never did; two uses of an inventory item
+on it (`52526858` answered 1, allowed) changed nothing, and the user went back out.
+
+The layout is right: replayed (`MAO_GENERATED`), the rooms stand side by side by floor (FUN_100ca6f8) and every door the
+server placed on the top floor stands in one of the built rooms' doorways, the way out excepted; `0x10cbb28c` is the way
+from the entry room (0, where the server puts the character) into the hall (1). Test:
+`the_inferno_dungeons_doors_stand_in_its_doorways`.
+
+The doors were what failed. The client keeps a door's state by a one-byte number (`World::door_number`): for an
+instance's doors, their place in the run of consecutive ids, which follows a table's order in a shop. A generated
+building has no table, and the server tells of its doors in pieces as the character comes near: here `28b` to `28f`,
+then `295` to `297` (`293` and `294` never came), later `290` to `292`. Counted along the runs that had come, `295`, `296`
+and `297` took the numbers of `28b`, `28c` and `28d`. Slot 1 then held `296`'s place (1795, 20), so touching `28c` opened
+nothing, and the rooms' links (`RoomState::register`, once a number) tied number 1 to `296`'s doorway: the entry room's
+doorway into the hall had no door, and a doorway without one forbids the crossing (`IsDynelRoomTransitionAllowed`). The
+original keeps every door by its identity. In a generated building the number is now the id's last byte (unique for
+any block of up to 256 ids, the same whichever others have come), and the ids told of before are dropped on the way in.
+Shops, owned buildings and the outdoor `0xc0` doors keep their numbers. Test:
+`a_generated_buildings_doors_keep_numbers_of_their_own` (the log's eleven doors in the order they came: eleven numbers,
+`28c` at its place, the crossing into the hall allowed; numbered the old way, eight numbers, `28c`'s slot at `296`'s
+place, no crossing).
+
+Not known: whether `28c` is locked (the log keeps 28 of its 171 bytes; it would open for a key only if its flags have
+0x20 and the key's template stat 195 is the door's) and what the item used on it was. Inferno's temples (4629, 4630) and
+mazes (4215, 4224) are playfields of their own with `0xc0` doors and are not touched. Not tried live.
