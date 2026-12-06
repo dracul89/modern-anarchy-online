@@ -375,6 +375,9 @@ pub fn headless_with(model: &Model, textures: &Textures, out: &str, ui: Option<(
 /// hoverbike circles have Atrox meshes).
 /// Set by the `map` command for a playfield made of rooms: the headless picture is drawn against the dark, as an interior is.
 pub static PREVIEW_INTERIOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The area light of that playfield (its environment's ambient, `crate::environment::compute` at the origin), lighting the
+/// headless picture as the live view's [`indoor_lighting`] does.
+pub static PREVIEW_AMBIENT: std::sync::Mutex<Option<[f32; 3]>> = std::sync::Mutex::new(None);
 
 pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&Hud, bool)>, attractors: &[(String, mao_formats::model::Matrix)], atrox: bool) -> Result<(), String> {
     let gpu = Gpu::headless()?;
@@ -427,6 +430,8 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         scene.sky = mao_render::DARK_SKY;
         scene.daylight = 1.0;
         scene.interior = true;
+        scene.lighting = Some(indoor_lighting(None));
+        scene.ambient = PREVIEW_AMBIENT.lock().unwrap().unwrap_or([0.0; 3]);
     }
     scene.lights = crate::PREVIEW_LAMPS.lock().unwrap().clone();
     // (`MAO_LAMP_GAIN=<times>`: the lamps that much stronger, to see where they reach)
@@ -1261,6 +1266,19 @@ pub fn under_water_fog(kind: u32) -> Option<([f32; 3], f32)> {
         10 | 11 => ([0.1, 0.3, 0.25], 0.98),
         _ => return None,
     })
+}
+
+/// The light of a playfield without a ground (a shop, a dungeon, a mission's building), as the scene's scripted lighting:
+/// the effect scripts' ambient (the indoor default's `AmbientLightCurrent` is 0.01; the shader keeps the area's ambient as
+/// its floor, `AddAmbientLight` taking each channel's maximum) and no directional light. The original makes its one
+/// directional light (`VisualAmbientLight_t::ConstructDirectionalLights`) only for the environment types 0 and 7 to 13
+/// (Gamecode FUN_100b2478's switch: the playfields with a ground); type 1 to 4, every playfield of rooms
+/// (`playfield::sky_scripts`), gets none, and the indoor scripts have no `GroundLightCurrent` to colour one either. Until
+/// 2026-12-06 the client lit them with its own outdoor default instead — a sky light from above and a sun from the side at
+/// full day — which washed the Phasefront Display's white floors and vehicles out to flat white (the user's "the lighting
+/// sucks"); its area ambient is 150 of 255.
+pub(crate) fn indoor_lighting(frame: Option<&crate::fxs::visuals::Frame>) -> ([f32; 3], [f32; 3]) {
+    (frame.map_or([0.0; 3], |f| f.lights.ambient), [0.0; 3])
 }
 
 /// The fog the sky's fogged draws fade into, as the world's shader has it (`mao_render`'s `draw`, `mesh.wgsl`): its colour,
@@ -3747,8 +3765,9 @@ impl ApplicationHandler for App {
                     // The day's light and the area's environment (`Environment_t`'s per-frame work, see `mao_formats::areas`): an
                     // interior is lit as it is; outside, the area's ambient is kept against the sky light and its fog, when it has
                     // one, is lit by the fog light (`AddFogLightIntensity`: the day's intensity, at least a half).
-                    // (the effect scripts' lighting and, outdoors, their haze: the atmosphere's fog colour)
-                    w.scene.lighting = self.fxs_frame.as_ref().and_then(|f| f.lights.ground.map(|g| (f.lights.ambient, g.colour)));
+                    // (the effect scripts' lighting and, outdoors, their haze: the atmosphere's fog colour; an interior has no
+                    // directional light at all, `indoor_lighting`)
+                    w.scene.lighting = if interior { Some(indoor_lighting(self.fxs_frame.as_ref())) } else { self.fxs_frame.as_ref().and_then(|f| f.lights.ground.map(|g| (f.lights.ambient, g.colour))) };
                     let script_fog = self.fxs_frame.as_ref().and_then(|f| f.fog).filter(|_| !interior);
                     if let Some((colour, _)) = script_fog {
                         w.scene.sky.0 = colour;
