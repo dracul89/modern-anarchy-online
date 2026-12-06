@@ -269,6 +269,14 @@ impl Textures {
         texture::decode(&object).ok().map(Texture::with_mips)
     }
 
+    /// The textures (type 0xf6954) that are ice, by their file names ([`model::is_ice_name`]).
+    pub fn ice(&self) -> std::collections::HashSet<u32> {
+        let Some(index) = self.index.get_or_init(|| self.db.get(Id { kind: 0xf424a, instance: 1 }).ok().flatten().and_then(|o| mao_formats::instances::Instances::parse(&o).ok())).as_ref() else {
+            return Default::default();
+        };
+        index.iter().filter(|&(kind, name, _)| kind == 0xf6954 && model::is_ice_name(name)).map(|(_, _, instance)| instance).collect()
+    }
+
     /// A texture for the renderer's upload: one decoded ahead by [`Textures::prefetch`] (mip levels and all), else decoded now.
     pub fn get_for_upload(&self, kind: u32, instance: u32) -> Option<Texture> {
         self.handed.lock().unwrap().insert((kind, instance));

@@ -476,3 +476,233 @@ fn fs_water_under(in: LiquidOut) -> @location(0) vec4<f32> {
     }
     return vec4<f32>(through_water(colour, in.world, water_grain(in.clip.xy)), 1.0);
 }
+
+// ---- The client's own lava and toxic liquid (`Renderer::modern_liquids`, with pass 8's uniform) ----
+//
+// Not the original's: each is drawn as a body rather than a tinted sheet. The lava is molten rock: a crust of cooling
+// plates, dark and cracked, drifting on a glowing flow that shows through the cracks between them and wells up where they
+// part, its heat pulsing slowly across it; a falling sheet runs bright and fast, and the rock glows where the lava meets it.
+// Its light is its own, as bright by night as by day (and past white for the glow round it). The toxic liquid is a thick
+// sludge in its type's colour: slow swirls of scum over a faintly glowing body, bubbles swelling and bursting, an oily
+// sheen, the sky mirrored by Fresnel and a crust of scum where it meets the bank. Neither is drawn with the camera under a
+// liquid (the original's way then).
+
+// A net of plates: cells whose middles wander slowly. x: how far the point is from the edge between its nearest two cells
+// (twice or so the distance: a crack where it is small); yz: the nearest cell's two random numbers.
+fn hot_plates(p: vec2<f32>, t: f32) -> vec3<f32> {
+    let cell = floor(p);
+    let f = p - cell;
+    var d1 = 9.0;
+    var d2 = 9.0;
+    var id = vec2<f32>(0.0);
+    for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+            let o = vec2<f32>(f32(i), f32(j));
+            let h = water_hash(cell + o);
+            let wander = 0.22 * sin(vec2<f32>(t * 0.13, t * 0.11) * (0.5 + h) + 6.2832 * h.yx);
+            let d = length(o + vec2<f32>(0.5) + (h - vec2<f32>(0.5)) * 0.55 + wander - f);
+            if d < d1 {
+                d2 = d1;
+                d1 = d;
+                id = h;
+            } else if d < d2 {
+                d2 = d;
+            }
+        }
+    }
+    return vec3<f32>(d2 - d1, id);
+}
+
+// Molten rock's colour by its heat (0 cold, 1 white-hot): a dull red through orange to yellow-white, as hot iron glows.
+fn lava_heat(t: f32) -> vec3<f32> {
+    let k = clamp(t, 0.0, 1.0);
+    let dull = vec3<f32>(0.32, 0.025, 0.0);
+    let red = vec3<f32>(0.95, 0.16, 0.01);
+    let orange = vec3<f32>(1.0, 0.48, 0.06);
+    let yellow = vec3<f32>(1.0, 0.86, 0.45);
+    if k < 0.35 {
+        return dull * (k / 0.35);
+    }
+    if k < 0.6 {
+        return mix(dull, red, (k - 0.35) / 0.25);
+    }
+    if k < 0.85 {
+        return mix(red, orange, (k - 0.6) / 0.25);
+    }
+    return mix(orange, yellow, (k - 0.85) / 0.15);
+}
+
+// How much liquid lies behind a pixel along the eye's line (from the depth copy), and the copy's word on it: x the
+// thickness, y 1 when something was drawn there.
+fn hot_thickness(pixel: vec2<f32>, eye_distance: f32) -> vec2<f32> {
+    let behind = modern_world_at(vec2<i32>(pixel));
+    if behind.w >= 1.0 {
+        return vec2<f32>(400.0, 0.0);
+    }
+    return vec2<f32>(max(distance(behind.xyz, globals.eye.xyz) - eye_distance, 0.0), 1.0);
+}
+
+@fragment
+fn fs_lava_modern(in: LiquidOut) -> @location(0) vec4<f32> {
+    let time = liquid.modern.x;
+    let surface = normalize(in.normal);
+    let xy = in.world.xy;
+    let eye_distance = distance(globals.eye.xyz, in.world);
+    // The flow: the whole sheet creeping, down a slope running, faster the steeper; the net bent by slow noise so the
+    // plates are no grid.
+    let steep = clamp((1.0 - surface.z) * 2.5, 0.0, 1.0);
+    var down = vec2<f32>(0.0);
+    if surface.z < 0.9999 {
+        down = slope(surface);
+    }
+    let creep = vec2<f32>(time * 0.05, time * 0.032) + down * time * (0.3 + 3.0 * steep);
+    let wide = vec2<f32>(storm_fbm(xy * 0.017 + vec2<f32>(time * 0.006, 0.0)), storm_fbm(xy * 0.017 + vec2<f32>(8.4, time * 0.005))) - vec2<f32>(0.5);
+    let warp = vec2<f32>(storm_fbm(xy * 0.06 + wide * 2.0 + vec2<f32>(time * 0.012, 0.0)), storm_fbm(xy * 0.06 + wide * 2.0 + vec2<f32>(3.1, time * 0.01))) - vec2<f32>(0.5);
+    let p = (xy - creep) / 5.2 + warp * 1.6 + wide * 4.0;
+    let plates = hot_plates(p, time);
+    let fine = hot_plates(p * 2.9 + vec2<f32>(7.3, 1.9), time * 1.4);
+    // The heat under the crust: wide slow swells of it, and a slower pulse through the whole.
+    let swell = storm_fbm(xy * 0.022 + wide * 1.5 + vec2<f32>(time * 0.018, -time * 0.013));
+    let pulse = 0.5 + 0.5 * sin(time * 0.6 + swell * 7.0);
+    // (the cracks between the plates, wider where it is hotter and brighter along some of their length; the fine cracks
+    // across the plates, fainter; some plates melted through: the open pools; rivers of it winding through the crust; a
+    // falling sheet nearly all molten)
+    let crack = (1.0 - smoothstep(0.0, 0.04 + 0.2 * swell * swell, plates.x)) * mix(0.55, 1.0, storm_noise(p * 1.3 + vec2<f32>(time * 0.05, 0.0)));
+    let hairline = (1.0 - smoothstep(0.0, 0.04, fine.x)) * 0.4 * smoothstep(0.35, 0.65, swell);
+    let open = smoothstep(0.74, 0.95, swell * 0.7 + plates.y * 0.45);
+    let river = smoothstep(0.6, 0.74, storm_fbm(xy * 0.012 + wide * 1.2 + creep * 0.004));
+    var molten = max(max(crack, hairline * (1.0 - open)), max(max(open, river), steep * 0.9));
+    // (far off the net would only shimmer: it fades to its average)
+    let far = smoothstep(90.0, 420.0, eye_distance);
+    molten = mix(molten, 0.32 + 0.2 * swell, far);
+    // The bank: where the lava meets the rock (little of it behind the surface) a hot seam, and the edge blended in.
+    let behind = hot_thickness(in.clip.xy, eye_distance);
+    let bank = (1.0 - smoothstep(0.0, 0.9, behind.x)) * behind.y;
+    // (the molten rock's own streaks, drawn out along its flow: cooler skins and hotter threads)
+    let along = select(normalize(vec2<f32>(0.05, 0.032)), down, steep > 0.05);
+    let across = vec2<f32>(-along.y, along.x);
+    let streak = storm_fbm(vec2<f32>(dot(xy - creep * 1.6, along) * 0.09, dot(xy, across) * 0.6) + wide * 3.0);
+    let heat = clamp(molten * (0.62 + 0.38 * pulse) * mix(1.0, 0.72 + 0.5 * streak, smoothstep(0.5, 1.0, molten) * (1.0 - far)) + bank * 0.35, 0.0, 1.0);
+    // The crust: dark rock, rough, lit as rock is by the light and the ambient, and warmed by the heat under it near
+    // the cracks.
+    let grain = textureSample(noise_tex, liquid_samp, xy / 2.3 - creep * 0.3);
+    let tilt = (grain.xyz * 2.0 - 1.0).xy * 0.45 * (1.0 - far);
+    let n = normalize(surface + vec3<f32>(tilt, 0.0));
+    let rock = vec3<f32>(0.034, 0.029, 0.028) * (0.45 + 1.1 * grain.a * grain.a);
+    let l = normalize(liquid.to_light.xyz);
+    let lit_rock = rock * (liquid.ambient.rgb + liquid.light.rgb * max(dot(n, l), 0.0)) * 1.2;
+    let v = normalize(globals.eye.xyz - in.world);
+    let sheen = liquid.specular.rgb * pow(max(dot(n, normalize(l + v)), 0.0), 30.0) * 0.06;
+    // (a plate's edges red with the heat under them, and the crust thinner and warmer where the flow below is hotter)
+    let edge = clamp(1.0 - plates.x * 3.0, 0.0, 1.0);
+    let warm = lava_heat(0.45) * (edge * edge * 0.45 + smoothstep(0.45, 0.8, swell) * 0.06) * (0.6 + 0.4 * pulse);
+    let crust = lit_rock + sheen + warm * (1.0 - far);
+    // The glow: past white with the client's glow on (`detail.y`), so the hottest of it blooms.
+    let gain = select(1.0, 1.9, globals.detail.y > 0.0);
+    let glow = lava_heat(heat) * gain * (0.7 + 0.6 * heat);
+    let cover = smoothstep(0.05, 0.6, heat);
+    var colour = mix(crust, glow, cover);
+    // (the fog takes the glow less than the rock: the glow shines through it)
+    let lit_fog = fogged(colour, in.world);
+    colour = mix(lit_fog, max(lit_fog, glow * cover * 0.6), 0.5);
+    return vec4<f32>(colour, smoothstep(0.0, 0.1, behind.x));
+}
+
+// One cell's bubble on the toxic liquid at `t`: x how much of its dome is under the point (0 to 1, its top 1), y the ring
+// it leaves bursting, z the dome's slope across the point (for its glint), as the point's way from the bubble's middle.
+fn toxic_bubble(p: vec2<f32>, t: f32) -> vec4<f32> {
+    let cell = floor(p);
+    let f = p - cell;
+    var dome = 0.0;
+    var ring = 0.0;
+    var away = vec2<f32>(0.0);
+    for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+            let o = vec2<f32>(f32(i), f32(j));
+            let h = water_hash(cell + o);
+            let h2 = water_hash(cell + o + vec2<f32>(17.0, 31.0));
+            // (each its own life: 2.5 to 6.5 seconds, a third of them quiet)
+            let life = 2.5 + 4.0 * h2.x;
+            let age = fract(t / life + h.x);
+            if h2.y < 0.33 {
+                continue;
+            }
+            let middle = o + vec2<f32>(0.2) + h * 0.6;
+            let to = f - middle;
+            let d = length(to);
+            let most = 0.16 + 0.22 * h2.y;
+            // (it swells for most of its life, then bursts: a ring spreading and fading)
+            let grown = most * smoothstep(0.0, 0.8, age);
+            if age < 0.8 && d < grown {
+                let k = d / max(grown, 0.001);
+                let height = sqrt(max(1.0 - k * k, 0.0));
+                if height > dome {
+                    dome = height;
+                    away = to / max(d, 0.001) * k;
+                }
+            } else if age >= 0.8 {
+                let burst = (age - 0.8) / 0.2;
+                let r = most * (1.0 + burst * 1.6);
+                ring = max(ring, (1.0 - smoothstep(0.0, 0.05, abs(d - r))) * (1.0 - burst));
+            }
+        }
+    }
+    return vec4<f32>(dome, ring, away);
+}
+
+@fragment
+fn fs_toxic_modern(in: LiquidOut) -> @location(0) vec4<f32> {
+    let time = liquid.modern.x;
+    let surface = normalize(in.normal);
+    let xy = in.world.xy;
+    let eye_distance = distance(globals.eye.xyz, in.world);
+    let v = normalize(globals.eye.xyz - in.world);
+    let tint = clamp(in.colour.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    let hue = tint / max(max(tint.r, max(tint.g, tint.b)), 0.02);
+    // The sludge: slow swirls (the noise bent by itself), heavy waves.
+    let flow = vec2<f32>(liquid.phases.x, -liquid.phases.x) * 12.0;
+    let warp = vec2<f32>(storm_fbm(xy * 0.09 + vec2<f32>(time * 0.02, 0.0)), storm_fbm(xy * 0.09 + vec2<f32>(5.2, -time * 0.017))) - vec2<f32>(0.5);
+    let swirl = storm_fbm(xy * 0.16 + warp * 3.0 + flow * 0.05);
+    let a = textureSample(noise_tex, liquid_samp, (xy + flow) / 9.0 + warp * 0.2).xyz * 2.0 - 1.0;
+    let far = smoothstep(60.0, 300.0, eye_distance);
+    var tilt = a.xy / max(a.z, 0.3) * 0.05 * (1.0 - far);
+    // The bubbles, near enough to see them.
+    var bubble = vec4<f32>(0.0);
+    if eye_distance < 70.0 {
+        bubble = toxic_bubble(xy / 1.7 + warp, time);
+        bubble = bubble * (1.0 - smoothstep(40.0, 70.0, eye_distance));
+        tilt = tilt + bubble.zw * 0.9;
+    }
+    let n = normalize(surface + vec3<f32>(tilt, 0.0));
+    // The body: dark sludge in the type's hue, its scum lighter and yellowed, glowing faintly of itself (more seen by
+    // night), lit by the light and the ambient.
+    let l = normalize(liquid.to_light.xyz);
+    let deep = hue * vec3<f32>(0.04, 0.07, 0.025) + vec3<f32>(0.012, 0.01, 0.0);
+    let scum = mix(hue * 0.22, vec3<f32>(0.26, 0.23, 0.05), 0.55);
+    let body = mix(deep, scum, smoothstep(0.48, 0.8, swirl) * 0.85);
+    let light = liquid.ambient.rgb + liquid.light.rgb * max(dot(n, l), 0.0);
+    let gain = select(1.0, 1.5, globals.detail.y > 0.0);
+    let glow = hue * (0.03 + 0.06 * smoothstep(0.3, 0.7, swirl)) * gain * mix(1.0, 0.35, globals.ambient.w);
+    var colour = body * light * 0.8 + glow;
+    // (a bubble's skin: the sludge thinned and lighter over its dome; its burst ring a lighter scum)
+    colour = mix(colour, scum * light * 1.3 + glow, bubble.x * bubble.x * 0.5 + bubble.y * 0.6);
+    // (and a dark line round its foot)
+    colour = colour * (1.0 - smoothstep(0.0, 0.35, bubble.x) * (1.0 - smoothstep(0.35, 0.7, bubble.x)) * 0.5);
+    // The oily sheen: the colours of a thin film, shifting with the swirls and the angle it is seen at.
+    let facing = clamp(dot(n, v), 0.0, 1.0);
+    let film = swirl * 2.3 + facing * 1.7 + time * 0.03;
+    let rainbow = vec3<f32>(0.5) + 0.5 * cos(6.2832 * (vec3<f32>(film) + vec3<f32>(0.0, 0.33, 0.67)));
+    colour = colour + rainbow * 0.09 * smoothstep(0.5, 0.75, swirl) * (1.0 - far) * (0.3 + 0.7 * max(dot(surface, l), 0.0)) * (liquid.ambient.rgb + liquid.light.rgb);
+    // The mirror: the sky by Fresnel, and the light's glint off the waves and the bubbles.
+    let fresnel = 0.03 + 0.97 * pow(1.0 - facing, 5.0);
+    let r = reflect(-v, n);
+    colour = mix(colour, modern_sky(normalize(vec3<f32>(r.xy, abs(r.z)))), fresnel * 0.4);
+    let nh = max(dot(n, normalize(l + v)), 0.0);
+    colour = colour + liquid.specular.rgb * (pow(nh, 220.0) * 1.4 + pow(nh, 40.0) * 0.12) * select(0.0, 1.0, l.z > -0.05);
+    // The bank: a crust of scum where it meets the ground, broken by the noise, and the edge blended in.
+    let behind = hot_thickness(in.clip.xy, eye_distance);
+    let shallow = (1.0 - smoothstep(0.0, 0.6, behind.x)) * behind.y;
+    let crust = smoothstep(0.35, 0.6, storm_noise(xy * 1.7) * 0.6 + shallow * 0.7) * shallow;
+    colour = mix(colour, scum * light * 1.2, crust * 0.8);
+    return vec4<f32>(fogged(colour, in.world), smoothstep(0.0, 0.1, behind.x) * max(in.colour.a, 0.9));
+}

@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 171 | 64 | 27 | 39 | 31 | 10 | **0** |
+| **medium** | 172 | 64 | 27 | 39 | 31 | 11 | **0** |
 | **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
-| **all** | 953 | 342 | 80 | 433 | 87 | 11 | **0** |
+| **all** | 954 | 342 | 80 | 433 | 87 | 12 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 207 | 47 | 13 | 125 | 11 | 11 | **0** |
+| Rendering and world (`RND`) | 208 | 47 | 13 | 125 | 11 | 12 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 24 | 206 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 25 | 207 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 127 | 950 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 128 | 951 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9102,6 +9102,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: under "Ambient particles: Modern" (the default; `Settings::modern_ambient`, `motes.rs`), from the scene's plants (its foliage parts' feet and heights, `Scene::plants`) within 40 m of the eye: fireflies by dusk and night round up to 90 of the nearest plants (each blinking on for a second or two in every three to six, drifting low over the ground), pollen and seeds by day in a box low over the ground round the eye (drifting on the wind, fading out past 6 to 14 m), both only in a green place (3 to 18 plants about) in calm, dry weather; leaves coming loose from the trees (plants 4 m high or more) about one in eight seconds a tree, tumbling down on the wind and lying 4 s on the ground at the tree's foot; fine dust hanging in the air round the eye indoors (no terrain). Each kind fades in and out over 3 s; nothing under water. `MAO_MOTES=<seconds>[,indoors]` for headless pictures; `/setoption ambient modern|original`
 - A player notices: fireflies blinking among the bushes at night, specks of pollen in the sun, a leaf now and then falling from a tree, dust in the air of rooms
 - Where: `crates/mao-client/src/motes.rs`; `crates/mao-render/src/lib.rs` (`Scene::plants`, `Scene::part_count`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-208` Lava, toxic liquid and ice drawn with a look of the client's own
+
+- ADDITION, medium
+- Original: lava (liquid types 2 and 3) and toxic liquid (6 and 7) are the water's own flat, scrolling sheet in a red or green tint, lit like water; ice is plain mesh texture (0xf6954 `ice_*`, `iceberg_*`; the ponds' lids drawn additively over a grey ground tile), lit like any other mesh
+- Client: under "Lava, toxic and ice: Modern" (the default; `Settings::modern_liquids`): lava is a crust of dark rock plates on a wandering cell net (`fs_lava_modern`, `liquid.wgsl`), glowing cracks that open and close, molten rivers and pools that flow downhill, a hot seam where it meets the bank (from the depth copy), shining through the fog and, with bloom on, past white; toxic liquid is a murky sludge tinted by the liquid's own colour, with swirls, bubbles that swell and burst in rings within 70 m, an oily sheen, a crust of scum at the bank and a faint glow at night (`fs_toxic_modern`); the 8 nearest patches of either within 80 m light the ground round them, flickering (`hot_lights`, put with the effect lights before the lamps). Ice (the mesh textures whose name has the word "ice" or "iceberg", `model::is_ice_name`, flagged per part) gets a Fresnel mirror of the sky, a sharp sun glint, glitter close up and a deeper blue body (`ice_on`, `mesh.wgsl`); the additive pond lids are blended instead so the ice covers the tile under it. Nothing changes under water. `MAO_LIQUIDS=original|modern` for headless pictures; `/setoption liquids modern|original`
+- A player notices: lava that glows, cracks and flows and lights the rocks round it; green sludge that bubbles; ice that shines in the sun
+- Where: `crates/mao-render/src/liquid.wgsl` (`fs_lava_modern`, `fs_toxic_modern`); `crates/mao-render/src/mesh.wgsl` (`ice_on`, `ice_normal`); `crates/mao-render/src/lib.rs` (`hot_points`, `hot_lights`, `is_ice`, `Renderer::modern_liquids`, `Renderer::ice_textures`); `crates/mao-client/src/main.rs` (`Textures::ice`); `crates/mao-formats/src/model.rs` (`is_ice_name`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music

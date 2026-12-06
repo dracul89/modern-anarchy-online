@@ -1963,6 +1963,27 @@ off drew without errors offline.
 - [ ] The frame rate with it on is close to off (Settings: Original; `/setoption ao original`), at full and lower
   drawing scales
 
+## Lava, toxic and ice (2026-12-06)
+
+Checked offline only, with `mao-client map <pf> --image` and `MAO_LIQUIDS=original|modern` (lava: Avalon 505 at
+`MAO_CAMERA=3255,741,12,45,0.6,0.45`, Inferno 4605 at `2783,1771,21,...`; toxic: Mort 560 at `1460,1020,8,7,0.8,0.5`;
+ice: Penumbra Forest 4320's ponds near `1855,102,15`, Penumbra Valley 4321's bergs near `1628.7,104.9,52`; by day
+`MAO_SKY=13`, by night `MAO_SKY=23 MAO_DAYLIGHT=0.03`): `AnarchyReimagined/handoff/lava-toxic-ice-before-after.png`. In
+motion it was not seen.
+
+- [ ] Lava (Avalon, Inferno, Burning Marshes): dark plates with glowing cracks; the cracks and the molten rivers move
+  slowly and flow downhill; no hard seams between the liquid's patches; the edge at the bank glows, no gap of sky
+- [ ] Near lava the ground and rocks pick up a flickering orange light, also by day; the light does not pop on and off
+  as you walk along a lava river
+- [ ] Toxic pools (Mort, Wailing Wastes, Perpetual Wastelands): murky green sludge, bubbles swell and burst within a
+  few tens of metres; not a bright neon green; a faint glow at night
+- [ ] Walking or swimming into lava or toxic liquid (if you can): under the surface it looks as before, no error
+- [ ] Ice (Penumbra, Adonis): ponds and bergs shine in the sun and glitter close up, no black or white patches, the
+  grey tile under a pond is covered; indoors ice does not mirror the sky
+- [ ] The frame rate near a big lava field is close to Original
+- [ ] Lava, toxic and ice: Original (settings, launcher, `/setoption liquids original`): the flat tinted sheets and plain
+  ice, as before
+
 ## Ambient particles (2026-12-06)
 
 Checked offline only, with `mao-client map <pf> --image` and `MAO_MOTES=<seconds>[,indoors]` (Old Athen's park 540 at
