@@ -86,6 +86,12 @@ in front of it.
 
 Not yet tried in a played game.
 
+### Cliffs in the distance
+
+Seen from some eighty metres off, the cliffs and rock walls of the Shadowlands no longer turn into flat grey slabs
+(Inferno's dark cliffs round the Hive looked broken, grey and full of gaps). The simpler far-off version of a cliff now
+wears the same rock as the cliff itself, as in the original game. Checked in offline pictures.
+
 ## 0.1.20 (2026-12-05)
 
 The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the
