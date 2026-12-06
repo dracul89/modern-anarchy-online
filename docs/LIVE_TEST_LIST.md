@@ -1932,6 +1932,27 @@ Checked offline only, with `mao-client map <pf> --image` and `MAO_SWAY=<metres a
 - [ ] Wind: Original (settings, launcher, `/setoption wind original`): the plants stand still as before; switching takes effect at once, and back to Modern
 - [ ] The frame rate in a forest in a strong wind is the same as with Wind: Original
 
+## Effect lights (2026-12-05)
+
+Checked offline only, with `mao-client map <pf> --image`, `MAO_EFFECT_LIGHTS=original|modern` and the statels' effects
+(`MAO_GFX=<game>/Setupf/gfxtweak.bin MAO_STATEL_EFFECTS=3`): the fire in Omni-1 Trade 655 at
+`MAO_CAMERA=824,608,4,9,2.5,0.3`, at night, with Lighting and Bloom both Original and both Modern, and by day:
+`AnarchyReimagined/handoff/effect-lights-before-after.png`. No nano program was seen lighting anything: they need a
+played game.
+
+- [ ] Effect lights: Modern at night by a fire (Omni-1 Trade's fire pit, a camp in the wilds): a warm pool on the ground
+  and the stones round it that flickers a little with the flames; no hard edge to it, no popping as the camera moves
+- [ ] Casting a nano program at night (a heal, a buff, a nuke): its glow lights the caster and the ground round them in
+  its colour while it plays, and fades as it ends; a running buff's aura lights the character a little
+- [ ] A fight with many effects at once (a team, pets): the lights stay calm (twelve at most), nothing flashes on and
+  off; lamps near by keep lighting as before
+- [ ] Smoke and steam (chimneys, vents) light nothing
+- [ ] By day the effects' light is faint; indoors (a dungeon, a shop) it shows as at night
+- [ ] With Lighting: Original the effect lights still show, and a room playfield is no darker than before
+- [ ] Effect lights: Original (settings, launcher, `/setoption effect_lights original`): the effects light nothing, as
+  before; switching takes effect at once, and back to Modern
+- [ ] The frame rate in a big fight is close to Original's
+
 ## Bloom and exposure (2026-12-05)
 
 Checked offline only, with `mao-client map <pf> --image` and `MAO_BLOOM=original|modern` (Omni-1 Trade 655 at
