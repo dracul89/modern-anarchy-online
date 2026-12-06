@@ -7,6 +7,8 @@
 //! - `/fxscript storm [off]`: the weather held at a thunderstorm (heavy rain, thick clouds, wind, lightning on), or let go.
 //! - `/fxscript weather <entry>:<value>,… | off`: the weather table's entries held by hand (`crate::precipitation`), as
 //!   `MAO_WEATHER` sets them for a picture, or let go.
+//! - `/fxscript confetti [off]`: a confetti parade held round the camera, wherever and whenever (`crate::confetti`), or
+//!   let go (the parades' own days and places keep theirs).
 //! - `/fxscript test`: these words listed in the chat.
 //!
 //! Also the queue of strikes to come that the client's own lightning makes ([`queue`]): its second strikes, and these.
@@ -23,6 +25,7 @@ pub const STORM: &str = "0:0.9,2:0.9,7:0.6,8:5,9:1";
 pub enum Test {
     Strike { metres: f32, count: u32 },
     Weather(Option<[f32; 14]>),
+    Confetti(bool),
     List,
 }
 
@@ -80,6 +83,7 @@ pub fn parse(line: &str) -> Option<Test> {
         "storm" => Some(Test::Weather(if off { None } else { weather_table(STORM) })),
         "weather" if off => Some(Test::Weather(None)),
         "weather" => weather_table(&rest.join("")).map(|v| Test::Weather(Some(v))),
+        "confetti" | "parade" => Some(Test::Confetti(!off)),
         "test" => Some(Test::List),
         _ => None,
     }
@@ -92,7 +96,9 @@ pub fn describe(test: &Test) -> String {
         Test::Strike { metres, count } => format!("Lightning strikes {metres:.0} m ahead, {count} times."),
         Test::Weather(Some(v)) => format!("The weather is held at {}. (/fxscript weather off lets it go.)", v.iter().enumerate().filter(|e| *e.1 != 0.0).map(|(k, x)| format!("{k}:{x}")).collect::<Vec<_>>().join(",")),
         Test::Weather(None) => "The weather is the game's again.".to_string(),
-        Test::List => "The client's test words of /fxscript: strike [metres] [count] (lightning ahead of the camera), storm [off] (a thunderstorm held), weather <entry>:<value>,... | off (the weather table held), test (this). Anything else is a script of the game's cd_image/twk folder.".to_string(),
+        Test::Confetti(true) => "Confetti falls. (/fxscript confetti off stops it.)".to_string(),
+        Test::Confetti(false) => "The confetti stops.".to_string(),
+        Test::List => "The client's test words of /fxscript: strike [metres] [count] (lightning ahead of the camera), storm [off] (a thunderstorm held), weather <entry>:<value>,... | off (the weather table held), confetti [off] (a confetti parade), test (this). Anything else is a script of the game's cd_image/twk folder.".to_string(),
     }
 }
 
@@ -121,6 +127,8 @@ mod tests {
         assert_eq!(parse("/fxscript weather off"), Some(Test::Weather(None)));
         assert_eq!(parse("/fxscript weather"), None);
         assert_eq!(parse("/fxscript test"), Some(Test::List));
+        assert_eq!(parse("/fxscript confetti"), Some(Test::Confetti(true)));
+        assert_eq!(parse("/fxscript confetti OFF"), Some(Test::Confetti(false)));
         // (a script's name goes to the scripts' engine as before)
         assert_eq!(parse("/fxscript EP03_Orbital_Attack"), None);
         assert_eq!(parse("/fxscript Alien_Event_Flyby_01 Float LifeTime 30.0 #"), None);

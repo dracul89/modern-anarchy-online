@@ -1932,6 +1932,21 @@ Checked offline only, with `mao-client map <pf> --image` and `MAO_SWAY=<metres a
 - [ ] Wind: Original (settings, launcher, `/setoption wind original`): the plants stand still as before; switching takes effect at once, and back to Modern
 - [ ] The frame rate in a forest in a strong wind is the same as with Wind: Original
 
+## Confetti parades (2026-12-05)
+
+Checked offline only, with `mao-client map 540 --image` and `MAO_CONFETTI=<seconds>` (Old Athen's park at
+`MAO_CAMERA=404.5,370,18,14.43,1.452,0.05`): `AnarchyReimagined/handoff/confetti-before-after.png`. The calendar was
+checked by unit test, not on a real New Year's Day.
+
+- [ ] `/fxscript confetti` in a city street: confetti and ticker tape thicken over a few seconds round the camera, fall
+  and drift with the wind; turning and running do not show the edges of the boxes; `/fxscript confetti off` thins it out
+- [ ] The foil pieces glint in the sun by day; at night the paper is dim but still seen under the street lamps
+- [ ] Indoors (a shop, a dungeon) and under water nothing falls; out again it comes back while held
+- [ ] The frame rate with the parade on is close to without it (offline it took about 1.2 ms of the processor a frame)
+- [ ] Confetti parades: Original (settings, launcher, `/setoption confetti original`): no parades on their days;
+  `/fxscript confetti` still shows it
+- [ ] On 1 January or 27 June in a city: the parade comes on the hour for five minutes (set the computer's date to try)
+
 ## Effect lights (2026-12-05)
 
 Checked offline only, with `mao-client map <pf> --image`, `MAO_EFFECT_LIGHTS=original|modern` and the statels' effects
