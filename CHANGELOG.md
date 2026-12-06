@@ -32,6 +32,10 @@ fallout swallow the world in billowing dust of their colour, thickest at the gro
 gusts and the sun dimmed to a glow; grit races low along the wind in a sand storm and ash drifts down in the others
 (these follow the storm-particles setting, as the original's storm lines do). Snow falls as flakes in a white haze.
 
+The sky storms too: as the weather clouds over, a deck of cloud gathers and drifts over the sky, broken at first, then
+a grey overcast, its edges silvered by the sun and its shadows sweeping over the ground. Under rain it hangs low and
+dark with scud racing beneath it, and lightning lights it from inside. Storms: Original keeps the original's sky.
+
 ### Not yet seen in a live game
 
 The storms were checked in offline pictures only (rain, the four storms and snow, by day and night); how they play,

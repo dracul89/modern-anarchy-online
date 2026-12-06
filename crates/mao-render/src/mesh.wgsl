@@ -216,6 +216,11 @@ fn shade(in: VertexOut) -> vec4<f32> {
         sun_colour = sun_colour * storm_sun();
         ambient = storm_ambient(ambient);
     }
+    // (the client's own storm skies: the cloud deck's shadows crossing the ground, and the light an overcast takes)
+    if clouds_on() && !under_water() {
+        sun_colour = sun_colour * (1.0 - cloud_shade(in.world));
+        ambient = ambient * (1.0 - 0.22 * globals.clouds.x * globals.clouds.x);
+    }
     // (under the water, the client's own look: the sun's and the sky's light dimmed by the water they come down through;
     // the sun's is rippled into caustics after the clamp below, so they show on ground the original's light already
     // brightens to white)
@@ -333,6 +338,30 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
         return vec4<f32>(sqrt(max(light, vec3<f32>(0.0))), 1.0);
     }
     return vec4<f32>(light, 1.0);
+}
+
+// The client's own storm skies: the cloud deck over the sky and its backdrops, with the storm's haze in front of it (the
+// haze is already over what is behind, so only what the deck hides of it is put back: premultiplied, `storm_clouds`).
+@fragment
+fn fs_storm_clouds(in: SkyOut) -> @location(0) vec4<f32> {
+    let far = globals.inverse_vp * vec4<f32>(in.ndc, 0.5, 1.0);
+    let dir = normalize(far.xyz / far.w - globals.eye.xyz);
+    let c = storm_clouds(dir);
+    if c.a <= 0.0 {
+        discard;
+    }
+    // (the area's fog low over the horizon, as on the sky)
+    let t = clamp(in.height * 0.5 + 0.5, 0.0, 1.0);
+    let fogged = fogged_by(c.rgb / c.a, globals.fog.w * (1.0 - smoothstep(0.5, 1.0, t)));
+    var rgb = fogged * c.a;
+    // (the rain's haze, thinner over the deck than over the open sky: its curtains hang below the cloud, which shows dark
+    // through them)
+    if storm_on() {
+        let haze = storm_sky_haze(dir);
+        let h = haze.a * 0.55;
+        rgb = rgb * (1.0 - h) + haze.rgb * h * c.a;
+    }
+    return vec4<f32>(rgb, c.a);
 }
 
 struct WaterOut {

@@ -226,6 +226,9 @@ struct Globals {
     /// and y, metres a second); and the storm's haze colour (as light, lit by the day) with w the ground's height.
     storm: [f32; 4],
     storm_haze: [f32; 4],
+    /// The client's own storm skies ([`Storm::clouds`]): x how much of the sky the cloud deck covers (0 for none), y the
+    /// deck's base (world Z), zw how far the wind aloft has carried it (world x and y, metres).
+    clouds: [f32; 4],
 }
 
 /// How brightly the water glows in full sun under the client's own underwater look, against the original's fog colour
@@ -641,6 +644,13 @@ pub struct Storm {
     pub wind: [f32; 2],
     /// The ground's height (world Z) round the eye, which the dust lies thickest on.
     pub ground: f32,
+    /// How much of the sky the storm's cloud deck covers, 0 (none) to 1 (overcast): the deck drawn over the sky, its
+    /// shadows on the ground and the sun's light it takes (`globals.wgsl`'s storm skies).
+    pub clouds: f32,
+    /// The cloud deck's base (world Z).
+    pub cloud_base: f32,
+    /// How far the wind aloft has carried the deck so far (world x and y, metres).
+    pub cloud_drift: [f32; 2],
 }
 /// A lightning strike's light on the world ([`Scene::flash`]): the ground, the buildings and the characters lit from
 /// where it struck, the whole sky brightened and glowing toward it.
@@ -1302,6 +1312,8 @@ struct ScenePipelines {
     /// The same for point lists.
     backdrop_points: [wgpu::RenderPipeline; 6],
     backdrop_resolve: wgpu::RenderPipeline,
+    /// The client's own storm skies: the cloud deck over the sky and its backdrops, one triangle over the screen.
+    storm_clouds: wgpu::RenderPipeline,
 }
 
 impl ScenePipelines {
@@ -1595,7 +1607,24 @@ impl ScenePipelines {
                 cache: None,
             })
         };
-        ScenePipelines { mesh, mesh_blend, mesh_blend_no_z, mesh_add, mesh_add_no_z, sky, blit, water, liquid, liquid_inverse, blob, particle, particle_blend, water_modern, water_under, vapour, shell_add, shell_blend, backdrops, backdrop_points, backdrop_resolve }
+        // The client's own storm skies: one triangle over the screen after the sky and its backdrops, before the world,
+        // its colour premultiplied (the storm's haze in front of the clouds already in it, `fs_storm_clouds`).
+        let storm_clouds = {
+            let premultiplied = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add };
+            let t = targets(Some(wgpu::BlendState { color: premultiplied, alpha: premultiplied }), false);
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("storm clouds"),
+                layout: Some(&shaders.sky_layout),
+                vertex: wgpu::VertexState { module: shader, entry_point: Some("vs_sky"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: depth(false, wgpu::CompareFunction::Always, Default::default()),
+                multisample,
+                fragment: Some(wgpu::FragmentState { module: shader, entry_point: Some("fs_storm_clouds"), compilation_options: Default::default(), targets: &t }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        ScenePipelines { mesh, mesh_blend, mesh_blend_no_z, mesh_add, mesh_add_no_z, sky, blit, water, liquid, liquid_inverse, blob, particle, particle_blend, water_modern, water_under, vapour, shell_add, shell_blend, backdrops, backdrop_points, backdrop_resolve, storm_clouds }
     }
 }
 
@@ -2842,6 +2871,7 @@ impl Renderer {
             // (no storm's look under water with the client's own look: the water hides it)
             storm: scene.storm.filter(|_| medium.is_none()).map_or([0.0; 4], |s| [s.rain.clamp(0.0, 1.0), s.dust.clamp(0.0, 1.0), s.wind[0], s.wind[1]]),
             storm_haze: scene.storm.map_or([0.0; 4], |s| [s.haze[0], s.haze[1], s.haze[2], s.ground]),
+            clouds: scene.storm.filter(|_| medium.is_none()).map_or([0.0; 4], |s| [s.clouds.clamp(0.0, 1.0), s.cloud_base, s.cloud_drift[0], s.cloud_drift[1]]),
             view_proj: view_proj.to_cols_array(),
             current_vp: unjittered.to_cols_array(),
             previous_vp: previous_vp.to_cols_array(),
@@ -3149,6 +3179,12 @@ impl Renderer {
                 pass.set_pipeline(&pipes.backdrop_resolve);
                 pass.set_bind_group(0, &globals_bind, &[]);
                 pass.set_bind_group(1, &self.white_sprite, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            // (the client's own storm skies: the cloud deck over the sky and its backdrops, before the world)
+            if medium.is_none() && scene.storm.is_some_and(|s| s.clouds > 0.001) {
+                pass.set_pipeline(&pipes.storm_clouds);
+                pass.set_bind_group(0, &globals_bind, &[]);
                 pass.draw(0..3, 0..1);
             }
             // (the meshes: the opaque parts, then the blended ones one by one in their order)
