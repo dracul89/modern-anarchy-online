@@ -30,6 +30,16 @@ small graphics device.
 
 Checked in offline pictures only, not yet in a played game.
 
+### Ambient particles
+
+There is now a little life in the air (Settings and the launcher: "Ambient particles", Modern by default; Original
+keeps the air empty, as the original has it). Among bushes and trees, fireflies blink on and off at dusk and by night,
+drifting low over the ground; by day, specks of pollen and seeds float past in the sun; now and then a leaf comes loose
+from a tree, tumbles down on the wind and lies a moment on the ground; and indoors, fine dust hangs in the air. The
+fireflies and the pollen stay away in rain, snow and storms, and only come where plants grow.
+
+Checked in offline pictures only, not yet in a played game.
+
 ## 0.1.20 (2026-12-05)
 
 The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the

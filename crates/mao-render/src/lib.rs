@@ -1220,6 +1220,18 @@ impl Particle {
 }
 
 impl Scene {
+    /// The scene's plants (the parts whose material is foliage): each one's foot (world, Z up) and its height over it,
+    /// once a plant (its parts share the foot).
+    pub fn plants(&self) -> Vec<[f32; 4]> {
+        let mut seen = std::collections::HashSet::new();
+        self.parts.iter().map(|p| p.uniform.sway).filter(|s| s[3] > 0.0 && seen.insert([s[0].to_bits(), s[1].to_bits(), s[2].to_bits()])).collect()
+    }
+
+    /// How many parts the scene has (a new scene, a new count).
+    pub fn part_count(&self) -> usize {
+        self.parts.len()
+    }
+
     /// Replaces the overlay with the parts of `other` (which keeps this
     /// scene's bounds).
     pub fn set_overlay(&mut self, other: Scene) {
