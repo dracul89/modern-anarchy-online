@@ -2016,6 +2016,23 @@ rate was not measured: it walks 32 steps for every pixel.
 - [ ] Frame rate with it on against `/setoption fog original` (Settings or the launcher): note the difference
 - [ ] Mist and light shafts: Original: the picture as before
 
+## Footprints and splashes (2026-12-06)
+
+Checked offline only, with `mao-client map <pf> --image` and `MAO_FOOTPRINTS=<seconds>[,<speed>]` (a walker ending at the
+camera's target: the Wailing Wastes 551 at `MAO_CAMERA=1000,1000,25.4,4,2.95,0.75`, Old Athens 540's canal at
+`MAO_CAMERA=270,300,5.3,5,2.95,0.45` at 1.6 and 5 m/s): `AnarchyReimagined/handoff/footprints-splashes-before-after.png`.
+Penumbra's snow was not pictured (its ground is meshes the offline picture cannot stand a walker on).
+
+- [ ] Walking over sand, grass or dirt outside: a trail of prints behind you, left and right in turn, lying on the
+  ground (not floating, not sunk out of sight on slopes), fading after half a minute
+- [ ] Others and creatures leave theirs; a large creature's prints larger and further apart
+- [ ] On roads, floors, bridges and roofs of the cities (Rubi-Ka): no prints
+- [ ] In Penumbra's snow: blue-grey prints, on the snow banks too, lying on the snow where it slopes
+- [ ] Wading in a river or a canal: rings spreading and drops thrown up at each step, more when running; standing in
+  the water, a slow ring now and then; swimming (deep water): none
+- [ ] Teleporting or zoning: no line of prints across the map
+- [ ] Footprints and splashes: Original (settings, launcher, `/setoption footprints original`): none
+
 ## Ambient particles (2026-12-06)
 
 Checked offline only, with `mao-client map <pf> --image` and `MAO_MOTES=<seconds>[,indoors]` (Old Athen's park 540 at

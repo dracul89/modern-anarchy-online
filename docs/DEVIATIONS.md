@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 172 | 64 | 27 | 39 | 31 | 11 | **0** |
+| **medium** | 175 | 64 | 27 | 39 | 31 | 14 | **0** |
 | **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
-| **all** | 954 | 342 | 80 | 433 | 87 | 12 | **0** |
+| **all** | 957 | 342 | 80 | 433 | 87 | 15 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 208 | 47 | 13 | 125 | 11 | 12 | **0** |
+| Rendering and world (`RND`) | 211 | 47 | 13 | 125 | 11 | 15 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 25 | 207 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 28 | 210 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 128 | 951 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 131 | 954 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9129,6 +9129,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: under "Mist and light shafts: Modern" (the default; `Settings::modern_fog`, `Renderer::modern_fog`, `volume.wgsl`), after the scene is drawn the depth is copied and each pixel's way from the eye (out to 300 m for the sky) is walked in 32 steps, short near the eye and long far off, jittered per pixel and per frame: a thin mist (0.0012 a metre on the ground round the eye, a third of that 18 m higher, an eighth of it everywhere) scatters the sun's light where the shadow map says the sun reaches (dark behind trees, walls and characters, so the light shows as shafts) and a fifth as much of the sky's, mostly forward (Henyey-Greenstein, g 0.8: a glow round the sun), and dims what lies behind it. It lies 2.6 times as thick with the sun low and 2.5 times in the rain; the sun's part is gone at night and under a storm's overcast; the scripts' and the storms' light colour it. Off indoors, under water or any liquid, and in the modern underwater look. With modern exposure the picture adapts to the brighter glow (the near ground a little darker looking into the sun). `MAO_FOG=original|modern` for headless pictures (`MAO_FOG_DEBUG=1` the scattered light alone, `MAO_FOG_SCALE`, `MAO_FOG_FORWARD`, `MAO_FOG_SKY` to tune); `/setoption fog modern|original`
 - A player notices: a soft haze in the distance, a glow round a low sun, and the sunlight falling in shafts through tree crowns and past buildings at dawn and dusk; a thicker grey air in the rain
 - Where: `crates/mao-render/src/volume.wgsl`; `crates/mao-render/src/lib.rs` (`VolumeResources`, `fog_strength`, `Renderer::modern_fog`, `Renderer::draw`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-211` Footprints and splashes: the marks of walking on the ground and in the water
+
+- ADDITION, medium
+- Original: nobody leaves a mark where they walk, and the water shows nothing of anyone wading through it (no prints, no splash, no ring)
+- Client: under "Footprints and splashes: Modern" (the default; `Settings::modern_footprints`, `footprints.rs`), every body within 45 m of the eye (the own character, the others and the creatures; their feet each frame, their strides counted from frame to frame) leaves a mark every 0.75 m (scaled by the body's height against 1.8 m, from half to three times): on the open ground (the heightmap, the feet within 0.25 m of it) a print of a sole 0.32 by 0.14 m, left and right of the way in turn, laid over the ground's heights, darker on wet ground (the rain's or the snow's strength), fading over the last 15 s of its 40 (700 kept at most); in a snowy place (3 statels of snow or ice within 60 m: Penumbra's snow is meshes over the heightmap) on whatever the feet stand on, laid flat at the feet, a blue-grey shade. Wading (the feet under a water's surface, not lava, no deeper than 1.1 m for a body of 1.8 m) each stride leaves a ring on the surface spreading to 0.9 m over 1.4 s and throws 10 to 24 drops that fall back into it, more and further at a run; standing in the water, a slow ring every 2.6 s. Nothing indoors, or with the eye under water; a jump of more than 4 m in a frame (a teleport) leaves no trail. Drawn as the renderer's shells (blended), the rings and drops dimmed by night. `MAO_FOOTPRINTS=<seconds>[,<speed>[,<way>]]` for headless pictures (`MAO_FOOTPRINTS_Z`, `MAO_FOOTPRINTS_WET`, `MAO_FOOTPRINTS_FIND`); `/setoption footprints modern|original`
+- A player notices: trails of footprints behind everyone crossing the sand, the grass and the snow, slowly fading; splashes and spreading rings round anyone wading through a river or a canal
+- Where: `crates/mao-client/src/footprints.rs`; `crates/mao-client/src/net.rs` (`load_area_with`); `crates/mao-client/src/main.rs`; `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music

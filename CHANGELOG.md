@@ -67,6 +67,15 @@ stands in its way. It lies thicker in the morning, the evening and the rain, and
 
 Checked in offline pictures only, not yet in a played game, and its cost on the frame rate is not measured yet.
 
+### Footprints and splashes
+
+Walking now leaves its marks (Settings and the launcher: "Footprints and splashes", Modern by default; Original leaves
+none, as the original game does). Everyone crossing the open ground, the characters and the creatures alike, leaves a
+trail of footprints that fades after a while, darker in the rain and blue-grey in Penumbra's snow; wading through
+water throws up splashes and leaves rings spreading on the surface, more of them at a run.
+
+Checked in offline pictures only, not yet in a played game.
+
 ## 0.1.20 (2026-12-05)
 
 The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the

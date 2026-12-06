@@ -750,6 +750,58 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         breath.particles(scene.daylight, &mut scene.particles);
         eprintln!("breath: {} puffs", scene.particles.len() - before);
     }
+    // `MAO_FOOTPRINTS=<seconds>[,<metres a second>[,<way in degrees from +x>]]`: the footprints and splashes (`footprints.rs`)
+    // of a walker that has gone that long at that speed (1.4 by default) along that way (across the view, to the right, by
+    // default), ending at the camera's target, as they stand then; `MAO_FOOTPRINTS_WET=<0..1>` the ground's wetness.
+    if let Some(v) = std::env::var("MAO_FOOTPRINTS").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse::<f32>().ok()).collect::<Vec<f32>>()) {
+        let (seconds, speed) = (v.first().copied().unwrap_or(10.0), v.get(1).copied().unwrap_or(1.4));
+        // (`MAO_FOOTPRINTS_Z=<metres>`: the feet at that height, standing on a mesh, not on the heightmap)
+        let feet_z = std::env::var("MAO_FOOTPRINTS_Z").ok().and_then(|z| z.parse::<f32>().ok());
+        let (eye, target) = (camera.eye(), camera.target);
+        let forward = (target - eye).normalize_or_zero();
+        let way = match v.get(2) {
+            Some(d) => mao_render::glam::Vec3::new(d.to_radians().cos(), d.to_radians().sin(), 0.0),
+            None => forward.cross(mao_render::glam::Vec3::Z).normalize_or(mao_render::glam::Vec3::X),
+        };
+        let terrain = crate::footprints::preview_ground();
+        let ground = |x: f32, y: f32| terrain.as_ref().map(|t| t.height_at(x, y, t.height_scale));
+        let water = |p: [f32; 3]| crate::footprints::water_at(p);
+        let wet = std::env::var("MAO_FOOTPRINTS_WET").ok().and_then(|w| w.parse::<f32>().ok()).unwrap_or(0.0);
+        let spots = crate::footprints::snow_spots();
+        let input = crate::footprints::Input { on: true, eye, forward, light: scene.daylight, wet, ground: &ground, water: &water, snow: &spots };
+        let mut prints = crate::footprints::Footprints::default();
+        let frames = ((seconds.max(0.0) * 60.0) as usize).max(1);
+        for k in 0..=frames {
+            // (the feet on the ground under the way, or on the water's bed)
+            let at = target - way * (speed * (frames - k) as f32 / 60.0);
+            let z = feet_z.unwrap_or_else(|| ground(at.x, at.y).unwrap_or(target.z));
+            prints.step(&[crate::footprints::Foot { who: 1, at: [at.x, at.y, z], height: 1.8 }], &input, 1.0 / 60.0);
+        }
+        // (`MAO_FOOTPRINTS_FIND=<metres>`: the nearest water to wade in within that far of the target, a surface 0.3 to 1 m
+        // over the heightmap, told in the log)
+        if let Some(reach) = std::env::var("MAO_FOOTPRINTS_FIND").ok().and_then(|r| r.parse::<f32>().ok()) {
+            let mut best: Option<(f32, f32, f32, f32, f32)> = None;
+            let steps = (reach / 2.0) as i32;
+            for i in -steps..=steps {
+                for j in -steps..=steps {
+                    let (x, y) = (target.x + i as f32 * 2.0, target.y + j as f32 * 2.0);
+                    let Some(h) = ground(x, y) else { continue };
+                    let Some(s) = water([x, y, h]) else { continue };
+                    let d = (i * i + j * j) as f32;
+                    if (0.3..1.0).contains(&(s - h)) && best.is_none_or(|b| d < b.0) {
+                        best = Some((d, x, y, h, s));
+                    }
+                }
+            }
+            eprintln!("footprints: water to wade in {:?} (x, y, the ground, the surface)", best.map(|b| (b.1, b.2, b.3, b.4)));
+        }
+        let shells = prints.shells(&input);
+        for (id, texture) in crate::footprints::sheets() {
+            renderer.add_sprite(&gpu, id, &texture);
+        }
+        eprintln!("footprints: {:?} prints, rings, drops (the heightmap at the target {:?}, a water's surface {:?})", prints.counts(), ground(target.x, target.y), water([target.x, target.y, target.z]));
+        scene.shells.extend(shells);
+    }
     // `MAO_SWAY=<metres a second>,<seconds>[,<way in degrees from +x>]`: the plants swaying in that wind at that time on
     // their clock, as under the "Modern" wind setting (`sway.rs`); without it they stand still, as the original's.
     if let Some(v) = std::env::var("MAO_SWAY").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse::<f32>().ok()).collect::<Vec<f32>>()) {
@@ -1066,6 +1118,8 @@ struct App {
     motes: crate::motes::Motes,
     /// The client's own breath in the cold (`breath.rs`).
     breath: crate::breath::Breath,
+    /// The client's own footprints and splashes (`footprints.rs`).
+    footprints: crate::footprints::Footprints,
     /// The wind in the plants (the "Modern" wind setting).
     sway: crate::sway::Sway,
     /// The client's own underwater look's silt and breath bubbles (`underwater.rs`).
@@ -1452,7 +1506,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), motes: Default::default(), breath: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), motes: Default::default(), breath: Default::default(), footprints: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -3559,6 +3613,47 @@ impl ApplicationHandler for App {
                             let input = crate::breath::Input { on, eye, heads: &heads, cold, wind: [wind[0], wind[1]], light: self.daylight };
                             self.breath.step(frame_time.min(0.5), &input);
                             self.breath.particles(self.daylight, &mut sparks);
+                        }
+                    }
+                    // (the client's own footprints and splashes: prints where the characters walk on the open ground, rings
+                    // and drops where they wade, outdoors with the eye out of the water; `footprints.rs`)
+                    {
+                        let eye = w.camera.eye();
+                        let on = self.settings.modern_footprints && self.ground.is_some() && water_medium(eye).is_none();
+                        if on || self.footprints.active() {
+                            let follow = self.follow_shift;
+                            let feet: Vec<crate::footprints::Foot> = self
+                                .casters
+                                .iter()
+                                .map(|c| {
+                                    let by = if c.own { follow } else { [0.0; 3] };
+                                    let at = [c.translation[0] + by[0], c.translation[1] + by[1], c.translation[2] + by[2]];
+                                    crate::footprints::Foot { who: if c.own { u32::MAX } else { c.id }, at, height: c.size.top }
+                                })
+                                .collect();
+                            let height = self.ground.as_ref().map(|(t, o)| (t.clone(), *o));
+                            let ground = |x: f32, y: f32| height.as_ref().map(|(t, o)| t.height_at(x, y, t.height_scale) + o);
+                            let water = |p: [f32; 3]| crate::footprints::water_at(p);
+                            let weather = crate::storms::Weather::of(&self.environment.weather);
+                            let spots = crate::footprints::snow_spots();
+                            let input = crate::footprints::Input {
+                                on,
+                                eye,
+                                forward: (w.camera.target - eye).normalize_or_zero(),
+                                light: self.daylight,
+                                wet: weather.rain.max(weather.snow),
+                                ground: &ground,
+                                water: &water,
+                                snow: &spots,
+                            };
+                            self.footprints.step(&feet, &input, frame_time.min(0.5));
+                            let marks = self.footprints.shells(&input);
+                            if !marks.is_empty() && !w.renderer.has_sprite(crate::footprints::PRINT_SHEET) {
+                                for (id, texture) in crate::footprints::sheets() {
+                                    w.renderer.add_sprite(&w.gpu, id, &texture);
+                                }
+                            }
+                            shells.extend(marks);
                         }
                     }
                     // (the client's own underwater look: silt round the eye under a water surface, and the breath bubbles

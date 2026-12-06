@@ -900,6 +900,9 @@ impl Dialog {
                 ui.label("Mist and light shafts");
                 ui.radio_value(&mut self.settings.modern_fog, true, "Modern").on_hover_text("A thin mist lies in the low ground, thicker in the mornings, evenings and rain; where the sun reaches it, it glows, and the shadows of trees and buildings cut dark shafts through it. Costs some speed.");
                 ui.radio_value(&mut self.settings.modern_fog, false, "Original").on_hover_text("The original game's air: the distance fog alone, no mist and no shafts of light.");
+                ui.label("Footprints and splashes");
+                ui.radio_value(&mut self.settings.modern_footprints, true, "Modern").on_hover_text("Footprints left behind on the open ground, darker in the rain and the snow and fading after a while, and splashes and spreading rings where the characters wade through water.");
+                ui.radio_value(&mut self.settings.modern_footprints, false, "Original").on_hover_text("The original game's ground and water: no marks of anyone walking.");
             });
             ui.add(egui::Slider::new(&mut self.settings.lightning_flash, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text("Lightning flashes")).on_hover_text("How strong the lightning's flashes are, in the world and in the clouds. At 0% the bolts still show, with no flash.");
             ui.checkbox(&mut self.settings.soft_flashes, "Soft lightning flashes").on_hover_text("Each strike's light rises and falls once, softly, instead of flickering.");

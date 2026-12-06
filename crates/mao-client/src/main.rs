@@ -65,6 +65,7 @@ mod bareskin;
 mod meshswap;
 mod confetti;
 mod motes;
+mod footprints;
 mod loading;
 mod whiteout;
 mod missionlog;
@@ -1901,6 +1902,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 *STATEL_EFFECTS.lock().unwrap() = statel_effects(game, &db, number);
                 *PREVIEW_LAMPS.lock().unwrap() = lamps::lights(game, &db, number);
                 breath::note_playfield(game, &db, number);
+                footprints::note_preview(&db, number);
+                footprints::note_playfield(game, &db, number);
             }
             if std::env::var_os("MAO_NO_PROPS").is_none() {
                 if model.instances.is_empty() {
