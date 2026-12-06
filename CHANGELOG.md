@@ -50,9 +50,16 @@ original does). Lit windows, signs and lightning shine past white with a soft gl
 view adapts like an eye: a dark room brightens a little after a moment, a sunlit plain is toned down a touch, and the
 brightest light rolls off to white instead of clipping. By day the world looks much as before.
 
+### Effect lights
+
+Glowing effects now light what is round them (Settings and the launcher: "Effect lights", Modern by default;
+Original keeps the original's effects, which light nothing). A campfire throws a warm, flickering pool on the ground
+and the stones round it, a nano program's glow lights the caster and the floor, and sparks light the walls near them,
+in their own colours; the light fades as an effect ends. It shows most at night and faintly by day.
+
 ### Not yet seen in a live game
 
-The storms, the wind and the bloom were checked in offline pictures only (rain, the four storms and snow, by day and night; trees
+The storms, the wind, the bloom and the effect lights were checked in offline pictures only (rain, the four storms and snow, by day and night; trees
 in a strong wind); how they play, how fast they draw and how the wind's gusts feel in a played game is not yet known.
 
 ## 0.1.19 (2026-12-05)

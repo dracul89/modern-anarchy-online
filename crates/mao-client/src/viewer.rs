@@ -407,6 +407,8 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     // `MAO_BLOOM=original|modern`: bright light's glow and the eye's adaptation (modern without; one picture is one frame, so
     // the eye is fully adapted to it)
     renderer.modern_bloom = std::env::var("MAO_BLOOM").ok().and_then(|v| crate::settings::modern_look(&v)).unwrap_or(true);
+    // `MAO_EFFECT_LIGHTS=original|modern`: the glowing effects' light on what is round them (modern without)
+    renderer.modern_effect_lights = std::env::var("MAO_EFFECT_LIGHTS").ok().and_then(|v| crate::settings::modern_look(&v)).unwrap_or(true);
     let decoding = std::time::Instant::now();
     textures.prefetch(model);
     profile!("[profile] textures decoded in {:?}", decoding.elapsed());
@@ -3523,6 +3525,7 @@ impl ApplicationHandler for App {
                 w.renderer.modern_lighting = self.settings.modern_lighting;
                 w.renderer.modern_underwater = self.settings.modern_underwater;
                 w.renderer.modern_bloom = self.settings.modern_bloom;
+                w.renderer.modern_effect_lights = self.settings.modern_effect_lights;
                 // (the options window's other choices, each as it changes: the shadow map made anew at its size, the
                 // textures uploaded from now on in blocks or plain, the wait for the monitor's refresh)
                 if self.applied_shadows != self.settings.shadows {

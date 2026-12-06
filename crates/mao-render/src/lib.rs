@@ -255,6 +255,150 @@ pub struct PointLight {
     pub strength: f32,
 }
 
+/// The most lights the glowing effects give a frame ([`Renderer::modern_effect_lights`]), of the [`MAX_LIGHTS`].
+pub const MAX_EFFECT_LIGHTS: usize = 12;
+/// The effects' sprites are gathered into cells this wide (metres), each cell one light.
+const EFFECT_CELL: f32 = 3.0;
+/// A cell's light: its strength per unit of glow (the light the sprites give off times their area, square metres), at most
+/// [`EFFECT_STRONGEST`]; its reach from [`EFFECT_REACH`] growing with the root of the glow, at most the second.
+const EFFECT_GAIN: f32 = 1.2;
+const EFFECT_STRONGEST: f32 = 2.2;
+const EFFECT_REACH: (f32, f32, f32) = (2.5, 2.2, 14.0);
+/// How fast a cell's light follows its sprites (seconds): up quickly, down a little slower, so it flickers as they do
+/// without jumping as a sprite crosses into the next cell.
+const EFFECT_RISE: f32 = 0.05;
+const EFFECT_FALL: f32 = 0.15;
+/// Effects farther than this from the eye light nothing (metres).
+const EFFECT_VIEW: f32 = 160.0;
+
+/// A cell of the glowing effects' sprites gathered: their glow (brightness times area), and the glow-weighted sums of
+/// their places and colours.
+#[derive(Clone, Copy, Debug, Default)]
+struct EffectCell {
+    glow: f32,
+    at: [f32; 3],
+    colour: [f32; 3],
+}
+
+/// The cells' lights as they were last frame (the client's own effect lights): a cell's place and colour, and its strength
+/// eased toward its sprites' ([`EFFECT_RISE`], [`EFFECT_FALL`]).
+#[derive(Default)]
+struct EffectGlow {
+    cells: HashMap<(i32, i32, i32), (PointLight, f32)>,
+    clock: Option<std::time::Instant>,
+}
+
+/// The glowing effects' sprites gathered by place (the client's own effect lights): every sprite added to the picture (not
+/// blended over it, not a puff of smoke or steam) within [`EFFECT_VIEW`] of the eye, in cells [`EFFECT_CELL`] wide. A
+/// sprite's light is its colour times its alpha times its sheet's (`sheet`: the light a sheet gives off, its colour times
+/// its alpha over its whole area; a soft dot's a fifth); a cell's glow is the sum of its sprites' brightest channel times
+/// their area, its place and colour those of its sprites weighted by it.
+fn effect_cells(particles: &[Particle], eye: Vec3, sheet: &dyn Fn(u16) -> [f32; 3]) -> HashMap<(i32, i32, i32), EffectCell> {
+    let mut cells: HashMap<(i32, i32, i32), EffectCell> = HashMap::new();
+    for p in particles {
+        if p.blended || p.puff.is_some() {
+            continue;
+        }
+        let at = Vec3::from(p.position);
+        if (at - eye).length() > EFFECT_VIEW {
+            continue;
+        }
+        let given = sheet(p.sprite);
+        let light = [0, 1, 2].map(|k| p.colour[k].max(0.0) * p.colour[3].clamp(0.0, 1.0) * given[k]);
+        let bright = light[0].max(light[1]).max(light[2]);
+        if bright < 0.005 {
+            continue;
+        }
+        let (right, up) = (Vec3::from(p.right).length(), Vec3::from(p.up).length());
+        let area = if right > 0.0 {
+            4.0 * right * up
+        } else if up > 0.0 {
+            p.size * 2.0 * up
+        } else {
+            p.size * if p.tall > 0.0 { p.tall } else { p.size }
+        };
+        let glow = bright * area.clamp(0.0, 16.0);
+        if glow <= 0.0 {
+            continue;
+        }
+        let key = ((at.x / EFFECT_CELL).floor() as i32, (at.y / EFFECT_CELL).floor() as i32, (at.z / EFFECT_CELL).floor() as i32);
+        let c = cells.entry(key).or_default();
+        c.glow += glow;
+        for k in 0..3 {
+            c.at[k] += p.position[k] * glow;
+            c.colour[k] += light[k] / bright * glow;
+        }
+    }
+    cells
+}
+
+/// A cell's light at the glow `glow`: its strength and its reach.
+fn effect_light_of(glow: f32) -> (f32, f32) {
+    let (least, per, most) = EFFECT_REACH;
+    ((glow * EFFECT_GAIN).min(EFFECT_STRONGEST), (least + per * glow.sqrt()).min(most))
+}
+
+impl EffectGlow {
+    /// This frame's effect lights from its sprites: each cell's strength eased from last frame's toward its sprites' own
+    /// (a cell with none fading out), the strongest for their distance first, at most `most`.
+    fn lights(&mut self, particles: &[Particle], eye: Vec3, most: usize, sheet: &dyn Fn(u16) -> [f32; 3]) -> Vec<PointLight> {
+        let now = std::time::Instant::now();
+        let dt = self.clock.map(|c| now.duration_since(c).as_secs_f32().min(0.5));
+        self.clock = Some(now);
+        let cells = effect_cells(particles, eye, sheet);
+        let mut next = HashMap::with_capacity(cells.len());
+        for (key, c) in &cells {
+            let at = Vec3::new(c.at[0], c.at[1], c.at[2]) / c.glow;
+            let colour = [c.colour[0] / c.glow, c.colour[1] / c.glow, c.colour[2] / c.glow];
+            let (strength, reach) = effect_light_of(c.glow);
+            let was = self.cells.get(key).map_or(0.0, |(_, s)| *s);
+            let eased = match dt {
+                Some(dt) => {
+                    let time = if strength > was { EFFECT_RISE } else { EFFECT_FALL };
+                    was + (strength - was) * (1.0 - (-dt / time).exp())
+                }
+                None => strength,
+            };
+            next.insert(*key, (PointLight { at, reach, colour, strength }, eased));
+        }
+        if let Some(dt) = dt {
+            for (key, (light, was)) in &self.cells {
+                if cells.contains_key(key) {
+                    continue;
+                }
+                let eased = was * (-dt / EFFECT_FALL).exp();
+                if eased > 0.01 {
+                    next.insert(*key, (*light, eased));
+                }
+            }
+        }
+        self.cells = next;
+        let mut lit: Vec<(f32, PointLight)> = self.cells.values().filter(|(_, s)| *s > 0.01).map(|(l, s)| (s / (1.0 + (l.at - eye).length() / 30.0), PointLight { strength: *s, ..*l })).collect();
+        lit.sort_by(|a, b| b.0.total_cmp(&a.0));
+        lit.into_iter().take(most).map(|(_, l)| l).collect()
+    }
+}
+
+/// The light a sprite sheet gives off when added to the picture: its colour times its alpha, averaged over its full-size
+/// image (a sixteenth of its pixels read).
+fn sheet_light(texture: &Texture) -> [f32; 3] {
+    let pixels = (texture.width * texture.height) as usize;
+    let image = &texture.rgba[..(pixels * 4).min(texture.rgba.len())];
+    let (mut sum, mut n) = ([0.0f32; 3], 0usize);
+    for px in image.chunks_exact(4).step_by(16) {
+        let a = px[3] as f32 / 255.0;
+        for k in 0..3 {
+            sum[k] += px[k] as f32 / 255.0 * a;
+        }
+        n += 1;
+    }
+    if n == 0 {
+        [0.33; 3]
+    } else {
+        sum.map(|v| v / n as f32)
+    }
+}
+
 /// The lamps that light a frame: those whose light reaches the eye's surroundings, the nearest first, at most
 /// [`MAX_LIGHTS`].
 pub fn nearest_lights(lights: &[PointLight], eye: Vec3, view: f32) -> Vec<PointLight> {
@@ -2032,6 +2176,9 @@ pub struct Renderer {
     previous_sway: Option<f32>,
     /// The sprite sheets uploaded so far, by number, as the bind group the particle pass uses, and the plain white one dots use.
     sprites: HashMap<u16, wgpu::BindGroup>,
+    /// The light each sprite sheet gives off when added to the picture: its colour times its alpha, averaged over it (the
+    /// client's own effect lights).
+    sprite_light: HashMap<u16, [f32; 3]>,
     sprite_layout: wgpu::BindGroupLayout,
     white_sprite: wgpu::BindGroup,
     shadow_view: wgpu::TextureView,
@@ -2100,6 +2247,11 @@ pub struct Renderer {
     /// part of the way (a dark place brightened, a glaring one toned down, slowly as eyes adapt). Off, the original's: the
     /// scene drawn straight into the target, clipped at white.
     pub modern_bloom: bool,
+    /// The client's own effect lights: the glowing effects (nano programs, fires, sparks, beams) light what is round them,
+    /// their light gathered from their sprites by place each frame ([`MAX_EFFECT_LIGHTS`] at most, with the lamps). Off, the
+    /// original's: an effect lights nothing.
+    pub modern_effect_lights: bool,
+    effect_glow: EffectGlow,
     post: PostResources,
     /// The depth copy's layouts and pipelines: for a depth of one sample a pixel, and of several.
     depth_copy: [(wgpu::BindGroupLayout, wgpu::RenderPipeline); 2],
@@ -2550,7 +2702,7 @@ impl Renderer {
         let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout, &noise);
         let vapour_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vapour"), size: std::mem::size_of::<VapourUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let post = PostResources::new(device, format);
-        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, modern_bloom: false, post }
+        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_light: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, modern_bloom: false, modern_effect_lights: false, effect_glow: EffectGlow::default(), post }
     }
 
     /// Puts a model on the GPU. `texture` finds a texture by (type, instance).
@@ -2572,6 +2724,7 @@ impl Renderer {
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) }],
         });
         self.sprites.insert(id, bind);
+        self.sprite_light.insert(id, sheet_light(texture));
     }
 
     /// Whether the sprite sheet `id` is on the card.
@@ -3148,14 +3301,27 @@ impl Renderer {
         let backdrops_follow = medium.is_none() && scene.backdrops.iter().any(|b| !b.vertices.is_empty());
         // (the lamps nearest the eye whose light reaches within the view; outdoors they show as the day fades)
         let mut lights = [[0.0f32; 4]; MAX_LIGHTS * 2];
+        let lamp_share = if scene.interior { 1.0 } else { 1.0 - 0.85 * scene.daylight.clamp(0.0, 1.0) };
+        // (the client's own effect lights, `modern_effect_lights`: the glowing effects' light, first; by day outdoors half
+        // their night's, which the lamps' share would take down further, so it is given back)
+        let effects = if self.modern_effect_lights { {
+            let given = &self.sprite_light;
+            // (a soft dot gives off a fifth of its square; a sheet not on the card yet, a third of white)
+            let sheet = |id: u16| if id == NO_SPRITE { [0.2; 3] } else { given.get(&id).copied().unwrap_or([0.33; 3]) };
+            self.effect_glow.lights(&scene.particles, eye, MAX_EFFECT_LIGHTS, &sheet)
+        } } else { Vec::new() };
+        let day_effect = if scene.interior { 1.0 } else { 1.0 - 0.5 * scene.daylight.clamp(0.0, 1.0) } / lamp_share;
         let lamps = if self.modern_lighting { nearest_lights(&scene.lights, eye, scene.fog.1.min(400.0)) } else { Vec::new() };
+        let lamps: Vec<PointLight> = effects.iter().map(|l| PointLight { strength: l.strength * day_effect, ..*l }).chain(lamps).take(MAX_LIGHTS).collect();
         for (k, l) in lamps.iter().enumerate() {
             lights[2 * k] = [l.at.x, l.at.y, l.at.z, l.reach];
             lights[2 * k + 1] = [l.colour[0], l.colour[1], l.colour[2], l.strength];
         }
-        let lamp_share = if scene.interior { 1.0 } else { 1.0 - 0.85 * scene.daylight.clamp(0.0, 1.0) };
+        // (the room playfields' floor lowered for the lamps only under the modern lighting; the effects' light alone adds
+        // to the original's)
+        let any_lights = self.modern_lighting || !lamps.is_empty();
         let globals = Globals {
-            lighting: [lamps.len() as f32, scene.interior as u32 as f32, self.modern_lighting as u32 as f32, lamp_share],
+            lighting: [lamps.len() as f32, (scene.interior && self.modern_lighting) as u32 as f32, any_lights as u32 as f32, lamp_share],
             lights,
             water: medium.map_or([0.0; 4], |m| [m.surface + if scene.under_water { 0.2 } else { 0.0 }, 1.0, m.visibility.max(1.0), 0.2 + 0.8 * scene.daylight.clamp(0.0, 1.0)]),
             medium: medium.map_or([0.0; 4], |m| {
@@ -4031,6 +4197,31 @@ fn upload_texture(gpu: &Gpu, t: &Texture) -> wgpu::TextureView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The effect lights: added sprites near one another make one light at their middle, coloured by them and their sheet;
+    /// smoke, blended sprites and far ones make none; the light eases out over frames once its sprites are gone.
+    #[test]
+    fn glowing_sprites_make_a_light_and_smoke_does_not() {
+        let fire = |x: f32| Particle::dot([x, 0.5, 1.0], 1.0, [1.0, 0.5, 0.0, 1.0]);
+        let mut smoke = Particle::dot([0.5, 0.5, 1.0], 4.0, [1.0; 4]);
+        smoke.blended = true;
+        let far = Particle::dot([1000.0, 0.0, 0.0], 4.0, [1.0; 4]);
+        let sheet = |_: u16| [0.5, 0.5, 0.5];
+        let cells = effect_cells(&[fire(0.2), fire(0.8), smoke, far], Vec3::ZERO, &sheet);
+        assert_eq!(cells.len(), 1);
+        let c = cells.values().next().unwrap();
+        assert!((c.glow - 1.0).abs() < 1.0e-4, "{}", c.glow);
+        assert!((c.at[0] / c.glow - 0.5).abs() < 1.0e-4);
+        assert!((c.colour[1] / c.glow - 0.5).abs() < 1.0e-4 && c.colour[2].abs() < 1.0e-6);
+        let mut glow = EffectGlow::default();
+        let lit = glow.lights(&[fire(0.2), fire(0.8)], Vec3::ZERO, 4, &sheet);
+        assert_eq!(lit.len(), 1);
+        assert!((lit[0].strength - effect_light_of(1.0).0).abs() < 1.0e-4);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let fading = glow.lights(&[], Vec3::ZERO, 4, &sheet);
+        assert_eq!(fading.len(), 1);
+        assert!(fading[0].strength < lit[0].strength && fading[0].strength > 0.0);
+    }
 
     /// A device for a test, and the test's turn with it: the tests that draw go one at a time. On a machine's software
     /// device (all a build machine has; `MAO_SOFTWARE_GPU=1` here) several devices drawing at once ended the test program
