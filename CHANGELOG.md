@@ -14,6 +14,14 @@ lag. The same goes for any other program that roots or stuns you: the client now
 server starts it on a character and when it ends, as the original does, so you stand still for as long as the server
 holds you.
 
+### Rooms' missing walls, and indoor light
+
+Some rooms were drawn with holes: the Phasefront Display's four walls were missing, so the dark showed between its
+pillars, and 52 places lost walls and floors in all, Alien Wrecked, the Crashed Kyr'Ozch Destroyer and the Pyramid of
+Home among them. The tiles that use the first picture of a room's set were laid but not drawn; they are now. Indoors the
+world is no longer lit by the outdoor sun and sky, which washed white floors and displays out flat: rooms are lit by
+their own ambient light and the light baked into them, as in the original.
+
 ### Faster storms, and quality presets that cover the modern looks
 
 A heavy downpour cost more than twice what clear weather does to draw: at 2560 by 1440 on a laptop-class graphics chip

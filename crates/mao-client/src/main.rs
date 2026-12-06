@@ -1931,6 +1931,8 @@ fn run(args: &[String]) -> Result<(), String> {
             // An interior or dungeon: the shell of its rooms, seen against the dark as the live view shows it.
             if let Some(shell) = load_room_shell(&db, number) {
                 viewer::PREVIEW_INTERIOR.store(true, std::sync::atomic::Ordering::Relaxed);
+                let base = mao_formats::playfield::load_anarchy(&db, number).and_then(|a| a.environment);
+                *viewer::PREVIEW_AMBIENT.lock().unwrap() = Some(environment::compute(&mao_formats::areas::load(&db, number), base.as_ref(), [0.0; 3], 1, 0.0, 1.0).ambient);
                 if model.instances.is_empty() {
                     let ground = model.parts.len();
                     model.instances.extend((0..ground).map(|i| (i, model::IDENTITY)));

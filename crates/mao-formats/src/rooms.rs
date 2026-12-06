@@ -622,9 +622,17 @@ impl Grid {
         Some((self.cells[i] & 0x7f, self.heights[i]))
     }
 
-    /// The texture of a tile value (none for 0, which is the default, and for values past the table).
+    /// The texture of a tile value: the palette's entry at the value, 0 included (`n3GroundRenderer_t::CreateDungeonRoom`
+    /// 0x10008563 gives each layer `palette[byte]` with no exception, FUN_10001c3b lays every tile that has vertices and
+    /// `VisualRoom_t::AddMaterial` 0x1006e916 draws every texture it is handed). Until 2026-12-06 a value of 0 was taken for
+    /// "none" and its tiles were laid but not drawn: the Phasefront Display (playfield 9041) lost its four walls and showed
+    /// the dark between its pillars, and 52 playfields lost 65,670 tiles in all (Alien Wrecked, the Crashed Kyr'Ozch
+    /// Destroyer and the Pyramid of Home most of their walls). None past the table, and none for an entry of 1: that is
+    /// the database's red "Error" picture (0xf6959:1), which the original would draw (it is a real texture), on the tiles
+    /// of three playfields (Profspecroom, the Alien Mind Room, a Jobe apartment) and on all of Pandemonium Judecca's, whose
+    /// palette is that one entry; left undrawn until a look at the original says those rooms show it.
     fn texture(&self, value: u8) -> Option<u32> {
-        self.palette.get(value as usize).copied().filter(|&t| value != 0 && t > 1)
+        self.palette.get(value as usize).copied().filter(|&t| t > 1)
     }
 
     /// The cell's texture layers.
