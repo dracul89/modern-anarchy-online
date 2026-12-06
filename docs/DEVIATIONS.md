@@ -9868,7 +9868,7 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 
 - ADDITION, low
 - Original: not stated (100 fps is where the original stopped)
-- Client: frame limit (none, 60-240) with a lower background rate (30), shadow quality, monitor choice, four presets, upscaler steps
+- Client: frame limit (none, 60-240) with a lower background rate (30), shadow quality, monitor choice, four presets, upscaler steps. Since 2026-12-06 the presets also set the client's own looks that cost the most (`Preset::looks`): Low all original, Medium all but ambient occlusion and the mist modern, High and Ultra all modern (water, lamps, storms, bloom, effect lights, ambient occlusion, mist); the cheap looks stay as the player set them
 - A player notices: extra options
 - Where: `docs/CLIENT_UI.md:1462`
 - Decision: [x] keep  [ ] remove

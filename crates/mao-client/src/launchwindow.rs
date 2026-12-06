@@ -339,7 +339,8 @@ pub fn scale_name(scale: f32) -> String {
 pub const FRAME_LIMITS: [u32; 6] = [0, 60, 100, 120, 144, 240];
 pub const BACKGROUND_LIMITS: [u32; 4] = [0, 15, 30, 60];
 
-/// The quality presets: each sets the edges' smoothing, the shadows, the drawing scale and the two distances.
+/// The quality presets: each sets the edges' smoothing, the shadows, the drawing scale, the two distances and the client's
+/// own looks that cost the most (`Preset::looks`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
     Low,
@@ -371,14 +372,36 @@ impl Preset {
         }
     }
 
+    /// Which of the client's own looks that cost the card time the preset has modern (the rest, which cost next to nothing,
+    /// are left as the player set them). Measured 2026-12-06 at 2560 by 1440 on an integrated card (Radeon 8060S), each
+    /// look's time a frame with all the others modern: ambient occlusion 0.9 to 1.6 ms, the mist and light shafts 0.9 to
+    /// 1.4, bloom 0.9 to 1.2, the storms 1.5 to 1.8 in a downpour (after `storm_noise` was made one texture read), the lamps'
+    /// light, the effects' light and the water about 0.4 each. In the order: water, lighting, storms, bloom, effect
+    /// lights, ambient occlusion, mist.
+    fn looks(self) -> [bool; 7] {
+        match self {
+            Preset::Low => [false; 7],
+            Preset::Medium => [true, true, true, true, true, false, false],
+            Preset::High | Preset::Ultra => [true; 7],
+        }
+    }
+
+    fn looks_of(settings: &mut Settings) -> [&mut bool; 7] {
+        [&mut settings.modern_water, &mut settings.modern_lighting, &mut settings.modern_storms, &mut settings.modern_bloom, &mut settings.modern_effect_lights, &mut settings.modern_ao, &mut settings.modern_fog]
+    }
+
     pub fn apply(self, settings: &mut Settings) {
         (settings.antialiasing, settings.shadows, settings.render_scale, settings.view_distance, settings.char_distance) = self.values();
+        for (look, on) in Self::looks_of(settings).into_iter().zip(self.looks()) {
+            *look = on;
+        }
     }
 
     /// Whether the settings are the preset's.
     pub fn matches(self, settings: &Settings) -> bool {
         let (antialiasing, shadows, scale, view, characters) = self.values();
-        settings.antialiasing == antialiasing && settings.shadows == shadows && (settings.render_scale - scale).abs() < 0.005 && (settings.view_distance - view).abs() < 0.5 && (settings.char_distance - characters).abs() < 0.5
+        let looks = [settings.modern_water, settings.modern_lighting, settings.modern_storms, settings.modern_bloom, settings.modern_effect_lights, settings.modern_ao, settings.modern_fog];
+        settings.antialiasing == antialiasing && settings.shadows == shadows && (settings.render_scale - scale).abs() < 0.005 && (settings.view_distance - view).abs() < 0.5 && (settings.char_distance - characters).abs() < 0.5 && looks == self.looks()
     }
 }
 
@@ -813,7 +836,7 @@ impl Dialog {
             ui.strong("Quality");
             ui.horizontal(|ui| {
                 for preset in Preset::ALL {
-                    if ui.selectable_label(preset.matches(&self.settings), preset.name()).clicked() {
+                    if ui.selectable_label(preset.matches(&self.settings), preset.name()).on_hover_text("Sets the edges, the shadows, the drawing scale, the two distances and the modern looks that cost the most speed (water, lamps, storms, bloom, effect lights, ambient occlusion, mist): Low has them all original, Medium all but ambient occlusion and mist modern, High and Ultra all modern.").clicked() {
                         preset.apply(&mut self.settings);
                     }
                 }
@@ -1927,6 +1950,18 @@ mod tests {
         }
         Preset::Low.apply(&mut settings);
         assert_eq!((settings.antialiasing, settings.shadows), (mao_render::Antialiasing::Off, mao_render::Shadows::Off));
+        // (Low leaves the costly looks original, Medium the ambient occlusion and the mist only; the cheap ones as they were)
+        settings.modern_wind = false;
+        assert!(!settings.modern_ao && !settings.modern_fog && !settings.modern_bloom && !settings.modern_storms && !settings.modern_water);
+        Preset::Medium.apply(&mut settings);
+        assert!(!settings.modern_ao && !settings.modern_fog && settings.modern_bloom && settings.modern_storms && settings.modern_water && settings.modern_lighting && settings.modern_effect_lights);
+        assert!(!settings.modern_wind && settings.modern_footprints);
+        Preset::Ultra.apply(&mut settings);
+        assert!(settings.modern_ao && settings.modern_fog);
+        // (a look turned by hand: no preset is the settings' any more)
+        settings.modern_fog = false;
+        assert!(Preset::ALL.into_iter().all(|p| !p.matches(&settings)));
+        Preset::Low.apply(&mut settings);
         settings.view_distance = 1234.0;
         assert!(Preset::ALL.into_iter().all(|p| !p.matches(&settings)));
         assert_eq!(scale_name(0.77), "Ultra quality (77%)");

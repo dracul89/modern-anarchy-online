@@ -3413,7 +3413,7 @@ fn options_window(ctx: &egui::Context, open: &mut bool, rebinding: &mut Option<A
                     requests.preset = Some(preset);
                 }
             }
-            ui.label(egui::RichText::new("(each sets the edges, the shadows, the drawing scale and the two distances)").weak());
+            ui.label(egui::RichText::new("(each sets the edges, the shadows, the scale, the distances and the costliest modern looks)").weak());
         });
         ui.horizontal(|ui| {
             ui.label("Edges");

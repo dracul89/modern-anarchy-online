@@ -6,6 +6,23 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Faster storms, and quality presets that cover the modern looks
+
+A heavy downpour cost more than twice what clear weather does to draw: at 2560 by 1440 on a laptop-class graphics chip
+the frame went from about 5 ms to 11. Nearly all of that was the noise behind the storm's haze, its puddles and the
+cloud deck and its shadows, worked out afresh for every pixel. It is now read from a small texture instead, and the
+same downpour takes about 7 ms. The lava and toxic pools use the same noise and draw a little faster too. The haze's
+curtains, the puddles, the clouds and the lava's plates and streams keep their look, though they fall in different
+places than before.
+
+The Low, Medium, High and Ultra quality presets (the launcher's Visual page and the game's options window) now also set
+the modern looks that cost the most: water, the lamps' light, storms, bloom, the effects' light, ambient occlusion and
+the mist. Low has them all as the original, Medium has all of them modern but ambient occlusion and the mist, and High
+and Ultra have them all modern. The looks that cost next to nothing (wind, smoke, under water, lightning, lava and ice,
+fireflies and dust, breath, footprints, confetti) stay as you set them. Measured on the same chip at 2560 by 1440, with
+the others on: ambient occlusion and the mist cost about 1 to 1.5 ms a frame each, bloom about 1, the storms 1.5 to 2
+in a downpour, and the lamps, the effects' light and the water about 0.4 each.
+
 ## 0.1.21 (2026-12-06)
 
 A modern look for the world's liquids and air: lava, toxic pools and ice, mist and light shafts, fireflies, pollen,
