@@ -1307,6 +1307,7 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Where: `crates/mao-client/src/net.rs:9790`; `crates/mao-client/src/main.rs:600`; `crates/mao-client/src/main.rs:2584`; `crates/mao-client/src/blobshadow.rs:55`; `crates/mao-client/src/viewer.rs:1275`; `docs/CLIENT_UI.md:4010` and 2 more
 - Decision: [x] port  [ ] leave
 - Done (2026-11-18): the cylinders are gone: a character is met by the box of its posed vertices in the mesh's own axes (`BoundingBoxTargeting`, on by default), a built-in object by its mesh's triangles that face the line, and the line is cut at the first ground or surface (`picking.rs`; N3.dll `FineCollisionCheck`, `SetMousePos`). Not ported: the option's triangles for bodies, `IsVisible`, door leaves as they swing, and objects the server announces outside the playfield's table (they keep a post).
+- Done (2026-12-06): the box is the CAT mesh's alone, as the original's `VisualCATMesh_t::IsLineIntersecting` tests its skinned bounds; the head, a helmet, shoulder pads, a backpack and held weapons (meshes of their own) had made it reach over the head and out to the weapon, and clicks on the Shadowlands' portal statues past one's own shoulder took one's own character first (`blobshadow::Caster::new`'s `cat`, `Characters::cat_parts`). Test: `blobshadow::tests::the_box_is_the_bodys_alone`. Not tried live.
 
 #### `TGT-004` Attack key: can-attack check is partial
 
