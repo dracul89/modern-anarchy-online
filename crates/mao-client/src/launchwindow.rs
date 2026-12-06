@@ -880,6 +880,11 @@ impl Dialog {
                 ui.radio_value(&mut self.settings.modern_confetti, true, "Modern").on_hover_text("On New Year's Day and the game's anniversary (27 June), confetti and ticker tape fall over the cities' streets for the first minutes of every hour.");
                 ui.radio_value(&mut self.settings.modern_confetti, false, "Original").on_hover_text("The original game's streets: nothing of the kind falls. (/fxscript confetti still shows it.)");
             });
+            ui.horizontal(|ui| {
+                ui.label("Ambient occlusion");
+                ui.radio_value(&mut self.settings.modern_ao, true, "Modern").on_hover_text("Corners, creases, doorways and the ground under people and things are shaded by how much of the scene closes round them, so they sit in the world instead of floating on it. Costs a little speed.");
+                ui.radio_value(&mut self.settings.modern_ao, false, "Original").on_hover_text("The original game's picture: the light alone, no shading in corners or under things.");
+            });
             ui.add(egui::Slider::new(&mut self.settings.lightning_flash, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text("Lightning flashes")).on_hover_text("How strong the lightning's flashes are, in the world and in the clouds. At 0% the bolts still show, with no flash.");
             ui.checkbox(&mut self.settings.soft_flashes, "Soft lightning flashes").on_hover_text("Each strike's light rises and falls once, softly, instead of flickering.");
             ui.checkbox(&mut self.settings.lightning_shake, "Lightning shakes the view").on_hover_text("A strike near the character jolts the view, as in the original game.");

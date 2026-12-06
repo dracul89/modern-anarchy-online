@@ -1947,6 +1947,22 @@ checked by unit test, not on a real New Year's Day.
   `/fxscript confetti` still shows it
 - [ ] On 1 January or 27 June in a city: the parade comes on the hour for five minutes (set the computer's date to try)
 
+## Ambient occlusion (2026-12-06)
+
+Checked offline only, with `mao-client map <pf> --image` and `MAO_AO=original|modern` (a room of Clan interior 1180 at
+`MAO_CAMERA=202,170,4,7,3.9,0.3`; Omni-1 Trade 655 at `MAO_CAMERA=824,608,4,9,2.5,0.3` with `MAO_SKY=13`):
+`AnarchyReimagined/handoff/ambient-occlusion-before-after.png`. Every anti-aliasing (off, MSAA, TAA) with bloom on and
+off drew without errors offline.
+
+- [ ] In a room and a city street: wall-to-floor seams, corners and the feet of terminals and benches are darker; flat
+  floors and open ground are not darkened; no dark halos round characters against the far scene
+- [ ] Under TAA, walking and turning: the shading holds still (no crawling pattern or ghosting trails behind moving
+  characters); under MSAA and with anti-aliasing off it holds still too
+- [ ] Water, smoke, effects and glass in front of a shaded corner are not darkened by it
+- [ ] Far away (past about 120 m) the shading fades out; no line where it stops
+- [ ] The frame rate with it on is close to off (Settings: Original; `/setoption ao original`), at full and lower
+  drawing scales
+
 ## Effect lights (2026-12-05)
 
 Checked offline only, with `mao-client map <pf> --image`, `MAO_EFFECT_LIGHTS=original|modern` and the statels' effects

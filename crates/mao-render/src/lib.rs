@@ -1503,6 +1503,89 @@ const GLOW_GAIN: f32 = 1.5;
 const EYE_KEY: f32 = 0.09;
 const EYE_SHARE: f32 = 0.35;
 
+/// The client's own ambient occlusion: the world units around a point that shade it, how dark a point closed in on every
+/// side goes, and the distances over which it fades out (beyond the near scene its sampling grows coarse, and the fog has
+/// the far one).
+const AO_RADIUS: f32 = 2.0;
+const AO_STRENGTH: f32 = 4.0;
+const AO_FADE: (f32, f32) = (120.0, 300.0);
+/// The shading's own picture: the factor and each pixel's distance (`ao.wgsl`).
+const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+
+/// The client's own ambient occlusion (`ao.wgsl`): its pipelines, uniform and picture.
+struct AoResources {
+    shade_layout: wgpu::BindGroupLayout,
+    apply_layout: wgpu::BindGroupLayout,
+    shade: wgpu::RenderPipeline,
+    apply_pipeline_layout: wgpu::PipelineLayout,
+    shader: wgpu::ShaderModule,
+    /// The multiplying pass, one for each picture format and sample count it is laid over.
+    apply: HashMap<(wgpu::TextureFormat, u32), wgpu::RenderPipeline>,
+    buffer: wgpu::Buffer,
+    target: Option<((u32, u32), wgpu::TextureView)>,
+}
+
+impl AoResources {
+    fn new(device: &wgpu::Device) -> AoResources {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ao"), source: wgpu::ShaderSource::Wgsl(include_str!("ao.wgsl").into()) });
+        let texture = |binding: u32| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None };
+        let uniform = wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None };
+        let shade_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("ao"), entries: &[uniform, texture(1)] });
+        let apply_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("ao apply"), entries: &[uniform, texture(2)] });
+        let shade_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ao"), bind_group_layouts: &[Some(&shade_layout)], immediate_size: 0 });
+        let apply_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ao apply"), bind_group_layouts: &[Some(&apply_layout)], immediate_size: 0 });
+        let shade = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ao"),
+            layout: Some(&shade_pipeline_layout),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_full"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_shade"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: AO_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("ao"), size: 96, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        AoResources { shade_layout, apply_layout, shade, apply_pipeline_layout, shader, apply: HashMap::new(), buffer, target: None }
+    }
+
+    /// The picture for a frame of `size`, and the multiplying pass for a picture of `format` with `samples`.
+    fn ensure(&mut self, gpu: &Gpu, size: (u32, u32), format: wgpu::TextureFormat, samples: u32) {
+        if self.target.as_ref().is_none_or(|(s, _)| *s != size) {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("ao"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: AO_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            self.target = Some((size, texture.create_view(&wgpu::TextureViewDescriptor::default())));
+        }
+        if !self.apply.contains_key(&(format, samples)) {
+            // (the picture times the factor; its alpha kept)
+            let multiply = wgpu::BlendState {
+                color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::Src, operation: wgpu::BlendOperation::Add },
+                alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            };
+            let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("ao apply"),
+                layout: Some(&self.apply_pipeline_layout),
+                vertex: wgpu::VertexState { module: &self.shader, entry_point: Some("vs_full"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+                fragment: Some(wgpu::FragmentState { module: &self.shader, entry_point: Some("fs_apply"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(multiply), write_mask: wgpu::ColorWrites::ALL })] }),
+                multiview_mask: None,
+                cache: None,
+            });
+            self.apply.insert((format, samples), pipeline);
+        }
+    }
+}
+
 /// The client's own bloom and eye adaptation (`post.wgsl`): the passes' layout, sampler and pipelines, and what they draw into.
 struct PostResources {
     layout: wgpu::BindGroupLayout,
@@ -2278,6 +2361,10 @@ pub struct Renderer {
     /// their light gathered from their sprites by place each frame ([`MAX_EFFECT_LIGHTS`] at most, with the lamps). Off, the
     /// original's: an effect lights nothing.
     pub modern_effect_lights: bool,
+    /// The client's own ambient occlusion (`ao.wgsl`): corners, creases and the ground under things darkened by how much
+    /// of the scene closes round them, from the frame's depth after the opaque meshes. Off, the original's: the light alone.
+    pub modern_ao: bool,
+    ao: Option<AoResources>,
     effect_glow: EffectGlow,
     post: PostResources,
     /// The depth copy's layouts and pipelines: for a depth of one sample a pixel, and of several.
@@ -2729,7 +2816,7 @@ impl Renderer {
         let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout, &noise);
         let vapour_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vapour"), size: std::mem::size_of::<VapourUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let post = PostResources::new(device, format);
-        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_light: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, modern_bloom: false, modern_effect_lights: false, effect_glow: EffectGlow::default(), post }
+        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_light: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, modern_bloom: false, modern_effect_lights: false, modern_ao: false, ao: None, effect_glow: EffectGlow::default(), post }
     }
 
     /// Puts a model on the GPU. `texture` finds a texture by (type, instance).
@@ -3201,6 +3288,24 @@ impl Renderer {
     }
 
     /// Draws the scene into `target`, of `size` pixels.
+    /// The frame's depth copied to the plain texture the modern water, vapour and ambient occlusion read (`depthcopy.wgsl`).
+    fn copy_depth(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView, samples: u32) {
+        let many = samples > 1;
+        let (layout, pipeline) = &self.depth_copy[many as usize];
+        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("depth copy"), layout, entries: &[wgpu::BindGroupEntry { binding: many as u32, resource: wgpu::BindingResource::TextureView(depth) }] });
+        let mut copy = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("depth copy"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.liquid.depth.as_ref().unwrap().1, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store } })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        copy.set_pipeline(pipeline);
+        copy.set_bind_group(0, &bind, &[]);
+        copy.draw(0..3, 0..1);
+    }
+
     pub fn draw(&mut self, gpu: &Gpu, scene: &Scene, camera: &Camera, target: &wgpu::TextureView, size: (u32, u32)) {
         let mut clock = std::time::Instant::now();
         let mut times = [("render-setup", std::time::Duration::ZERO); 5];
@@ -3603,8 +3708,22 @@ impl Renderer {
         if copy_colour {
             self.liquid.ensure_screen(gpu, render_size, scene_format);
         }
-        if need_depth {
+        // (the client's ambient occlusion: after the opaque meshes the pass stops, the depth is copied, the shading is
+        // worked out from it (`ao.wgsl`) and laid over the picture, and the pass carries on)
+        let ao = self.modern_ao && !opaque.is_empty();
+        if need_depth || ao {
             self.liquid.ensure_depth(gpu, render_size);
+        }
+        if ao {
+            let resources = self.ao.get_or_insert_with(|| AoResources::new(&gpu.device));
+            resources.ensure(gpu, render_size, scene_format, samples);
+            let lens = 1.0 / camera.half_height.unwrap_or(1.0 / aspect.max(0.1));
+            let mut u: Vec<f32> = (view_proj * Mat4::from_translation(eye)).inverse().to_cols_array().to_vec();
+            // (the pattern turns each frame only where the anti-aliasing blends frames together)
+            let turn = if taa { (self.frame % 64) as f32 } else { 0.0 };
+            u.extend_from_slice(&[render_size.0 as f32, render_size.1 as f32, lens * render_size.1 as f32 * 0.5, turn]);
+            u.extend_from_slice(&[AO_RADIUS, AO_STRENGTH, AO_FADE.0, AO_FADE.1]);
+            gpu.queue.write_buffer(&resources.buffer, 0, bytemuck::cast_slice(&u));
         }
         let screen = self.liquid.screen.as_ref().filter(|_| copy_colour).map(|(_, view, blit)| (view, blit));
         // (the vapour's group: the depth copy, the noise and the frame's inverse)
@@ -3625,13 +3744,19 @@ impl Renderer {
             None
         };
         {
-            let (first_view, first_resolve, first_store) = match screen {
+            let (first_view, mut first_resolve, mut first_store) = match screen {
                 Some((copy, _)) if samples > 1 => (colour_view, Some(copy), wgpu::StoreOp::Store),
                 Some((copy, _)) => (copy, None, wgpu::StoreOp::Store),
                 // (carried on in the next pass, which resolves it)
                 None if split => (colour_view, None, wgpu::StoreOp::Store),
                 None => (colour_view, resolve, if resolve.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store }),
             };
+            // (with the ambient occlusion the first pass ends after the opaque meshes and its picture is kept; the pass after
+            // the shading resolves and stores it as the first would have)
+            let (resumed_resolve, resumed_store) = (first_resolve, first_store);
+            if ao {
+                (first_resolve, first_store) = (None, wgpu::StoreOp::Store);
+            }
             let mut attachments = vec![Some(wgpu::RenderPassColorAttachment {
                 view: first_view,
                 depth_slice: None,
@@ -3642,15 +3767,17 @@ impl Renderer {
                 attachments.push(Some(wgpu::RenderPassColorAttachment { view: &t.motion, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } }));
             }
             let depth_store = if taa { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
-            // (the pass after the split, when there is one: its attachments live as long as the pass)
+            // (the pass after the split, when there is one: its attachments live as long as the pass; and the one after the
+            // ambient occlusion)
             let mut later_attachments: Vec<Option<wgpu::RenderPassColorAttachment>> = Vec::new();
+            let mut resumed_attachments: Vec<Option<wgpu::RenderPassColorAttachment>> = Vec::new();
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene"),
                 color_attachments: &attachments,
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth,
                     // (kept for the anti-aliasing, which follows the camera's move by it where nothing moved of itself)
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: if split { wgpu::StoreOp::Store } else { depth_store } }),
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: if split || ao { wgpu::StoreOp::Store } else { depth_store } }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: stamp(!redraw_shadows),
@@ -3695,6 +3822,50 @@ impl Renderer {
             pass.set_bind_group(2, records_bind, &[]);
             pass.set_bind_group(3, &self.shadow_bind, &[]);
             calls += draw_runs(&mut pass, &opaque, first_opaque, true, &|p| Some((p.faces as u32, &pipes.mesh[p.faces as usize])));
+            if let Some(resources) = self.ao.as_ref().filter(|_| ao) {
+                drop(pass);
+                self.copy_depth(gpu, &mut encoder, depth, samples);
+                let copy = &self.liquid.depth.as_ref().unwrap().1;
+                let shaded = &resources.target.as_ref().unwrap().1;
+                let shade_bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("ao"),
+                    layout: &resources.shade_layout,
+                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: resources.buffer.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(copy) }],
+                });
+                let apply_bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("ao apply"), layout: &resources.apply_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: resources.buffer.as_entire_binding() }, wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(shaded) }] });
+                for (view, pipeline, bind, load) in [(shaded, &resources.shade, &shade_bind, wgpu::LoadOp::Clear(wgpu::Color::WHITE)), (first_view, &resources.apply[&(scene_format, samples)], &apply_bind, wgpu::LoadOp::Load)] {
+                    let mut ao_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("ao"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    ao_pass.set_pipeline(pipeline);
+                    ao_pass.set_bind_group(0, bind, &[]);
+                    ao_pass.draw(0..3, 0..1);
+                }
+                resumed_attachments.push(Some(wgpu::RenderPassColorAttachment { view: first_view, depth_slice: None, resolve_target: resumed_resolve, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: resumed_store } }));
+                if let Some(t) = taa_targets {
+                    resumed_attachments.push(Some(wgpu::RenderPassColorAttachment { view: &t.motion, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } }));
+                }
+                pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("scene after the shading"),
+                    color_attachments: &resumed_attachments,
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: depth,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: if split { wgpu::StoreOp::Store } else { depth_store } }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: stamp(false),
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_bind_group(0, &globals_bind, &[]);
+                pass.set_bind_group(2, records_bind, &[]);
+                pass.set_bind_group(3, &self.shadow_bind, &[]);
+            }
             calls += draw_runs(&mut pass, &translucent, first_translucent, false, &|p| Some((blend_number(p.uniform.blend) * 3 + p.faces as u32, blend_pipeline(pipes, p.uniform.blend, p.faces as usize))));
             if !scene.blobs.is_empty() {
                 let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("blobs"), contents: bytemuck::cast_slice(&scene.blobs), usage: wgpu::BufferUsages::VERTEX });
@@ -3737,20 +3908,7 @@ impl Renderer {
                 // water and vapour; the pass carries on (the multisampled target kept, or the copy blitted back).
                 drop(pass);
                 if need_depth {
-                    let many = samples > 1;
-                    let (layout, pipeline) = &self.depth_copy[many as usize];
-                    let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("depth copy"), layout, entries: &[wgpu::BindGroupEntry { binding: many as u32, resource: wgpu::BindingResource::TextureView(depth) }] });
-                    let mut copy = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("depth copy"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.liquid.depth.as_ref().unwrap().1, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store } })],
-                        depth_stencil_attachment: None,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-                    copy.set_pipeline(pipeline);
-                    copy.set_bind_group(0, &bind, &[]);
-                    copy.draw(0..3, 0..1);
+                    self.copy_depth(gpu, &mut encoder, depth, samples);
                 }
                 later_attachments.push(Some(wgpu::RenderPassColorAttachment {
                     view: if samples > 1 { colour_view } else { scene_target },
