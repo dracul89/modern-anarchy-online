@@ -44,8 +44,12 @@ pub struct Caster {
     /// The body's attractors by name and their frames on the posed body, row-vector matrices in the server's frame (Y up), for
     /// the effects attached to them (`effects::Locator::attractor`).
     pub attractors: Vec<(String, Matrix)>,
-    /// The box the posed vertices fill in the mesh's own axes, and what places that in the world: what the mouse meets
-    /// (`picking::Shape::Body`).
+    /// The box the posed vertices of the CAT mesh fill in the mesh's own axes, and what places that in the world: what the
+    /// mouse meets (`picking::Shape::Body`). The original's line test is the CAT mesh's own (`VisualCATMesh_t::
+    /// IsLineIntersecting`, randy31's skinned bounds of the body alone): the head, a helmet, shoulder pads, a backpack and
+    /// what the hands hold are meshes of their own and are not in it. With them in, a character's box reached up over its
+    /// head and out to its weapon, and a click past one's own shoulder on a statue in front took one's own character
+    /// (2026-12-06, the Shadowlands' portal statues).
     pub body: Body,
 }
 
@@ -116,18 +120,22 @@ fn transform(m: &Matrix, p: [f32; 3]) -> [f32; 3] {
 }
 
 impl Caster {
-    /// A character drawn as `parts` placed by `place` (each part's own matrix first).
-    pub fn new(parts: &[Part], place: &Matrix, own: bool) -> Caster {
+    /// A character drawn as `parts` placed by `place` (each part's own matrix first); the first `cat` of them are its CAT
+    /// mesh's, which make the box the mouse meets (all of them when that is 0 or more than there are).
+    pub fn new(parts: &[Part], place: &Matrix, own: bool, cat: usize) -> Caster {
+        let boxed = if cat == 0 || cat > parts.len() { parts.len() } else { cat };
         let (mut points, mut normals) = (Vec::new(), Vec::new());
         let mut surface = Surface::default();
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for part in parts {
+        for part in &parts[..boxed] {
             for v in &part.vertices {
                 let p = transform(&part.world, v.position);
                 for c in 0..3 {
                     (lo[c], hi[c]) = (lo[c].min(p[c]), hi[c].max(p[c]));
                 }
             }
+        }
+        for part in parts {
             let m = multiply(&part.world, place);
             let mut turn = m;
             turn[12] = 0.0;
@@ -306,11 +314,34 @@ mod tests {
         let part = Part { name: "body".into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex([-1.0, 0.0, -0.25]), vertex([1.0, 2.0, 0.25])], indices: Vec::new(), material: Default::default() };
         // (turned a quarter and stood at (10, 20, 5))
         let place: Matrix = [0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0, 20.0, 5.0, 1.0];
-        let caster = Caster::new(&[part], &place, false);
+        let caster = Caster::new(&[part], &place, false, 0);
         assert_eq!((caster.body.lo, caster.body.hi), ([-1.0, 0.0, -0.25], [1.0, 2.0, 0.25]));
         let moved = caster.shifted([1.0, 2.0, 3.0]);
         assert_eq!((moved.body.place[12], moved.body.place[13], moved.body.place[14]), (11.0, 22.0, 8.0));
         assert_eq!(moved.body.lo, caster.body.lo);
+    }
+
+    /// The box is the CAT mesh's alone (the first `cat` parts), as the original's `VisualCATMesh_t::IsLineIntersecting`
+    /// tests its skinned bounds: the head and the weapon hung on the body after it stay out of it, though they are drawn
+    /// and throw the shadow.
+    #[test]
+    fn the_box_is_the_bodys_alone() {
+        let vertex = |position: [f32; 3]| mao_formats::model::Vertex { position, ..Default::default() };
+        let part = |name: &str, a: [f32; 3], b: [f32; 3]| Part { name: name.into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex(a), vertex(b)], indices: Vec::new(), material: Default::default() };
+        let parts = [
+            part("body", [-0.4, 0.0, -0.2], [0.4, 1.5, 0.2]),
+            part("head", [-0.15, 1.5, -0.15], [0.15, 1.85, 0.15]),
+            part("rifle", [0.3, 1.0, 0.0], [0.4, 1.1, 1.2]),
+        ];
+        let caster = Caster::new(&parts, &mao_formats::model::IDENTITY, true, 1);
+        assert_eq!((caster.body.lo, caster.body.hi), ([-0.4, 0.0, -0.2], [0.4, 1.5, 0.2]));
+        // (every part is still in the drawn surface and the shadow's points)
+        assert_eq!(caster.surface.positions.len(), 6);
+        // (0, or a count past the parts: all of them, for a body whose CAT mesh is not known apart)
+        for cat in [0, 4] {
+            let all = Caster::new(&parts, &mao_formats::model::IDENTITY, true, cat);
+            assert_eq!((all.body.lo, all.body.hi), ([-0.4, 0.0, -0.2], [0.4, 1.85, 1.2]));
+        }
     }
 
     fn standing() -> Caster {

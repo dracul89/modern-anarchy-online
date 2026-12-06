@@ -10,9 +10,10 @@
 //! 0x10019452) and those it meets are kept, nearest first ([`on_line`]). **One's own character is one of them like any
 //! other**, and is left out only in the first person.
 //!
-//! **The shapes** ([`Shape`]). A character is met by the box its posed vertices fill in the mesh's own axes (the option
-//! `BoundingBoxTargeting`, on by default: randy31's `RCATMesh` line test, [`ray_box`]; the triangles of the option's
-//! other setting are not ported). A built-in object is met by the triangles of its mesh that face the line
+//! **The shapes** ([`Shape`]). A character is met by the box the posed vertices of its CAT mesh fill in the mesh's own
+//! axes (the option `BoundingBoxTargeting`, on by default: randy31's `RCATMesh` line test, [`ray_box`]; the triangles of
+//! the option's other setting are not ported). The body alone: the head, a helmet, shoulder pads, a backpack and what
+//! the hands hold are meshes of their own, outside the box (`blobshadow::Caster::new`). A built-in object is met by the triangles of its mesh that face the line
 //! ([`PickMesh::hit`], `VisualMesh_t::IsLineIntersecting`), at rest: an open door's leaves are where they hang closed.
 //! Anything whose mesh is not known here (an object the server announces that is not in the playfield's table) is
 //! still a [`Shape::Post`], the upright cylinder everything used to be.

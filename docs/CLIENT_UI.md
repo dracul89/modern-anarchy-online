@@ -6819,7 +6819,11 @@ what the port rests on was checked here in the decompile and the disassembly. Al
 4. **The shapes** (`n3VisualDynel_t::FineCollisionCheck` 0x10019452). There were no cylinders in the original:
    - a character is met by **the box its posed vertices fill in the mesh's own axes** (the option
      `BoundingBoxTargeting`, on by default; randy31's `RCATMesh` line test): the box turns with the body and follows
-     its animation (`Caster::body`, `picking::ray_box`);
+     its animation (`Caster::body`, `picking::ray_box`). It is the CAT mesh's box alone, its skinned bounds
+     (`VisualCATMesh_t::IsLineIntersecting`): the head, a helmet, shoulder pads, a backpack and what the hands hold
+     are meshes of their own and are not in it. Until 2026-12-06 the client's box took them in, so it reached over the
+     head and out to the weapon, and a click past one's own shoulder on a Shadowlands portal statue took one's own
+     character first (the user's log: `on the line [own, statue]`);
    - a built-in object (a terminal, a door, a booth, a city's controller) is met by **the triangles of its mesh that
      face the line**, part after part, the first one crossed (`PickMesh::hit`, `VisualMesh_t::IsLineIntersecting` and
      randy31's `IsRayIntersecting`). A test on the game's data holds a city's controller and its key machine to it.

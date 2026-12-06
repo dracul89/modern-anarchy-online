@@ -2144,3 +2144,9 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] Hover low over the round platform on the floor under it: that is "Platform 1" (as in the original, it can be pointed at; its use does nothing)
 - [ ] A shop booth and the doors of a Rubi-Ka mission are still easy to click (they are now met by their own shapes rather than a pillar)
 
+## Clicking past your own character (2026-12-06)
+
+- [ ] Stand close in front of a Shadowlands portal statue (a garden's "Passage to ...", a Statue of Transit) with the camera behind you, and right click the statue just over your own shoulder: the first click uses the statue (the game log's `click (right): on the line [...]` has the statue, not your own id, first)
+- [ ] The same with a rifle or a big weapon in your hands and with a backpack or shoulder pads on: the weapon and the pads are not clicked as you
+- [ ] Click your own body (the chest, the legs): it is still taken as you; your head and helmet are not (as in the original)
+- [ ] Other players and monsters are still easy to click by the body

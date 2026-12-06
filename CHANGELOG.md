@@ -76,6 +76,15 @@ water throws up splashes and leaves rings spreading on the surface, more of them
 
 Checked in offline pictures only, not yet in a played game.
 
+### Clicking past your own character
+
+A click on something just in front of you, past your own shoulder (the Shadowlands' portal statues, most often), now
+takes that thing, not your own character. Your character is pointed at by its body alone, as in the original game;
+until now its head, helmet, shoulder pads, backpack and weapon counted too, and its box reached over its head and out
+in front of it.
+
+Not yet tried in a played game.
+
 ## 0.1.20 (2026-12-05)
 
 The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the

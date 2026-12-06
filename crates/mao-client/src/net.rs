@@ -6404,6 +6404,9 @@ struct Characters {
     /// Each character's attractors on its last posed body, by name: frames in its local space (Y up, the body's scale
     /// applied), for the effects attached to them (`effects::Locator`).
     frames: std::collections::HashMap<u32, Vec<(String, model::Matrix)>>,
+    /// How many of each character's last parts are its CAT mesh's (the body, before the head and the worn meshes hung on
+    /// it): the box the mouse meets it by is theirs alone (`blobshadow::Caster::new`).
+    cat_parts: std::collections::HashMap<u32, usize>,
 }
 
 /// An NPC template and its CAT mesh and head (the creature or the vehicle body a character is drawn as).
@@ -7025,7 +7028,7 @@ impl Characters {
         let head_meshes = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).map(|(_, _, instance)| instance).collect();
         let head_races = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).map(|(_, name, instance)| (instance, crate::bareskin::race_of_head(name))).collect();
         let head_bodies = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).filter_map(|(_, name, instance)| Some((instance, crate::bareskin::body_of_head(name)?))).collect();
-        Ok(Characters { head_meshes, head_races, head_bodies, creature_body: None, build: 1, robe: 0, backwards: false, crawling: false, db, index, anims: Default::default(), ids: Default::default(), bodies: Default::default(), creatures: Default::default(), lying: Default::default(), mesh_templates: None, creature_anims: Default::default(), motions: Default::default(), segment: 0, stacks: Default::default(), anims_by_id: Default::default(), notes: Vec::new(), movement_keys: Default::default(), movement_handles: Default::default(), socials_started: Default::default(), social_loops: Default::default(), social_looping: false, swings_started: Default::default(), drawn: Default::default(), wielded: Default::default(), started: Instant::now(), props: Default::default(), statics: Default::default(), vehicles: Default::default(), frames: Default::default(), creature_fight: Default::default(), creature_fought: Default::default(), creature_last: Default::default() })
+        Ok(Characters { head_meshes, head_races, head_bodies, creature_body: None, build: 1, robe: 0, backwards: false, crawling: false, db, index, anims: Default::default(), ids: Default::default(), bodies: Default::default(), creatures: Default::default(), lying: Default::default(), mesh_templates: None, creature_anims: Default::default(), motions: Default::default(), segment: 0, stacks: Default::default(), anims_by_id: Default::default(), notes: Vec::new(), movement_keys: Default::default(), movement_handles: Default::default(), socials_started: Default::default(), social_loops: Default::default(), social_looping: false, swings_started: Default::default(), drawn: Default::default(), wielded: Default::default(), started: Instant::now(), props: Default::default(), statics: Default::default(), vehicles: Default::default(), frames: Default::default(), cat_parts: Default::default(), creature_fight: Default::default(), creature_fought: Default::default(), creature_last: Default::default() })
     }
 
     /// The parts of a machine's model (Y-up local space), loaded once.
@@ -7313,6 +7316,7 @@ impl Characters {
         // takes the one before off the head's place), so the template's own is not hung beside it: Arete's Pamela Borroel
         // showed her template's dark hair through her listed blonde head. (`vehicle_parts` has kept this rule.)
         let custom_head = gear.iter().any(|g| g.0 == mao_net::n3::HEAD_REPLACED || (g.0 == 0 && self.head_meshes.contains(&g.1)));
+        self.cat_parts.insert(id, parts.len());
         if let (Some(head), Some(attractor), false) = (head, mesh.attractor_named("Attractor01_head"), custom_head) {
             parts.extend(mesh.attach(&bones, attractor, head));
         }
@@ -7433,6 +7437,7 @@ impl Characters {
         }
         over_the_skin(&mut self.ids, &self.index, &mut parts, breed, sex, race_by_head(&self.head_races, gear).unwrap_or(1));
         let custom_head = gear.iter().any(|g| g.0 == mao_net::n3::HEAD_REPLACED || (g.0 == 0 && self.head_meshes.contains(&g.1)));
+        self.cat_parts.insert(id, parts.len());
         if let (Some(Some((_, head, _))), Some(attractor), false) = (self.bodies.get(&(breed, sex, self.build, self.robe)), mesh.attractor_named("Attractor01_head"), custom_head) {
             parts.extend(mesh.attach(&bones, attractor, head));
         }
@@ -7926,6 +7931,7 @@ impl Characters {
             }
         }
         over_the_skin(&mut self.ids, &self.index, &mut model.parts, breed, sex, race_by_head(&self.head_races, gear).unwrap_or(1));
+        self.cat_parts.insert(id, model.parts.len());
         if let (Some(a), false) = (attractor, custom_head) {
             model.parts.extend(body.attach(&bones, a, head));
         }
@@ -8143,8 +8149,8 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
     // (which parts are which character's, for the effects that tint a body: `Update::character_parts`)
     let mut ranges = Vec::new();
     // (`frames`: the body's attractors in its local space, carried by the caster in the server's frame for the effects on them)
-    fn push_character(model: &mut Model, casters: &mut Vec<crate::blobshadow::Caster>, ranges: &mut Vec<(u32, std::ops::Range<usize>)>, id: u32, parts: Vec<mao_formats::model::Part>, place: mao_formats::model::Matrix, own: bool, frames: Option<&Vec<(String, mao_formats::model::Matrix)>>) {
-        let mut caster = crate::blobshadow::Caster::new(&parts, &place, own);
+    fn push_character(model: &mut Model, casters: &mut Vec<crate::blobshadow::Caster>, ranges: &mut Vec<(u32, std::ops::Range<usize>)>, id: u32, parts: Vec<mao_formats::model::Part>, place: mao_formats::model::Matrix, own: bool, frames: Option<&Vec<(String, mao_formats::model::Matrix)>>, cat: Option<usize>) {
+        let mut caster = crate::blobshadow::Caster::new(&parts, &place, own, cat.unwrap_or(parts.len()));
         caster.id = id;
         let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
         caster.attractors = frames.map_or(Vec::new(), |f| f.iter().map(|(name, m)| (name.clone(), model::multiply(&model::multiply(m, &place), &swap))).collect());
@@ -8167,7 +8173,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
         if let Some(parts) = chars.creature_parts(id, template, mao_formats::appearance::Action::Idle, 0.0, 1.0, &look.textures, &look.clothes, None, Some(REMAINS_DEATH), None, &[]) {
             let k = look.scale as f32 / 100.0;
             let place = model::multiply(&[k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, 1.0], &model::multiply(&model::trs_matrix(*position, look.rotation, [1.0; 3]), &swap));
-            push_character(&mut model, &mut casters, &mut ranges, id, parts, place, false, chars.frames.get(&id));
+            push_character(&mut model, &mut casters, &mut ranges, id, parts, place, false, chars.frames.get(&id), chars.cat_parts.get(&id).copied());
         }
     }
     for (&id, &(position, _)) in &world.entities {
@@ -8206,7 +8212,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
                     }
                     None => place,
                 };
-                push_character(&mut model, &mut casters, &mut ranges, id, parts, place, id == world.own, chars.frames.get(&id));
+                push_character(&mut model, &mut casters, &mut ranges, id, parts, place, id == world.own, chars.frames.get(&id), chars.cat_parts.get(&id).copied());
                 continue;
             }
         }
@@ -8238,7 +8244,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
                     Some((_, scale)) => model::multiply(&craft_scale(scale), &place),
                     None => place,
                 };
-                push_character(&mut model, &mut casters, &mut ranges, id, parts, place, id == world.own, chars.frames.get(&id));
+                push_character(&mut model, &mut casters, &mut ranges, id, parts, place, id == world.own, chars.frames.get(&id), chars.cat_parts.get(&id).copied());
                 continue;
             }
         }
@@ -8312,7 +8318,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
                 }
             }
             if let Some(parts) = chars.parts(id, info.breed, info.sex, action, jumped, (id % 997) as f32 * 3.0, speed, scale, &info.textures, &info.clothes, &gear, social, swing, weapon, fighting, world.held_action(id), deform, vehicle) {
-                push_character(&mut model, &mut casters, &mut ranges, id, parts, place, id == world.own, chars.frames.get(&id));
+                push_character(&mut model, &mut casters, &mut ranges, id, parts, place, id == world.own, chars.frames.get(&id), chars.cat_parts.get(&id).copied());
                 continue;
             }
         }
@@ -13391,7 +13397,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     location: pending_location.take(),
                     labels: pending_labels.take(),
                     // (what the mouse can point at: `picking`. A built-in object by its mesh, a character by the box its
-                    // posed body fills, an announced object by the model it is drawn with; what has none here is an upright
+                    // posed CAT mesh fills (the body alone, not its head or what it wears or holds), an announced object by the model it is drawn with; what has none here is an upright
                     // post of its kind's size)
                     pickables: Some({
                         use crate::picking::{Pickable, Shape};
