@@ -10,6 +10,9 @@
 //! - **Splashes**: wading (the feet under a water's surface, not deeper than about the waist) each stride throws up a
 //!   spray of drops and leaves a ring on the surface spreading out and fading; standing in the water, a slow ring now and
 //!   then.
+//! - **Swimming** (deeper than wading, the body still up at the surface): each stroke leaves a wider ring on the surface,
+//!   so a swimmer draws a wake of rings behind; a fast swimmer throws up a little spray too; treading water, a slow ring
+//!   now and then. Under the surface (deeper still), nothing.
 //!
 //! The renderer's shells draw them (`mao_render::Shell`): the prints blended dark, the rings and drops lit by the day.
 //! Positions are the renderer's (world, Z up).
@@ -45,6 +48,10 @@ const SHOWN: f32 = 40.0;
 /// body 1.8 m high; deeper is swimming).
 const ON_GROUND: f32 = 0.25;
 const WADING: f32 = 1.1;
+/// Swimming: the feet deeper than wading, but no deeper than this under the surface (for a body 1.8 m high: its head is at
+/// the surface); deeper is under the water. A stroke's ring spreads this much wider than a wading stride's.
+const SWIMMING: f32 = 2.6;
+const STROKE_SPREAD: f32 = 1.5;
 /// A jump in a frame longer than this is a teleport, not a walk (metres).
 const JUMP: f32 = 4.0;
 /// A ring's life (seconds) and how far it spreads (metres, for a body 1.8 m high); standing in the water, one this often.
@@ -277,6 +284,27 @@ impl Footprints {
     /// A foot coming down at `p` going along `along`: a splash in the water, a print on the open ground, else nothing.
     #[allow(clippy::too_many_arguments)]
     fn mark(&mut self, p: Vec3, along: Vec2, left: bool, idle: bool, scale: f32, speed: f32, input: &Input) {
+        if let Some(surface) = (input.water)(p.to_array()).filter(|s| *s - p.z >= WADING * scale && *s - p.z < SWIMMING * scale) {
+            let at = Vec3::new(p.x, p.y, surface + 0.02);
+            if idle {
+                self.rings.push(Ring { at, age: 0.0, spread: RING_SPREAD * scale, strength: 0.45 });
+                return;
+            }
+            let run = smoothstep(1.5, 5.0, speed);
+            self.rings.push(Ring { at, age: 0.0, spread: STROKE_SPREAD * scale * (1.0 + 0.3 * run), strength: 0.8 });
+            // (a fast swimmer's arms throw up a little spray, low and forward)
+            let count = (8.0 * run) as usize;
+            for _ in 0..count {
+                let angle = self.random() * std::f32::consts::TAU;
+                let out = (0.3 + 0.8 * self.random()) * scale.sqrt();
+                let up = (0.8 + 1.0 * self.random()) * scale.sqrt();
+                let ahead = along * (0.6 + 0.8 * self.random());
+                let velocity = Vec3::new(angle.cos() * out + ahead.x, angle.sin() * out + ahead.y, up);
+                let size = (0.02 + 0.03 * self.random()) * scale.sqrt();
+                self.drops.push(Drop { at: at + Vec3::new(angle.cos(), angle.sin(), 0.0) * 0.25 * scale, velocity, floor: surface, size });
+            }
+            return;
+        }
         if let Some(surface) = (input.water)(p.to_array()).filter(|s| *s > p.z + 0.02 && *s - p.z < WADING * scale) {
             let at = Vec3::new(p.x, p.y, surface + 0.02);
             if idle {
@@ -471,9 +499,9 @@ mod tests {
     }
 
     /// Wading, each stride splashes: a ring on the surface and drops that fall back into it; no prints under the water.
-    /// Deeper than wading (swimming), nothing.
+    /// Swimming (deeper than wading), a wake of rings without spray at a slow pace; under the surface, nothing.
     #[test]
-    fn wading_splashes_and_swimming_does_not() {
+    fn wading_splashes_and_swimming_leaves_a_wake() {
         let mut f = Footprints::default();
         let mut i = input(&flat, &pond);
         i.eye = Vec3::new(103.0, 40.0, 12.0);
@@ -488,13 +516,39 @@ mod tests {
         assert_eq!(prints, 0);
         assert!(rings >= 1 && most >= 10, "{rings} {most}");
         assert!(f.drops.iter().all(|d| d.at.z > d.floor || d.velocity.z > 0.0));
-        let mut deep = Footprints::default();
+        let mut swim = Footprints::default();
         let mut x = 101.0;
         while x < 106.0 {
             x += 1.5 / 60.0;
-            deep.step(&[Foot { who: 7, at: [x, 50.0, 8.0], height: 1.8 }], &i, 1.0 / 60.0);
+            swim.step(&[Foot { who: 7, at: [x, 50.0, 8.0], height: 1.8 }], &i, 1.0 / 60.0);
         }
-        assert!(!deep.active());
+        let (prints, rings, drops) = swim.counts();
+        assert_eq!((prints, drops), (0, 0));
+        assert!(rings >= 1, "{rings}");
+        assert!(swim.rings.iter().all(|r| (r.at.z - 10.42).abs() < 1.0e-4 && r.spread > RING_SPREAD));
+        let mut under = Footprints::default();
+        let mut x = 101.0;
+        while x < 106.0 {
+            x += 1.5 / 60.0;
+            under.step(&[Foot { who: 7, at: [x, 50.0, 6.0], height: 1.8 }], &i, 1.0 / 60.0);
+        }
+        assert!(!under.active());
+    }
+
+    /// A fast swimmer throws up a little spray with each stroke.
+    #[test]
+    fn a_fast_swimmer_splashes() {
+        let mut f = Footprints::default();
+        let mut i = input(&flat, &pond);
+        i.eye = Vec3::new(103.0, 40.0, 12.0);
+        let mut x = 101.0;
+        let mut most = 0;
+        while x < 106.0 {
+            x += 5.0 / 60.0;
+            f.step(&[Foot { who: 7, at: [x, 50.0, 8.0], height: 1.8 }], &i, 1.0 / 60.0);
+            most = most.max(f.counts().2);
+        }
+        assert!(most >= 4, "{most}");
     }
 
     /// In a snowy place prints are left on what the feet stand on (the snow's meshes over the heightmap), flat at the

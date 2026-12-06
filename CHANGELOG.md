@@ -72,7 +72,8 @@ Checked in offline pictures only, not yet in a played game, and its cost on the 
 Walking now leaves its marks (Settings and the launcher: "Footprints and splashes", Modern by default; Original leaves
 none, as the original game does). Everyone crossing the open ground, the characters and the creatures alike, leaves a
 trail of footprints that fades after a while, darker in the rain and blue-grey in Penumbra's snow; wading through
-water throws up splashes and leaves rings spreading on the surface, more of them at a run.
+water throws up splashes and leaves rings spreading on the surface, more of them at a run; swimming leaves a wake of
+rings behind you, with a little spray when you swim fast.
 
 Checked in offline pictures only, not yet in a played game.
 
