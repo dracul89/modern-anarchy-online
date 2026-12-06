@@ -1006,6 +1006,18 @@ fn placed_statels(game: &str, db: &ResourceDatabase, playfield: u32) -> Option<V
     Some(statels)
 }
 
+/// A statel's own textures put on its mesh: each `(material, texture)` of its extras' first mask replaces the texture of
+/// that part (the original's `NewTextureData_t` stage, which counts the loaded mesh's simple meshes in order:
+/// DisplaySystem FUN_10071064, `asyncmesh.rs` `apply_textures`) with that texture of type 0xf6954. A stand-in from a file
+/// keeps its own picture: no texture of the database fits its layout.
+fn dress_with_overrides(parts: &mut [mao_formats::model::Part], overrides: &[(u32, u32)]) {
+    for (material, texture) in overrides {
+        if let Some(part) = parts.get_mut(*material as usize).filter(|p| !meshswap::is_stand_in(&p.material)) {
+            part.material.textures = vec![(0xf6954, *texture)];
+        }
+    }
+}
+
 /// [`add_props_with`]'s work on the placed statels.
 fn add_statels(db: &ResourceDatabase, model: &mut Model, statels: &[mao_formats::statels::Statel], animated: &mut Option<&mut Vec<AnimatedPart>>, part_mesh: &mut std::collections::HashMap<usize, u32>) {
     // Each mesh's parts go in once; a statel is an instance of each.
@@ -1076,12 +1088,7 @@ fn add_statels(db: &ResourceDatabase, model: &mut Model, statels: &[mao_formats:
             .entry((s.mesh, overrides.clone()))
             .or_insert_with(|| {
                 let (mut m, anims) = if split { load_model_animated(db, Id { kind: 0xf6951, instance: s.mesh }).ok()? } else { (load_model(db, Id { kind: 0xf6951, instance: s.mesh }).ok()?, Vec::new()) };
-                for (material, texture) in &overrides {
-                    // (a stand-in from a file keeps its own picture: no texture of the database fits its layout)
-                    if let Some(part) = m.parts.get_mut(*material as usize).filter(|p| !meshswap::is_stand_in(&p.material)) {
-                        part.material.textures = vec![(0xf6954, *texture)];
-                    }
-                }
+                dress_with_overrides(&mut m.parts, &overrides);
                 // (a plant's texture is cut out, see `Material::foliage`; it moves only by its mesh's own animation, as any mesh)
                 if plant_meshes.contains(&s.mesh) {
                     plants += 1;
@@ -1111,9 +1118,14 @@ fn add_statels(db: &ResourceDatabase, model: &mut Model, statels: &[mao_formats:
                 model.parts.extend(m.parts);
                 part_mesh.extend((start..model.parts.len()).map(|i| (i, s.mesh)));
                 let full = start..model.parts.len();
-                // The mesh's low-detail twin (type 0xf696a, the same instance), which the original's `LODManager` swaps in
-                // beyond a distance (`lodmanager.rs`): its parts go in uninstanced, drawn only in the full ones' place.
+                // The mesh's low-detail twin (type 0xf696a, the same instance), swapped in beyond a distance: its parts go in
+                // uninstanced, drawn only in the full ones' place. The original's statel shows either mesh with the statel's
+                // own textures (N3.dll FUN_100241ab: `SetMesh` of 0xf6951 or 0xf696a with the same list), so the twin wears
+                // them too, by its own parts' numbers. Until 2026-12-06 it wore the file's: Inferno's cliffs and fences turned
+                // into grey Nascense stone some eighty metres off, flat grey slabs over the dark rock (the user's "statics in
+                // Inferno are incomplete").
                 let low = load_model(db, Id { kind: 0xf696a, instance: s.mesh }).ok().filter(|m| !m.parts.is_empty()).map(|mut m| {
+                    dress_with_overrides(&mut m.parts, &overrides);
                     if plant_meshes.contains(&s.mesh) {
                         for part in &mut m.parts {
                             part.material.foliage = true;
@@ -2966,6 +2978,42 @@ mod generated_tests {
         let heights: Vec<f32> = under.map(|t| (t[0][1] + t[1][1] + t[2][1]) / 3.0).collect();
         super::set_generated(None);
         assert!(heights.iter().any(|h| (h - 52.0).abs() < 1.0), "floors under the character at {heights:?}");
+    }
+}
+
+#[cfg(test)]
+mod low_twin_texture_tests {
+    /// `MAO_GAME`: Inferno's cliff walls (`shadow_mountain_brink_wall_01`, mesh 209127) are statels that give each of their
+    /// mesh's three parts Inferno's dark rock (210252 and 206854, or 227090); the low-detail twin wears the same by its own
+    /// parts, as the original's `SetMesh` of either mesh with the statel's list, not the file's grey stone.
+    #[test]
+    fn a_statels_textures_go_on_its_low_detail_twin() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let game = game.to_string_lossy().into_owned();
+        let db = mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        let mut model = mao_formats::model::Model::default();
+        let part_mesh = crate::add_props(&game, &db, 4605, &mut model);
+        let file = crate::load_model(&db, mao_formats::resource::Id { kind: 0xf6951, instance: 209127 }).unwrap().parts;
+        let (mut checked, mut overridden) = (0, 0);
+        for (full, low) in &model.lod_groups {
+            if part_mesh.get(&full.start) != Some(&209127) {
+                continue;
+            }
+            let low = low.clone().expect("the cliff wall has a low-detail twin");
+            // (both meshes have three parts: each part the statel gives a texture of its own, the full mesh's differing from
+            // the file's, the twin's part of that number wears too; a part it leaves keeps each mesh's own)
+            let worn: Vec<_> = model.parts[low].iter().map(|p| p.material.textures.clone()).collect();
+            let full_worn: Vec<_> = model.parts[full.clone()].iter().map(|p| p.material.textures.clone()).collect();
+            assert_eq!((worn.len(), full_worn.len()), (3, 3));
+            for k in 0..3 {
+                if full_worn[k] != file[k].material.textures {
+                    assert_eq!(worn[k], full_worn[k], "part {k}");
+                    overridden += 1;
+                }
+            }
+            checked += 1;
+        }
+        assert!(checked > 0 && overridden > 0, "no cliff wall statels with textures of their own found in Inferno");
     }
 }
 
