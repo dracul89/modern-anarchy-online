@@ -165,6 +165,9 @@ fn fogged_by(colour: vec3<f32>, amount: f32) -> vec3<f32> {
 }
 
 @group(0) @binding(0) var<uniform> globals: Globals;
+// The storm noise's cells (`noise::cells`), for `storm_noise`.
+@group(0) @binding(1) var storm_cells: texture_2d<f32>;
+@group(0) @binding(2) var storm_cells_sampler: sampler;
 
 // ---- The client's own underwater look (`Renderer::modern_underwater`) ----
 //
@@ -331,16 +334,18 @@ fn storm_on() -> bool {
     return globals.storm.x > 0.001 || globals.storm.y > 0.001;
 }
 
-// Smooth noise 0..1 over whole-numbered cells, and three octaves of it.
+// Smooth noise 0..1 over whole-numbered cells, and three octaves of it. The cells' values are the storm noise's texels
+// (`noise::cells`, repeating every 256 cells): read with the linear filter at the cell's corner moved by the smoothed
+// fraction, one read blends the four corners as `mix(mix(a, b, u.x), mix(c, d, u.x), u.y)` would. (Until 2026-12-06 the
+// four corners were hashed here, per pixel: a storm's haze, cloud shadows, puddles and deck took 6 ms a frame at 2560
+// by 1440 on an integrated card.)
 fn storm_noise(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = p - i;
     let u = f * f * (3.0 - 2.0 * f);
-    let a = water_hash(i).x;
-    let b = water_hash(i + vec2<f32>(1.0, 0.0)).x;
-    let c = water_hash(i + vec2<f32>(0.0, 1.0)).x;
-    let d = water_hash(i + vec2<f32>(1.0, 1.0)).x;
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    // (the cell taken round the 256 first, so a far place keeps its precision)
+    let cell = i - 256.0 * floor(i / 256.0);
+    return textureSampleLevel(storm_cells, storm_cells_sampler, (cell + u + 0.5) / 256.0, 0.0).r;
 }
 
 fn storm_fbm(p: vec2<f32>) -> f32 {

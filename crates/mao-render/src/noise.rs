@@ -85,9 +85,40 @@ pub fn levels() -> Vec<(u32, Vec<u8>)> {
     out
 }
 
+/// The storm noise's cells (`storm_noise` in `globals.wgsl`): a side of `CELLS_SIDE` cells, each a random value 0..255
+/// (R8), the same hash as the shaders' `water_hash` of the cell's place. Read with the linear filter at a smoothed place in
+/// the cell, a texel gives the smooth value noise the shaders worked out from four hashes, in one read; the noise repeats
+/// every `CELLS_SIDE` cells, which its octaves' turns and sizes hide.
+pub const CELLS_SIDE: u32 = 256;
+
+pub fn cells() -> Vec<u8> {
+    let hash = |x: u32, y: u32| {
+        let mut v = [x.wrapping_mul(1664525).wrapping_add(1013904223), y.wrapping_mul(1664525).wrapping_add(1013904223)];
+        v[0] = v[0].wrapping_add(v[1].wrapping_mul(1664525));
+        v[1] = v[1].wrapping_add(v[0].wrapping_mul(1664525));
+        v = [v[0] ^ (v[0] >> 16), v[1] ^ (v[1] >> 16)];
+        v[0] = v[0].wrapping_add(v[1].wrapping_mul(1664525));
+        v[1] = v[1].wrapping_add(v[0].wrapping_mul(1664525));
+        v[0] ^= v[0] >> 16;
+        (v[0] >> 8) as f32 / 16777216.0
+    };
+    (0..CELLS_SIDE * CELLS_SIDE).map(|i| (hash(i % CELLS_SIDE, i / CELLS_SIDE) * 255.0).round() as u8).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The storm noise's cells spread over the whole range, evenly (each quarter of it about a quarter of them).
+    #[test]
+    fn the_storm_cells_spread_evenly() {
+        let cells = cells();
+        assert_eq!(cells.len(), (CELLS_SIDE * CELLS_SIDE) as usize);
+        for q in 0..4u32 {
+            let n = cells.iter().filter(|&&c| c as u32 / 64 == q).count() as f32 / cells.len() as f32;
+            assert!((n - 0.25).abs() < 0.01, "quarter {q}: {n}");
+        }
+    }
 
     #[test]
     fn the_noise_tiles_and_spans_its_range() {
