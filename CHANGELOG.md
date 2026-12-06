@@ -40,6 +40,16 @@ fireflies and the pollen stay away in rain, snow and storms, and only come where
 
 Checked in offline pictures only, not yet in a played game.
 
+### Lava, toxic liquid and ice
+
+Lava, toxic pools and ice have a look of their own now (Settings and the launcher: "Lava, toxic and ice", Modern by
+default; Original keeps the game's flat tinted sheets). Lava is a crust of dark rock plates with glowing cracks that
+open and close, molten rivers and pools flowing downhill, and a hot edge where it meets the bank; it glows through fog
+and lights the rocks round it. Toxic pools are a murky sludge with swirls, bubbles that swell and burst, an oily sheen
+and scum at the edge. Ice mirrors the sky, glints in the sun and glitters close up; the change to ice is a subtle one.
+
+Checked in offline pictures only, not yet in a played game.
+
 ## 0.1.20 (2026-12-05)
 
 The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the

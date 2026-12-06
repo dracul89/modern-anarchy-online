@@ -5,7 +5,8 @@ struct Part {
     model: mat4x4<f32>,
     colour: vec4<f32>,
     // x: 1 when the part has a texture (alpha-tested); y: 1 to ignore the
-    // texture's alpha; z: 1 to draw it without the area's fog (a mesh under the space effect); w: not used.
+    // texture's alpha; z: 1 to draw it without the area's fog (a mesh under the space effect); w: 1 when its texture is
+    // ice (the client's own ice, `ice_on`).
     flags: vec4<f32>,
     // Where the part was the last frame (its model matrix then), and x: 1 when it animates in ways the matrices don't show.
     previous_model: mat4x4<f32>,
@@ -212,8 +213,78 @@ fn fs_main_motion_show(in: VertexOut, @builtin(front_facing) front: bool) -> Sce
 // clamp brought them out as dark wedges, 2026-12-05.)
 const INDOOR_BASE: f32 = 0.8;
 
+// The client's own ice (`Renderer::modern_liquids`: `globals.detail.z` 1 outdoors, 2 in a playfield of rooms) on a part whose
+// texture is ice (`flags.w`): a glossy sheet. What is round it is mirrored by Fresnel (the sky outdoors, the light round it
+// in rooms), the light glints sharp off it, its body is a little bluer and lit through, and its grain glitters where the
+// light catches it, near the eye. `bent` is the normal tilted by the texture's own bumps ([`ice_normal`]).
+// `alpha` is the part's own (a see-through sheet of ice mirrors as much as a solid one: the mirror is added to it), and
+// `added` whether the original adds it to the picture (a sheen laid over ground that shows the ice): it is then drawn
+// blended (`Renderer::draw`), the original's sheen and the mirror laid over the ground under it by the mirror's share
+// (or more, so the colour stays within white).
+fn ice_on(colour: vec3<f32>, alpha: f32, added: bool, world: vec3<f32>, bent: vec3<f32>, sun: vec3<f32>, sun_colour: vec3<f32>, ambient: vec3<f32>, shadow: f32) -> vec4<f32> {
+    let to_eye = globals.eye.xyz - world;
+    let eye_distance = length(to_eye);
+    let v = to_eye / max(eye_distance, 1e-4);
+    let facing = clamp(dot(bent, v), 0.0, 1.0);
+    let fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+    let r = reflect(-v, bent);
+    var around = ambient * 1.15;
+    if globals.detail.z < 1.5 {
+        let t = clamp(abs(r.z), 0.0, 1.0) * 0.5 + 0.5;
+        var sky = mix(globals.horizon.rgb, globals.zenith.rgb, pow(t, 0.8)) * day();
+        if scripted() {
+            sky = shown_to_light(globals.horizon.rgb);
+        }
+        around = mix(ambient, sky, 0.75);
+    }
+    // (its body: a cold blue, and the light that comes through it from round about)
+    let body = colour * vec3<f32>(0.66, 0.8, 0.98) + ambient * vec3<f32>(0.02, 0.06, 0.12);
+    let mirror = fresnel * 0.85;
+    // (the light's glint: sharp, and a broad sheen)
+    let h = normalize(sun + v);
+    let nh = max(dot(bent, h), 0.0);
+    var shine = sun_colour * shadow * (pow(nh, 420.0) * 2.5 + pow(nh, 22.0) * 0.3);
+    // (the glitter: a few of its grains, each turned its own way, catching the light; near the eye only)
+    let near = 1.0 - smoothstep(8.0, 40.0, eye_distance);
+    if near > 0.0 {
+        let cell = floor(world * 9.0);
+        let g = water_hash(cell.xy + vec2<f32>(cell.z * 17.0, cell.z * 5.0));
+        let g2 = water_hash(cell.yx + vec2<f32>(cell.z * 3.0, 11.0));
+        let turned = normalize(bent + (vec3<f32>(g.x, g.y, g2.x) - vec3<f32>(0.5)) * 0.9);
+        let catch_ = pow(max(dot(turned, h), 0.0), 300.0) * step(0.6, g2.y);
+        shine = shine + sun_colour * shadow * catch_ * 6.0 * near;
+    }
+    if added {
+        // (the ground under it darkened and turned a little blue, as deep clear ice shows what is under it)
+        let deep = 0.42;
+        let over = (colour * alpha + ambient * vec3<f32>(0.02, 0.05, 0.1)) * (1.0 - mirror) + around * mirror + shine;
+        let share = max(mirror + deep * (1.0 - mirror), max(over.r, max(over.g, over.b)));
+        return vec4<f32>(over / max(share, 0.001), share);
+    }
+    // (blended as a whole: the body by its own alpha, the mirror and the glint over it)
+    let covered = max(alpha + mirror * (1.0 - alpha), clamp(max(shine.r, max(shine.g, shine.b)), 0.0, 1.0));
+    return vec4<f32>((body * alpha * (1.0 - mirror) + around * mirror + shine) / max(covered, 0.001), covered);
+}
+
+// A normal tilted by a texture's bumps: the slope of `bright` (the texture's brightness, as the screen's x and y step it) across
+// the surface, as a height `depth` metres for a brightness of 1 (the surface's gradient from the screen's derivatives).
+fn ice_normal(n: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>, bright: vec2<f32>, depth: f32) -> vec3<f32> {
+    let r1 = cross(dy, n);
+    let r2 = cross(n, dx);
+    let det = dot(dx, r1);
+    if abs(det) < 1e-12 {
+        return n;
+    }
+    let grad = sign(det) * (bright.x * r1 + bright.y * r2);
+    return normalize(abs(det) * n - grad * depth);
+}
+
 fn shade(in: VertexOut) -> vec4<f32> {
     let flags = parts[in.part].flags;
+    // (the surface's steps across the screen, for the modern ice's bumps)
+    let world_dx = dpdx(in.world);
+    let world_dy = dpdy(in.world);
+    var bright = 0.0;
     let blend = parts[in.part].blend;
     let tint = parts[in.part].tint;
     var base = parts[in.part].colour;
@@ -229,7 +300,8 @@ fn shade(in: VertexOut) -> vec4<f32> {
     if flags.x > 0.5 {
         let t = textureSampleBias(tex, samp, in.uv, globals.detail.x);
         if blend.x > 0.5 {
-            if t.a < max(blend.y, 0.02) {
+            // (the client's own ice added to the picture is kept where its texture is clear: its mirror shows there)
+            if t.a < max(blend.y, 0.02) && !(flags.w > 0.5 && globals.detail.z > 0.5 && blend.x > 1.5) {
                 discard;
             }
             alpha = alpha * t.a;
@@ -240,7 +312,9 @@ fn shade(in: VertexOut) -> vec4<f32> {
             baked = t.a;
         }
         base = vec4<f32>(base.rgb * t.rgb, 1.0);
+        bright = dot(t.rgb, vec3<f32>(0.3, 0.59, 0.11));
     }
+    let bright_steps = vec2<f32>(dpdx(bright), dpdy(bright));
     if blend.x > 0.5 {
         alpha = alpha * blend.z;
     }
@@ -258,7 +332,8 @@ fn shade(in: VertexOut) -> vec4<f32> {
     let sun = normalize(globals.light.xyz);
     // (under the scripts' light, one-sided as Direct3D's: their night light shines up from under the horizon and lights nothing)
     let facing = select(abs(dot(n, sun)), max(dot(n, sun), 0.0), scripted());
-    let diffuse = facing * shadow_at(in.world, n);
+    let shadow = shadow_at(in.world, n);
+    let diffuse = facing * shadow;
     let d = day();
     // The area's ambient light is added as the original's `AddAmbientLight` adds it: each channel at its maximum.
     var ambient = max(mix(vec3<f32>(0.34, 0.32, 0.30), vec3<f32>(0.60, 0.66, 0.76), n.z * 0.5 + 0.5) * d, globals.ambient.rgb);
@@ -322,6 +397,12 @@ fn shade(in: VertexOut) -> vec4<f32> {
             colour = rain_on(colour, in.world, seen, wet);
         }
         colour = mix(colour, globals.storm_haze.rgb * 1.2, sand_streams(in.world, seen));
+    }
+    // (the client's own ice, `ice_on`)
+    if flags.w > 0.5 && globals.detail.z > 0.5 {
+        let ice = ice_on(colour, alpha, blend.x > 1.5, in.world, ice_normal(seen, world_dx, world_dy, bright_steps, 0.025), sun, sun_colour, ambient, shadow);
+        colour = ice.rgb;
+        alpha = ice.a;
     }
     // The gathered fog (`VisualFog_t`: the area's fogs and the effect scripts' atmosphere) fades the distance into its
     // colour, linearly as Direct3D's did; with none the world is drawn clear to the far plane.

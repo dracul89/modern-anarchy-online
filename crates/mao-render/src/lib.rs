@@ -981,11 +981,18 @@ pub struct LiquidVertex {
     pub colour: [u8; 4],
 }
 
+/// Whether a part is ice for the modern ice ([`Renderer::modern_liquids`]): its texture is one of `ice`.
+fn is_ice(material: &mao_formats::model::Material, ice: &std::collections::HashSet<u32>) -> bool {
+    material.textures.first().is_some_and(|&(kind, instance)| kind == 0xf6954 && ice.contains(&instance))
+}
+
 /// The liquid surfaces on the card, sorted by layer: water (0), lava (1), toxic (2), the star water (3), the wide water
 /// (4); `ranges` are each layer's vertices.
 pub struct LiquidMesh {
     buffer: wgpu::Buffer,
     ranges: [std::ops::Range<u32>; 5],
+    /// The lava's and the toxic liquid's light points ([`hot_points`]): a place on the surface and its layer.
+    hot: Vec<(Vec3, u8)>,
 }
 
 impl LiquidMesh {
@@ -1000,8 +1007,69 @@ impl LiquidMesh {
             ranges[layer as usize] = start..vertices.len() as u32;
         }
         let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("liquid"), contents: bytemuck::cast_slice(&vertices), usage: wgpu::BufferUsages::VERTEX });
-        LiquidMesh { buffer, ranges }
+        LiquidMesh { buffer, ranges, hot: hot_points(surfaces) }
     }
+}
+
+/// The hot liquids' lights (the client's own lava and toxic liquid, [`Renderer::modern_liquids`]) are taken from points
+/// this far apart (metres) over their surfaces.
+const HOT_CELL: f32 = 8.0;
+/// The most of them lighting a frame, and how far from what the camera looks at they may be (metres).
+const HOT_LIGHTS: usize = 8;
+const HOT_VIEW: f32 = 80.0;
+
+/// The lava's (layer 1) and the toxic liquid's (layer 2) light points: one for each cell of a grid [`HOT_CELL`] wide that a
+/// surface covers (its place on the surface where the cell's middle falls in it), and each surface's middle (so a narrow
+/// one, or a falling sheet, has its own).
+fn hot_points(surfaces: &[mao_formats::liquid::Surface]) -> Vec<(Vec3, u8)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for s in surfaces.iter().filter(|s| matches!(s.layer, 1 | 2)) {
+        let [a, b, c] = s.points.map(Vec3::from);
+        let mut add = |p: Vec3| {
+            if seen.insert(((p.x / HOT_CELL).floor() as i32, (p.y / HOT_CELL).floor() as i32, s.layer)) {
+                out.push((p, s.layer));
+            }
+        };
+        add((a + b + c) / 3.0);
+        let (lo, hi) = (a.min(b).min(c), a.max(b).max(c));
+        let area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+        if area.abs() < 1e-4 {
+            continue;
+        }
+        for gx in (lo.x / HOT_CELL).floor() as i32..=(hi.x / HOT_CELL).floor() as i32 {
+            for gy in (lo.y / HOT_CELL).floor() as i32..=(hi.y / HOT_CELL).floor() as i32 {
+                let (x, y) = ((gx as f32 + 0.5) * HOT_CELL, (gy as f32 + 0.5) * HOT_CELL);
+                // (the cell's middle in the triangle, by its share of each corner)
+                let wb = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / area;
+                let wc = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / area;
+                let wa = 1.0 - wb - wc;
+                if wa >= 0.0 && wb >= 0.0 && wc >= 0.0 {
+                    add(a * wa + b * wb + c * wc);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The hot liquids' light this frame: the points nearest `near` (what the camera looks at: the player) within [`HOT_VIEW`], at most [`HOT_LIGHTS`], each a light
+/// a little over the surface. The lava's is orange and strong, flickering slowly as its heat pulses; the toxic liquid's a
+/// faint green glow.
+fn hot_lights(points: &[(Vec3, u8)], near: Vec3, seconds: f32) -> Vec<PointLight> {
+    let mut by: Vec<(f32, Vec3, u8)> = points.iter().map(|&(p, layer)| ((p - near).length(), p, layer)).filter(|(d, _, _)| *d < HOT_VIEW).collect();
+    by.sort_by(|a, b| a.0.total_cmp(&b.0));
+    by.into_iter()
+        .take(HOT_LIGHTS)
+        .map(|(_, p, layer)| {
+            let flicker = 0.85 + 0.15 * (seconds * 1.3 + p.x * 0.37 + p.y * 0.21).sin();
+            if layer == 1 {
+                PointLight { at: p + Vec3::Z * 1.2, reach: 12.0, colour: [1.0, 0.36, 0.07], strength: 1.7 * flicker }
+            } else {
+                PointLight { at: p + Vec3::Z * 0.8, reach: 6.0, colour: [0.45, 1.0, 0.12], strength: 0.5 * flicker }
+            }
+        })
+        .collect()
 }
 
 /// The water light: its colour, the way to it (world, Z up) and the scripts' specular intensity (`SpecularLightIntensity`).
@@ -1818,6 +1886,9 @@ struct ScenePipelines {
     water_modern: wgpu::RenderPipeline,
     /// The water's surface seen from below under the client's own underwater look (`fs_water_under`).
     water_under: wgpu::RenderPipeline,
+    /// The client's own lava and toxic liquid (`fs_lava_modern`, `fs_toxic_modern`).
+    lava_modern: wgpu::RenderPipeline,
+    toxic_modern: wgpu::RenderPipeline,
     vapour: wgpu::RenderPipeline,
     /// The shells, added and blended.
     shell_add: wgpu::RenderPipeline,
@@ -1981,6 +2052,8 @@ impl ScenePipelines {
         let liquid = liquid_like("liquid", wgpu::BlendState::ALPHA_BLENDING, "fs_liquid");
         let water_modern = liquid_like("modern water", wgpu::BlendState::ALPHA_BLENDING, "fs_water_modern");
         let water_under = liquid_like("water from below", wgpu::BlendState::ALPHA_BLENDING, "fs_water_under");
+        let lava_modern = liquid_like("modern lava", wgpu::BlendState::ALPHA_BLENDING, "fs_lava_modern");
+        let toxic_modern = liquid_like("modern toxic liquid", wgpu::BlendState::ALPHA_BLENDING, "fs_toxic_modern");
         let inverse = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::OneMinusSrcAlpha, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add };
         let liquid_inverse = liquid_like("liquid inverse", wgpu::BlendState { color: inverse, alpha: inverse }, "fs_liquid");
         // The blob shadows: coloured triangles blended over the ground, pulled a little toward the camera so they sit on it.
@@ -2138,7 +2211,7 @@ impl ScenePipelines {
                 cache: None,
             })
         };
-        ScenePipelines { mesh, mesh_blend, mesh_blend_no_z, mesh_add, mesh_add_no_z, sky, blit, water, liquid, liquid_inverse, blob, particle, particle_blend, water_modern, water_under, vapour, shell_add, shell_blend, backdrops, backdrop_points, backdrop_resolve, storm_clouds }
+        ScenePipelines { mesh, mesh_blend, mesh_blend_no_z, mesh_add, mesh_add_no_z, sky, blit, water, liquid, liquid_inverse, blob, particle, particle_blend, water_modern, water_under, lava_modern, toxic_modern, vapour, shell_add, shell_blend, backdrops, backdrop_points, backdrop_resolve, storm_clouds }
     }
 }
 
@@ -2376,6 +2449,13 @@ pub struct Renderer {
     /// The client's own ambient occlusion (`ao.wgsl`): corners, creases and the ground under things darkened by how much
     /// of the scene closes round them, from the frame's depth after the opaque meshes. Off, the original's: the light alone.
     pub modern_ao: bool,
+    /// The client's own lava, toxic liquid and ice (`fs_lava_modern`, `fs_toxic_modern`, `mesh.wgsl`'s `ice_on`): molten
+    /// rock with a cracked crust that lights the rock round it, a bubbling sludge, and glossy ice on the surfaces whose
+    /// texture is one of [`Renderer::ice_textures`]. Off, the original's: the lava and the toxic liquid as textured sheets,
+    /// the ice as any other surface.
+    pub modern_liquids: bool,
+    /// The textures (type 0xf6954 instances) that are ice, for the modern ice; given before the scene is made.
+    pub ice_textures: std::collections::HashSet<u32>,
     ao: Option<AoResources>,
     effect_glow: EffectGlow,
     post: PostResources,
@@ -2828,7 +2908,7 @@ impl Renderer {
         let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout, &noise);
         let vapour_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vapour"), size: std::mem::size_of::<VapourUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let post = PostResources::new(device, format);
-        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_light: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, modern_bloom: false, modern_effect_lights: false, modern_ao: false, ao: None, effect_glow: EffectGlow::default(), post }
+        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_light: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, modern_bloom: false, modern_effect_lights: false, modern_ao: false, modern_liquids: false, ice_textures: Default::default(), ao: None, effect_glow: EffectGlow::default(), post }
     }
 
     /// Puts a model on the GPU. `texture` finds a texture by (type, instance).
@@ -2921,7 +3001,7 @@ impl Renderer {
             let (center, radius) = ((wlo + whi) * 0.5, (whi - wlo).length() * 0.5);
             let d = part.material.diffuse;
             let material = &part.material;
-            let mut uniform = PartUniform { model: world, colour: [d[0], d[1], d[2], 1.0], flags: [view.is_some() as u32 as f32, (material.ignore_alpha as u32 + material.alpha_lights as u32) as f32, no_fog(material), 0.0], previous_model: world, motion: [0.0; 4], tint: NO_TINT, blend: blend_of(material), sway: [0.0; 4] };
+            let mut uniform = PartUniform { model: world, colour: [d[0], d[1], d[2], 1.0], flags: [view.is_some() as u32 as f32, (material.ignore_alpha as u32 + material.alpha_lights as u32) as f32, no_fog(material), is_ice(material, &self.ice_textures) as u32 as f32], previous_model: world, motion: [0.0; 4], tint: NO_TINT, blend: blend_of(material), sway: [0.0; 4] };
             blend_by_texture(&mut uniform, material, see_through);
             let bind = texture_bind(&gpu.device, &self.part_layout, &self.sampler, &self.white, &self.binds, key, view.as_ref());
             parts.push(GpuPart {
@@ -3114,6 +3194,7 @@ impl Renderer {
                 .collect()
         };
         let plant_box = &plant_box;
+        let ice = &self.ice_textures;
         let build = |slice: &[(usize, [f32; 16])]| -> Vec<GpuPart> {
             slice
                 .iter()
@@ -3133,7 +3214,7 @@ impl Renderer {
                     let (center, radius) = ((wlo + whi) * 0.5, (whi - wlo).length() * 0.5);
                     let d = model.parts[index].material.diffuse;
                     let material = &model.parts[index].material;
-                    let mut uniform = PartUniform { model: world, colour: [d[0], d[1], d[2], 1.0], flags: [view.is_some() as u32 as f32, (material.ignore_alpha as u32 + material.alpha_lights as u32) as f32, no_fog(material), 0.0], previous_model: world, motion: [0.0; 4], tint: NO_TINT, blend: blend_of(material), sway: [0.0; 4] };
+                    let mut uniform = PartUniform { model: world, colour: [d[0], d[1], d[2], 1.0], flags: [view.is_some() as u32 as f32, (material.ignore_alpha as u32 + material.alpha_lights as u32) as f32, no_fog(material), is_ice(material, ice) as u32 as f32], previous_model: world, motion: [0.0; 4], tint: NO_TINT, blend: blend_of(material), sway: [0.0; 4] };
                     blend_by_texture(&mut uniform, material, see_through);
                     if let Some(&(lo, hi)) = plant_box.get(&index) {
                         uniform.sway = sway_of(&model.parts[index].world, &world, lo, hi);
@@ -3456,7 +3537,12 @@ impl Renderer {
         } } else { Vec::new() };
         let day_effect = if scene.interior { 1.0 } else { 1.0 - 0.5 * scene.daylight.clamp(0.0, 1.0) } / lamp_share;
         let lamps = if self.modern_lighting { nearest_lights(&scene.lights, eye, scene.fog.1.min(400.0)) } else { Vec::new() };
-        let lamps: Vec<PointLight> = effects.iter().map(|l| PointLight { strength: l.strength * day_effect, ..*l }).chain(lamps).take(MAX_LIGHTS).collect();
+        // (the client's own lava and toxic liquid, `modern_liquids`: the light they give off, as the effects' by day)
+        let hot = match scene.liquid.as_ref().filter(|_| self.modern_liquids && !scene.under_water && medium.is_none()) {
+            Some(mesh) => hot_lights(&mesh.hot, camera.target, self.started.elapsed().as_secs_f32()),
+            None => Vec::new(),
+        };
+        let lamps: Vec<PointLight> = effects.iter().chain(&hot).map(|l| PointLight { strength: l.strength * day_effect, ..*l }).chain(lamps).take(MAX_LIGHTS).collect();
         for (k, l) in lamps.iter().enumerate() {
             lights[2 * k] = [l.at.x, l.at.y, l.at.z, l.reach];
             lights[2 * k + 1] = [l.colour[0], l.colour[1], l.colour[2], l.strength];
@@ -3485,7 +3571,7 @@ impl Renderer {
             view_proj: view_proj.to_cols_array(),
             current_vp: unjittered.to_cols_array(),
             previous_vp: previous_vp.to_cols_array(),
-            detail: [if self.mip_bias { mip_bias(scale) } else { 0.0 }, if self.modern_bloom { GLOW_GAIN } else { 0.0 }, 0.0, 0.0],
+            detail: [if self.mip_bias { mip_bias(scale) } else { 0.0 }, if self.modern_bloom { GLOW_GAIN } else { 0.0 }, if !self.modern_liquids { 0.0 } else if scene.interior { 2.0 } else { 1.0 }, 0.0],
             light_vp: light_vp.to_cols_array(),
             params: [(self.shadows && !scene.interior) as u32 as f32, texel, water.map_or(0.0, |w| w.level), water.is_some() as u32 as f32],
             rect: water.map_or([0.0; 4], |w| [w.min[0], w.min[1], w.max[0], w.max[1]]),
@@ -3713,9 +3799,11 @@ impl Renderer {
         // on (loading the multisampled target, or the picture itself, where no colour copy was taken).
         let modern_water = self.modern_water && !scene.under_water && scene.water_medium.filter(|_| self.modern_underwater).is_none() && scene.liquid.as_ref().is_some_and(|m| [0usize, 3, 4].iter().any(|&l| !m.ranges[l].is_empty()));
         let vapour = self.modern_vapour && scene.particles.iter().any(|p| p.puff.is_some());
+        // (the client's own lava and toxic liquid: drawn after the split too, their banks found from the depth copy)
+        let hot = self.modern_liquids && !scene.under_water && medium.is_none() && scene.liquid.as_ref().is_some_and(|m| !m.ranges[1].is_empty() || !m.ranges[2].is_empty());
         let refraction = !modern_water && medium.is_none() && self.refraction && scene.liquid.as_ref().is_some_and(|m| !m.ranges[0].is_empty());
         let copy_colour = refraction || modern_water;
-        let need_depth = modern_water || vapour;
+        let need_depth = modern_water || vapour || hot;
         let split = copy_colour || need_depth;
         if copy_colour {
             self.liquid.ensure_screen(gpu, render_size, scene_format);
@@ -3878,7 +3966,11 @@ impl Renderer {
                 pass.set_bind_group(2, records_bind, &[]);
                 pass.set_bind_group(3, &self.shadow_bind, &[]);
             }
-            calls += draw_runs(&mut pass, &translucent, first_translucent, false, &|p| Some((blend_number(p.uniform.blend) * 3 + p.faces as u32, blend_pipeline(pipes, p.uniform.blend, p.faces as usize))));
+            // (the client's own ice added to the picture is drawn blended: its shader lays the original's sheen and the
+            // mirror over the ground under it, `mesh.wgsl`'s `ice_on`)
+            let modern_ice = self.modern_liquids;
+            let shown = |p: &GpuPart| if modern_ice && p.uniform.flags[3] > 0.5 && p.uniform.blend[0] > 1.5 { [1.0, p.uniform.blend[1], p.uniform.blend[2], p.uniform.blend[3]] } else { p.uniform.blend };
+            calls += draw_runs(&mut pass, &translucent, first_translucent, false, &|p| Some((blend_number(shown(p)) * 3 + p.faces as u32, blend_pipeline(pipes, shown(p), p.faces as usize))));
             if !scene.blobs.is_empty() {
                 let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("blobs"), contents: bytemuck::cast_slice(&scene.blobs), usage: wgpu::BufferUsages::VERTEX });
                 pass.set_pipeline(&pipes.blob);
@@ -3894,7 +3986,7 @@ impl Renderer {
                 pass.set_vertex_buffer(0, mesh.buffer.slice(..));
                 for (layer, passes) in [(0usize, &[0u32, 1][..]), (3, &[0, 1]), (2, &[2, 3]), (1, &[5, 6]), (4, &[4])] {
                     let range = mesh.ranges[layer].clone();
-                    if range.is_empty() || modern_water && matches!(layer, 0 | 3 | 4) {
+                    if range.is_empty() || modern_water && matches!(layer, 0 | 3 | 4) || hot && matches!(layer, 1 | 2) {
                         continue;
                     }
                     // (the water seen from below under the client's own underwater look, in one pass with pass 8's uniform)
@@ -3950,6 +4042,18 @@ impl Renderer {
                     pass.set_pipeline(&pipes.blit);
                     pass.set_bind_group(0, blit, &[]);
                     pass.draw(0..3, 0..1);
+                }
+                if let Some(mesh) = scene.liquid.as_ref().filter(|_| hot) {
+                    // The client's own toxic liquid and lava, in the original's order.
+                    pass.set_bind_group(0, &globals_bind, &[]);
+                    pass.set_vertex_buffer(0, mesh.buffer.slice(..));
+                    pass.set_bind_group(1, &self.liquid.bind_screen, &[8 * LIQUID_PASS_STRIDE as u32]);
+                    for (layer, pipeline) in [(2usize, &pipes.toxic_modern), (1, &pipes.lava_modern)] {
+                        if !mesh.ranges[layer].is_empty() {
+                            pass.set_pipeline(pipeline);
+                            pass.draw(mesh.ranges[layer].clone(), 0..1);
+                        }
+                    }
                 }
                 if let Some(mesh) = scene.liquid.as_ref().filter(|_| copy_colour) {
                     pass.set_bind_group(0, &globals_bind, &[]);

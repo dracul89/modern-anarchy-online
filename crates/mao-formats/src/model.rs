@@ -117,6 +117,15 @@ pub fn is_foliage_name(name: &str) -> bool {
     lower.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| w.len() >= 3).any(|w| ENDS.iter().any(|e| w.ends_with(e)) || STARTS.iter().any(|s| w.starts_with(s)))
 }
 
+/// Whether a texture is ice, by its file name: a word of it `ice` or `iceberg` (`ice_ground`, `Ice_crack_frozen_river`,
+/// `iceberg_side_tile_chunky`, `big_ice_texture_for_roof_in_penubra`, `ice2`). The Shadowlands' frozen ground and bergs;
+/// not the creatures' "icy" skins nor the frozen trees.
+pub fn is_ice_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let stem = lower.rsplit_once('.').map_or(lower.as_str(), |(s, _)| s);
+    stem.split(|c: char| !c.is_ascii_alphabetic()).any(|w| w == "ice" || w == "iceberg")
+}
+
 /// Whether a triangle mesh's data is one of the occluder's bodies, by its name: the boxes a level designer put where a wall
 /// or a building hides what is behind it. randy31's `RTriMesh_t::Process` (0x10049554) tests the name's first five characters
 /// for `[OCC]` the first time it runs, keeps the answer in the mesh (+0x1be), and from then on returns before the mesh is
@@ -150,7 +159,17 @@ fn hidden_shown() -> bool {
 
 #[cfg(test)]
 mod foliage_tests {
-    use super::{is_foliage_name, is_hidden_name, is_occluder_name};
+    use super::{is_foliage_name, is_hidden_name, is_ice_name, is_occluder_name};
+
+    #[test]
+    fn ice_is_told_by_a_word_of_the_name() {
+        for name in ["ice_ground.png", "Ice_crack_frozen_river.png", "iceberg_side_tile_chunky.png", "big_ice_texture_for_roof_in_penubra.png", "ice2.png", "ice.png", "ice_crack_border_lars.png"] {
+            assert!(is_ice_name(name), "{name}");
+        }
+        for name in ["spider_shadowlands_icy.png", "penumbra_frozen_jungletrees_leaves.png", "office_floor.png", "dice.png", "slice_of_pie.png", "police_car.png"] {
+            assert!(!is_ice_name(name), "{name}");
+        }
+    }
 
     #[test]
     fn hidden_meshes_are_told_by_the_word_anywhere_in_lower_case() {
