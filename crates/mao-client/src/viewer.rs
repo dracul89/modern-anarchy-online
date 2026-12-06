@@ -941,9 +941,21 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     let radius = scene.radius;
     // (`MAO_BENCH=<frames>`: the frame drawn that many times first, and the card's time for it printed: the median of what
     // the renderer's timestamps measured)
+    // (`MAO_BENCH_PAN=<yaw>[,<dx>,<dy>]`: each frame turns the camera by that much and moves its target, so the picture is
+    // taken in motion: what the temporal anti-aliasing and FSR 3 leave behind things that move)
+    let pan: Vec<f32> = std::env::var("MAO_BENCH_PAN").ok().map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect()).unwrap_or_default();
+    let mut camera = camera;
+    let mut step = |camera: &mut Camera| {
+        if let Some(&yaw) = pan.first() {
+            camera.yaw += yaw;
+            camera.target.x += pan.get(1).copied().unwrap_or(0.0);
+            camera.target.y += pan.get(2).copied().unwrap_or(0.0);
+        }
+    };
     if let Some(frames) = std::env::var("MAO_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
         let mut times = Vec::new();
         for _ in 0..frames {
+            step(&mut camera);
             let _ = renderer.render_to_image(&gpu, &scene, &camera, w, h);
             if let Some(ms) = renderer.gpu_ms {
                 times.push(ms);
@@ -952,6 +964,7 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         times.sort_by(f32::total_cmp);
         eprintln!("bench: {} frames timed, median {:.3} ms on the card", times.len(), times.get(times.len() / 2).copied().unwrap_or(f32::NAN));
     }
+    step(&mut camera);
     let pixels = renderer.render_to_image_with(&gpu, &scene, &camera, w, h, &mut |view| {
         if let Some((hud, options)) = ui {
             let aspect = w as f32 / h as f32;

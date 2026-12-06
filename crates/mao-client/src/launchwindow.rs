@@ -322,7 +322,7 @@ pub fn patch_failed_text(why: &str, dimension: &str, wanted: &str, local: &str, 
     )
 }
 
-/// The drawing scales offered: the share of the window's size the scene is drawn at before it is upscaled (FSR 1's own
+/// The drawing scales offered: the share of the window's size the scene is drawn at before it is upscaled (FSR's own
 /// steps), with their names.
 pub const SCALES: [(f32, &str); 5] = [(1.0, "Native"), (0.77, "Ultra quality"), (0.67, "Quality"), (0.59, "Balanced"), (0.5, "Performance")];
 
@@ -366,7 +366,7 @@ impl Preset {
         use mao_render::{Antialiasing, Shadows};
         match self {
             Preset::Low => (Antialiasing::Off, Shadows::Off, 0.59, 800.0, 150.0),
-            Preset::Medium => (Antialiasing::Taa, Shadows::Low, 0.77, 1500.0, 250.0),
+            Preset::Medium => (Antialiasing::Fsr3, Shadows::Low, 0.67, 1500.0, 250.0),
             Preset::High => (Antialiasing::Msaa, Shadows::Medium, 1.0, 1800.0, 0.0),
             Preset::Ultra => (Antialiasing::Msaa, Shadows::High, 1.0, 4000.0, 0.0),
         }
@@ -843,8 +843,8 @@ impl Dialog {
             });
             ui.horizontal(|ui| {
                 ui.label("Edges");
-                for (value, name) in [(mao_render::Antialiasing::Off, "Off"), (mao_render::Antialiasing::Msaa, "MSAA 4x"), (mao_render::Antialiasing::Taa, "TAA")] {
-                    ui.radio_value(&mut self.settings.antialiasing, value, name);
+                for (value, name, tip) in [(mao_render::Antialiasing::Off, "Off", "One sample a pixel: the sharpest and the most jagged."), (mao_render::Antialiasing::Msaa, "MSAA 4x", "Four samples at the edges of shapes: smooth outlines, plants and fences still shimmer."), (mao_render::Antialiasing::Taa, "TAA", "Each frame blended with the ones before: smooth edges, little shimmer, a little soft."), (mao_render::Antialiasing::Fsr3, "FSR 3", "AMD FSR 3.1: the frames blended and upscaled together: smooth edges and fine detail kept, the sharpest way to draw below 100%.")] {
+                    ui.radio_value(&mut self.settings.antialiasing, value, name).on_hover_text(tip);
                 }
             });
             ui.horizontal(|ui| {
