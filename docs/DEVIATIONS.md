@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 164 | 64 | 27 | 39 | 31 | 3 | **0** |
+| **medium** | 165 | 64 | 27 | 39 | 31 | 4 | **0** |
 | **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
-| **all** | 946 | 342 | 80 | 433 | 87 | 4 | **0** |
+| **all** | 947 | 342 | 80 | 433 | 87 | 5 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 200 | 47 | 13 | 125 | 11 | 4 | **0** |
+| Rendering and world (`RND`) | 201 | 47 | 13 | 125 | 11 | 5 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 17 | 199 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 18 | 200 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 120 | 943 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 121 | 944 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9039,6 +9039,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: under "Storms: Modern" (the default; `storms.rs`, `mao_render::Scene::storm`, the storm part of `globals.wgsl`) the same weather entries are drawn as the client's own storms. Rain: up to about ten thousand streaks in three layers round the eye (6, 16 and 36 m), each as long as a drop falls in a thirtieth of a second, slanted by the wind and its gusts, lit by the sky; tall curtains of rain drifting through the middle distance; the ground and what faces up wet (darker, glossy at grazing angles), puddles on the flat with rings spreading where the drops land and splashes near the eye, the modern water roughened and ringed; a grey haze in drifting curtains that swallows the distance; the sun's light mostly taken. Blown dust (the four storms, in colours drawn from the original's: sand, grey-brown, rust red, sickly green): a haze thickest at the ground that billows with the wind; sand streaming over the ground in gusting snakes; the sun dimmed to its glow and its light tinted, the sky's light tinted; grit racing along the wind low over the ground in the sand storm, flakes of ash drifting down in the dust storm and the fallouts, great soft billows of dust driven past. Snow falls as flakes with a white haze. The storms' wind is the weather's own, never less than 12 m/s in a full sand storm and 2 m/s in rain. The original's lines, tints and fogs are not drawn over them (the fog is kept: the haze is added to it). The grit, ash and billows follow `UseStormParticles` as the original's storm lines do; the rain, the snow and the hazes follow nothing, as the original's rain and tints. "Storms: Original" (launcher, settings window, `/setoption storms original`) draws the original's lines, tints and fogs exactly as before
 - A player notices: a downpour that looks like one (dense rain, wet streets, puddles, the distance gone grey), and sand storms and fallout that swallow the world in moving dust instead of a coloured screen with sparse lines
 - Where: `crates/mao-client/src/storms.rs:1`; `crates/mao-render/src/globals.wgsl` (the storm part); `crates/mao-render/src/mesh.wgsl`; `crates/mao-render/src/liquid.wgsl`; `crates/mao-render/src/particle.wgsl`; `crates/mao-render/src/lib.rs` (`Storm`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-201` Modern storm skies: a cloud deck that gathers with the weather, drifts, darkens and is lit by lightning
+
+- ADDITION, medium
+- Original: the weather's clouds (entry 2) set only the effect scripts' `CloudTranspariency` (`1 − [2] / 2.333`, which no script but Outerspace's sunlight reads) and the fog light (`1 − [2] × 0.8`, at least 0.5); the sky's own cloud puffs (`VisualSingleCloud_t`, `fxs/clouds.rs`) fade away as the storm rises (`1 − storm²`). A rainy or stormy sky is the fog's colour, with nothing overhead
+- Client: under "Storms: Modern" (`storms.rs`'s `Weather::clouds`, `mao_render::Storm::clouds`, the storm skies part of `globals.wgsl`, `fs_storm_clouds` in `mesh.wgsl`) a deck of cloud is drawn over the sky and its scripts' domes, before the world: it gathers as entry 2 rises past 0.2 (broken cloud, then overcast from about 0.9), and covers nearly all the sky under rain or snow. It drifts with the wind aloft (the storm's way, at least 6 to 16 m/s) and slowly changes shape; its base is 900 m over the ground, down to 280 m in a downpour (where the modern bolts come out of it), following the ground's height over some twenty seconds. Its undersides are pale grey where thin and slate grey where thick, darker in rain; its thin edges catch the sun in a silver rim (warm when the sun is low); far off it goes into the sky's haze, and toward the horizon its gaps close. In rain, ragged scud races under it. A lightning strike lights it from inside, most round the strike. The deck's shadows cross the ground and the water's glint, and an overcast takes some of the sky's light. The rain's haze lies over it a little thinner than over the open sky. The original's own cloud puffs are drawn as before, under it. "Storms: Original" draws none of it
+- A player notices: clouds gathering and rolling over before rain, a dark low sky in a thunderstorm lit from inside by the strikes, cloud shadows passing over the ground
+- Where: `crates/mao-client/src/storms.rs` (`Weather::clouds`, `cloud_base`, `wind_aloft`, `Storms::advance`); `crates/mao-render/src/globals.wgsl` (`storm_clouds`, `cloud_shade`); `crates/mao-render/src/mesh.wgsl` (`fs_storm_clouds`, the sun's light); `crates/mao-render/src/liquid.wgsl` (the glint); `crates/mao-render/src/lib.rs` (`Storm`, the `storm clouds` pass)
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music

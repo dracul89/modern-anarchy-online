@@ -1910,6 +1910,12 @@ Checked offline only, with `mao-client map <pf> --image`, `MAO_WEATHER=<entry>:<
 - [ ] Storms: Original (settings, launcher, `/setoption storms original`): the original's lines, screen tints and fogs as before; switching takes effect at once, and back to Modern
 - [ ] The frame rate in a downpour and in a sand storm with storm particles on is close to the frame rate in clear weather (about ten thousand streaks, a few hundred motes)
 - [ ] With a thunderstorm (Lightning: Modern) the strikes still light the world through the rain's haze
+- [ ] Storm skies (`/fxscript weather 2:0.6`, then `2:0.95`): broken cloud, then a grey overcast over the sky and the effect scripts' domes; no strip of clear sky along the horizon; the deck drifts slowly with the wind and changes shape
+- [ ] Cloud shadows: on a sunny day with broken cloud (`2:0.6`) shadows of the clouds move over the ground and the water; under an overcast the sun's shadows fade
+- [ ] In rain (`/fxscript storm`): the deck hangs low and dark, scud moves under it, the rain's haze over it; with `/fxscript strike 300 3` the deck lights up from inside round each strike and the bolts come out of it
+- [ ] The deck at sunset: thin edges toward the sun lit warm; at night the deck is a dark grey, not black, not glowing
+- [ ] Flying high (a yalmaha) under a deck: it stays above, never cuts through the camera; going indoors or under water hides it
+- [ ] Storm skies cost little: the frame rate under an overcast is close to the clear-sky one
 
 ## Lighting in shops and dungeons (2026-12-05)
 

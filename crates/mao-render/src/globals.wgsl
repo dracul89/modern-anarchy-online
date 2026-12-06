@@ -57,6 +57,9 @@ struct Globals {
     storm: vec4<f32>,
     // rgb: the storm's haze colour (as light, lit by the day); w: the ground's height round the eye.
     storm_haze: vec4<f32>,
+    // The client's own storm skies (`Storm::clouds`): x how much of the sky the cloud deck covers (0 for none), y its base
+    // (world Z), zw how far the wind aloft has carried it (metres).
+    clouds: vec4<f32>,
 }
 
 // The lamps' light at a point with that normal (the client's own lighting): each fades smoothly from its middle to its
@@ -500,4 +503,130 @@ fn sand_streams(world: vec3<f32>, n: vec3<f32>) -> f32 {
     let up = smoothstep(0.3, 0.75, n.z);
     let near = 1.0 - smoothstep(30.0, 110.0, distance(world, globals.eye.xyz));
     return streak * up * near * dust * 0.6;
+}
+
+// The client's own storm skies (`Scene::storm`'s clouds, the "Modern" storms setting): a deck of cloud over the sky that
+// thickens with the weather's clouds and its rain, from broken cloud to a dark overcast, drifting with the wind aloft and
+// slowly changing shape. Its undersides go dark where it is thick; its thin edges catch the sun; a lightning strike lights
+// it from inside round the strike; ragged scud races under it in the rain; and its shadows cross the ground.
+
+fn clouds_on() -> bool {
+    return globals.clouds.x > 0.001;
+}
+
+// The deck's base over the eye (metres): never nearer than 150 above it, so a camera high in the air still looks up at it.
+fn cloud_height() -> f32 {
+    return max(globals.clouds.y - globals.eye.z, 150.0);
+}
+
+// Five octaves of noise, each turned against the last so no grid shows.
+fn cloud_fbm(p: vec2<f32>) -> f32 {
+    var q = p;
+    var sum = 0.0;
+    var weight = 0.5;
+    var total = 0.0;
+    for (var i = 0; i < 5; i = i + 1) {
+        sum = sum + storm_noise(q) * weight;
+        total = total + weight;
+        q = vec2<f32>(q.x * 1.6 - q.y * 1.2, q.x * 1.2 + q.y * 1.6) + vec2<f32>(3.7, 1.9);
+        weight = weight * 0.5;
+    }
+    return sum / total;
+}
+
+// The deck at a point of its base (world x and y, already carried by the wind): x how much cloud is there (0 to 1), y how
+// thick it is (what darkens its underside).
+fn cloud_density(xy: vec2<f32>, cover: f32) -> vec2<f32> {
+    let t = globals.player.w;
+    // (the clouds' size goes with the deck's height over the ground: a low deck's billows are smaller, so it looks as
+    // broad overhead as a high one)
+    let p = xy * (0.6 / max(globals.clouds.y - globals.storm_haze.w, 200.0));
+    // (the shapes warped by a slower noise that itself drifts, so the clouds billow and change as they go)
+    let warp = vec2<f32>(storm_fbm(p * 0.6 + vec2<f32>(t * 0.004, 1.3)), storm_fbm(p * 0.6 + vec2<f32>(7.1, -t * 0.003)));
+    let n = cloud_fbm(p + (warp - 0.5) * 1.4);
+    let edge = 0.62 - 0.6 * cover;
+    let amount = smoothstep(edge, edge + 0.16, n);
+    let thick = smoothstep(edge + 0.05, edge + 0.45, n) * (0.35 + 0.65 * cover);
+    return vec2<f32>(amount, thick);
+}
+
+// How much of the sun's light the deck takes at a point of the world: its shadow (the deck where the sun's ray through
+// the point meets it), a little even where the sky is clear of it overhead (the light it scatters away).
+fn cloud_shade(world: vec3<f32>) -> f32 {
+    if !clouds_on() {
+        return 0.0;
+    }
+    let cover = globals.clouds.x;
+    let sun = normalize(globals.light.xyz);
+    let up = max(globals.clouds.y - world.z, 150.0);
+    let along = sun.xy / max(sun.z, 0.15) * up;
+    let d = cloud_density(world.xy + along + globals.clouds.zw, cover);
+    return clamp(d.x * (0.55 + 0.4 * d.y) + 0.25 * cover * cover, 0.0, 0.92);
+}
+
+// The colour of the deck's underside by day (as light): pale grey where thin, a slate grey where thick; darker in rain.
+fn cloud_colour(thick: f32) -> vec3<f32> {
+    let pale = vec3<f32>(0.56, 0.58, 0.62);
+    let dark = vec3<f32>(0.085, 0.092, 0.11);
+    let rain = globals.storm.x;
+    return mix(pale, dark, clamp(thick * (0.8 + 0.4 * rain), 0.0, 1.0));
+}
+
+// The deck looking along `dir` from the eye: rgb its light (premultiplied by its alpha), a how much of what is behind it
+// it hides.
+fn storm_clouds(dir: vec3<f32>) -> vec4<f32> {
+    if !clouds_on() || dir.z <= -0.02 {
+        return vec4<f32>(0.0);
+    }
+    let cover = globals.clouds.x;
+    let height = cloud_height();
+    // (the base bends away toward the horizon as over a round world, so it meets the horizon a few kilometres off instead
+    // of running flat out to nowhere)
+    let up = max(dir.z, 0.0);
+    let reach = height / (up + 0.045);
+    let at = globals.eye.xy + dir.xy * reach;
+    // (toward the horizon the deck's gaps close up, as a broken deck far off is seen edge on: an overcast shows no strip
+    // of clear sky along the horizon)
+    let edge_on = 1.0 - smoothstep(0.0, 0.12, up);
+    var d = cloud_density(at + globals.clouds.zw, cover);
+    d.x = mix(d.x, max(d.x, cover * cover), edge_on);
+    if d.x <= 0.001 {
+        return vec4<f32>(0.0);
+    }
+    let light = mix(0.035, 1.0, globals.ambient.w);
+    var colour = cloud_colour(d.y) * light;
+    // (the sun through the thin edges: a silver rim toward it, warm when it is low)
+    let sun = normalize(globals.light.xyz);
+    let toward = max(dot(dir, sun), 0.0);
+    let thin = 1.0 - d.y;
+    let rim = (0.25 * pow(toward, 3.0) + 1.1 * pow(toward, 14.0)) * thin * thin * (1.0 - d.x * 0.5) * globals.ambient.w * smoothstep(-0.05, 0.1, sun.z);
+    let warm = mix(vec3<f32>(1.0, 0.62, 0.38), vec3<f32>(1.0, 0.96, 0.9), smoothstep(0.05, 0.4, sun.z));
+    colour = colour + warm * rim;
+    // (a lightning strike lights the deck from inside: most round the strike, the thick parts most, and a little all over)
+    if globals.flash.w > 0.5 {
+        let off = distance(at, globals.flash_at.xy) / (height * 1.3);
+        colour = colour + globals.flash.rgb * (0.18 + 2.2 / (1.0 + off * off)) * (0.45 + 0.9 * d.y);
+    }
+    // (far off the deck goes into the sky's own haze at the horizon)
+    let sky = mix(globals.horizon.rgb, globals.zenith.rgb, pow(clamp(dir.z, 0.0, 1.0), 0.8)) * day();
+    let far = 1.0 - exp(-reach / 16000.0);
+    colour = mix(colour, mix(sky, colour, 0.35), far * 0.8);
+    var alpha = d.x * mix(0.82, 1.0, d.y) * smoothstep(-0.02, 0.01, dir.z);
+    // (the ragged scud racing low under the deck in the rain, nearer and darker)
+    let rain = globals.storm.x;
+    if rain > 0.05 {
+        let low = height * 0.6;
+        let near_reach = low / (dir.z + 0.045);
+        let near_at = globals.eye.xy + dir.xy * near_reach + globals.clouds.zw * 1.8 + vec2<f32>(913.0, -421.0);
+        let s = smoothstep(0.55, 0.78, cloud_fbm(near_at * (0.5 / low))) * rain * 0.75 * smoothstep(0.0, 0.08, up);
+        var scud = cloud_colour(1.0) * light * 0.8;
+        if globals.flash.w > 0.5 {
+            let off = distance(near_at - globals.clouds.zw * 1.8 - vec2<f32>(913.0, -421.0), globals.flash_at.xy) / (low * 1.3);
+            scud = scud + globals.flash.rgb * 1.4 / (1.0 + off * off);
+        }
+        colour = mix(colour * alpha, scud, s);
+        alpha = alpha + s * (1.0 - alpha);
+        return vec4<f32>(colour, alpha);
+    }
+    return vec4<f32>(colour * alpha, alpha);
 }

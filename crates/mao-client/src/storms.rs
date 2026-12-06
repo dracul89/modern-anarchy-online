@@ -16,6 +16,11 @@
 //!   tinted; near the eye grit racing along the wind and great soft billows of dust driven past; in the dust storm and
 //!   the fallouts flakes of ash drifting down.
 //! - **Snow**: flakes falling slowly and blown about, a white haze.
+//! - **The sky** (the storm skies): a deck of cloud over the sky as the weather's clouds (entry 2) gather, and always
+//!   under rain or snow: broken cloud at first, then a dark overcast, drifting with the wind aloft and changing shape as
+//!   it goes; its undersides dark where it is thick, its thin edges lit by the sun, a lightning strike lighting it from
+//!   inside, scud racing low under it in the rain; its shadows crossing the ground and the sun's light it takes
+//!   (`globals.wgsl`'s storm skies). The original's own clouds (`fxs/clouds.rs`) are drawn as before, under it.
 //!
 //! Positions are the renderer's (world, Z up).
 
@@ -47,6 +52,11 @@ const PUFF_BOX: [f32; 3] = [75.0, 75.0, 0.0];
 const PUFFS: usize = 70;
 /// How long a streak is: the way a drop or a grain goes in this much of a second (a camera's exposure).
 const EXPOSURE: f32 = 1.0 / 30.0;
+/// The cloud deck's base over the ground (metres): high in fair weather, low in a downpour, where the modern lightning's
+/// bolts (`lightning::BOLT_RISE`, 260 over the ground) come out of it; and how many seconds it takes to follow the
+/// ground's height round the eye (so it does not jump as the character climbs a slope).
+const CLOUD_BASE: (f32, f32) = (900.0, 280.0);
+const CLOUD_BASE_FOLLOW: f32 = 20.0;
 
 /// The sRGB curve: a colour as shown to light.
 fn light_of(c: [f32; 3]) -> [f32; 3] {
@@ -70,6 +80,9 @@ pub struct Weather {
     /// How much of the dust is sand (entry 3), 0 to 1: the grit near the eye.
     pub sand: f32,
     pub haze: [f32; 3],
+    /// How much of the sky the cloud deck covers, 0 to 1: from the weather's clouds (entry 2), and never less than
+    /// nearly all of it under rain or snow.
+    pub clouds: f32,
 }
 
 impl Weather {
@@ -106,11 +119,26 @@ impl Weather {
                 haze[i] = (colour[i] + RAIN_HAZE[i] * rain + SNOW_HAZE[i] * snow) / total;
             }
         }
-        Weather { rain, snow, dust: dust.max(snow * 0.55), ash, sand, haze }
+        let clouds = smoothstep(0.2, 0.9, v[2]).max(smoothstep(0.0, 0.3, rain) * 0.95).max(smoothstep(0.0, 0.3, snow) * 0.85);
+        Weather { rain, snow, dust: dust.max(snow * 0.55), ash, sand, haze, clouds }
     }
 
     pub fn clear(&self) -> bool {
+        self.rain <= 0.001 && self.dust <= 0.001 && self.clouds <= 0.001
+    }
+
+    /// Whether nothing falls or blows round the eye (no rain, snow or dust: at most a cloud deck overhead).
+    pub fn calm(&self) -> bool {
         self.rain <= 0.001 && self.dust <= 0.001
+    }
+
+    /// The wind aloft that carries the cloud deck (world x and y, metres a second): the storm's way, faster.
+    pub fn wind_aloft(&self, wind: [f32; 2]) -> [f32; 2] {
+        let w = self.wind(wind);
+        let speed = (w[0] * w[0] + w[1] * w[1]).sqrt();
+        let way = if speed > 0.01 { [w[0] / speed, w[1] / speed] } else { [0.94, 0.34] };
+        let aloft = (speed * 1.5).max(6.0 + 10.0 * self.clouds);
+        [way[0] * aloft, way[1] * aloft]
     }
 
     /// The haze's colour as light in the day's `light` (0 at night to 1 by day; a night keeps a little).
@@ -132,7 +160,13 @@ impl Weather {
     /// The renderer's storm (`mao_render::Scene::storm`) for the day's `light`, the weather's wind and the ground's
     /// height round the eye; none in clear weather.
     pub fn storm(&self, light: f32, wind: [f32; 2], ground: f32) -> Option<Storm> {
-        (!self.clear()).then(|| Storm { rain: self.rain, dust: self.dust, haze: self.haze_light(light), wind: self.wind(wind), ground })
+        (!self.clear()).then(|| Storm { rain: self.rain, dust: self.dust, haze: self.haze_light(light), wind: self.wind(wind), ground, clouds: self.clouds, cloud_base: ground + self.cloud_base(), cloud_drift: [0.0; 2] })
+    }
+
+    /// The cloud deck's base over the ground (metres): lower the harder it rains or snows.
+    pub fn cloud_base(&self) -> f32 {
+        let low = smoothstep(0.0, 0.5, self.rain.max(self.snow));
+        CLOUD_BASE.0 + (CLOUD_BASE.1 - CLOUD_BASE.0) * low
     }
 }
 
@@ -203,6 +237,10 @@ pub struct Storms {
     centres: Option<[Vec3; 4]>,
     time: f32,
     last: Option<std::time::Instant>,
+    /// How far the wind aloft has carried the cloud deck (world x and y, metres), and its base (world Z) following the
+    /// ground slowly.
+    cloud_drift: [f32; 2],
+    cloud_base: Option<f32>,
 }
 
 impl Default for Storms {
@@ -212,7 +250,7 @@ impl Default for Storms {
         let grit = Layer::new(GRIT_BOX, GRIT, &mut rand);
         let flakes = FLAKE_LAYERS.iter().map(|&(half, n)| Layer::new(half, n, &mut rand)).collect();
         let puffs = Layer::new(PUFF_BOX, PUFFS, &mut rand);
-        Storms { drops, grit, flakes, puffs, centres: None, time: 0.0, last: None }
+        Storms { drops, grit, flakes, puffs, centres: None, time: 0.0, last: None, cloud_drift: [0.0; 2], cloud_base: None }
     }
 }
 
@@ -291,10 +329,22 @@ impl Storms {
         let dt = dt.clamp(0.0, 0.2);
         self.time += dt;
         let weather = Weather::of(v);
-        let storm = weather.storm(light, wind, ground);
-        let Some(s) = storm else {
+        let mut storm = weather.storm(light, wind, ground);
+        // (the cloud deck: carried by the wind aloft, its base following the ground's height slowly)
+        if let Some(s) = storm.as_mut() {
+            let aloft = weather.wind_aloft(wind);
+            self.cloud_drift = [self.cloud_drift[0] + aloft[0] * dt, self.cloud_drift[1] + aloft[1] * dt];
+            let target = ground + weather.cloud_base();
+            let base = self.cloud_base.map_or(target, |b| b + (target - b) * (dt / CLOUD_BASE_FOLLOW).min(1.0));
+            self.cloud_base = Some(base);
+            s.cloud_base = base;
+            s.cloud_drift = self.cloud_drift;
+        } else {
+            self.cloud_base = None;
+        }
+        let Some(s) = storm.filter(|_| !weather.calm()) else {
             self.centres = None;
-            return Frame { storm: None, shells: Vec::new() };
+            return Frame { storm, shells: Vec::new() };
         };
         let view = View::new(eye, forward);
         let wind = Vec3::new(s.wind[0], s.wind[1], 0.0);
@@ -521,6 +571,36 @@ mod tests {
             v[k] = x;
         }
         v
+    }
+
+    /// The storm skies: the weather's clouds gather a deck over the sky with nothing falling; rain or snow always brings
+    /// one, low; clear weather none. The deck drifts with the wind aloft, and its base follows the ground slowly.
+    #[test]
+    fn clouds_gather_a_deck_that_drifts() {
+        let clear = Weather::of(&table(&[(2, 0.1)]));
+        assert!(clear.clouds == 0.0 && clear.clear());
+        let grey = Weather::of(&table(&[(2, 0.95)]));
+        assert!(grey.clouds > 0.95 && !grey.clear() && grey.calm(), "{grey:?}");
+        let broken = Weather::of(&table(&[(2, 0.55)]));
+        assert!(broken.clouds > 0.3 && broken.clouds < 0.7, "{}", broken.clouds);
+        let rain = Weather::of(&table(&[(0, 0.6), (8, 6.0)]));
+        assert!(rain.clouds >= 0.9 && !rain.calm());
+        assert!(rain.cloud_base() < grey.cloud_base() && (rain.cloud_base() - CLOUD_BASE.1).abs() < 1.0);
+        let aloft = grey.wind_aloft([0.0, 3.0]);
+        assert!(aloft[0].abs() < 1e-4 && aloft[1] > 10.0, "{aloft:?}");
+
+        // (a deck alone: the renderer's storm with no rain or dust and no shells round the eye)
+        let mut storms = Storms::default();
+        let v = table(&[(2, 0.95)]);
+        let first = storms.advance(&v, Vec3::new(0.0, 0.0, 10.0), Vec3::X, [0.0, 3.0], 1.0, 0.0, true, 0.1);
+        let s = first.storm.expect("a deck");
+        assert!(first.shells.is_empty() && s.rain == 0.0 && s.dust == 0.0 && s.clouds > 0.95);
+        assert!((s.cloud_base - CLOUD_BASE.0).abs() < 1e-3, "{}", s.cloud_base);
+        let later = storms.advance(&v, Vec3::new(0.0, 0.0, 110.0), Vec3::X, [0.0, 3.0], 1.0, 100.0, true, 0.2).storm.unwrap();
+        assert!(later.cloud_drift[1] > s.cloud_drift[1] + 2.0, "{:?} {:?}", s.cloud_drift, later.cloud_drift);
+        // (the ground rose by 100: the base follows it, a little a frame)
+        assert!(later.cloud_base > s.cloud_base && later.cloud_base < s.cloud_base + 5.0, "{}", later.cloud_base);
+        assert!(storms.advance(&[0.0; 14], Vec3::ZERO, Vec3::X, [0.0; 2], 1.0, 0.0, true, 0.1).storm.is_none());
     }
 
     /// The weather read as the original reads it: entry 0 rain above 4 on entry 8, snow at −0.5 and below; entries 3

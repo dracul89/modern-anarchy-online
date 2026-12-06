@@ -409,6 +409,10 @@ fn fs_water_modern(in: LiquidOut) -> @location(0) vec4<f32> {
     if storm_on() {
         glint = glint * storm_sun() * (1.0 - storm_sky_haze(normalize(globals.light.xyz)).a);
     }
+    // (the client's own storm skies: the sun's glint gone under the cloud deck's shadow)
+    if clouds_on() {
+        glint = glint * (1.0 - cloud_shade(in.world));
+    }
     // The foam: broken patches along the shallows, worn into the noise, and the white water down a falling sheet (the
     // original's texture running down it as streaks).
     let shallow = 1.0 - clamp(depth_below / 0.7, 0.0, 1.0);
