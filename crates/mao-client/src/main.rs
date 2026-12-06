@@ -63,6 +63,7 @@ mod picking;
 mod bareskin;
 mod meshswap;
 mod confetti;
+mod motes;
 mod loading;
 mod whiteout;
 mod missionlog;

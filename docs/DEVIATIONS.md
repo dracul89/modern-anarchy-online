@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 170 | 64 | 27 | 39 | 31 | 9 | **0** |
+| **medium** | 171 | 64 | 27 | 39 | 31 | 10 | **0** |
 | **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
-| **all** | 952 | 342 | 80 | 433 | 87 | 10 | **0** |
+| **all** | 953 | 342 | 80 | 433 | 87 | 11 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 206 | 47 | 13 | 125 | 11 | 10 | **0** |
+| Rendering and world (`RND`) | 207 | 47 | 13 | 125 | 11 | 11 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 23 | 205 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 24 | 206 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 126 | 949 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 127 | 950 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9093,6 +9093,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: under "Ambient occlusion: Modern" (the default; `Settings::modern_ao`, `Renderer::modern_ao`, `ao.wgsl`) the scene pass stops after the opaque meshes, the depth is copied (`depthcopy.wgsl`), and a screen-space pass rebuilds each pixel's place and normal from it and samples a 12-point spiral out to 2 m in the world: points above the surface shade it by the cosine they make with its normal, strength 4. The pattern turns per pixel (4x4) and, under TAA, per frame; a 4x4 blur that keeps to depth edges smooths it, and the picture is multiplied by the result, before the blended meshes, water and effects are drawn. It fades out between 120 and 300 m and leaves the sky alone. `MAO_AO=original|modern` for headless pictures; `/setoption ao modern|original`
 - A player notices: rooms, streets and props look grounded: the seams where walls meet floors and ceilings, corners, the feet of terminals, benches and bollards and the ground under overhangs are a little darker
 - Where: `crates/mao-render/src/ao.wgsl`; `crates/mao-render/src/lib.rs` (`AoResources`, `Renderer::draw`, `Renderer::copy_depth`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-207` Ambient particles: fireflies, pollen, falling leaves and dust in the air
+
+- ADDITION, medium
+- Original: nothing drifts in the air but the weather's rain, snow and storm lines (`Environment_t`) and the effects' own particles; no fireflies, pollen, leaves or dust
+- Client: under "Ambient particles: Modern" (the default; `Settings::modern_ambient`, `motes.rs`), from the scene's plants (its foliage parts' feet and heights, `Scene::plants`) within 40 m of the eye: fireflies by dusk and night round up to 90 of the nearest plants (each blinking on for a second or two in every three to six, drifting low over the ground), pollen and seeds by day in a box low over the ground round the eye (drifting on the wind, fading out past 6 to 14 m), both only in a green place (3 to 18 plants about) in calm, dry weather; leaves coming loose from the trees (plants 4 m high or more) about one in eight seconds a tree, tumbling down on the wind and lying 4 s on the ground at the tree's foot; fine dust hanging in the air round the eye indoors (no terrain). Each kind fades in and out over 3 s; nothing under water. `MAO_MOTES=<seconds>[,indoors]` for headless pictures; `/setoption ambient modern|original`
+- A player notices: fireflies blinking among the bushes at night, specks of pollen in the sun, a leaf now and then falling from a tree, dust in the air of rooms
+- Where: `crates/mao-client/src/motes.rs`; `crates/mao-render/src/lib.rs` (`Scene::plants`, `Scene::part_count`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music

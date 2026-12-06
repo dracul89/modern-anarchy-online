@@ -1963,6 +1963,21 @@ off drew without errors offline.
 - [ ] The frame rate with it on is close to off (Settings: Original; `/setoption ao original`), at full and lower
   drawing scales
 
+## Ambient particles (2026-12-06)
+
+Checked offline only, with `mao-client map <pf> --image` and `MAO_MOTES=<seconds>[,indoors]` (Old Athen's park 540 at
+`MAO_CAMERA=404.5,370,18,14.43,1.452,0.05`, by night with `MAO_SKY=23 MAO_DAYLIGHT=0.03` and by day with `MAO_SKY=13`;
+a room of 1180 for the dust): `AnarchyReimagined/handoff/ambient-particles-before-after.png`. In motion it was not seen.
+
+- [ ] At night in a park or the wilds among bushes and trees: fireflies blink on and off low over the ground round the
+  plants, drifting; none on bare ground or in a desert; none in rain or snow
+- [ ] By day among plants: a few specks of pollen drift past near the camera on the wind (not like snow); none in rain
+- [ ] Under trees: a leaf now and then tumbles down and lies a few seconds on the ground before it fades; leaves do
+  not sink into the ground on a slope or hang in the air
+- [ ] Indoors (a shop, a dungeon): faint dust hangs in the air round the camera
+- [ ] Moving between day and night, outdoors and in, and into the water: each kind fades in and out, nothing pops
+- [ ] Ambient particles: Original (settings, launcher, `/setoption ambient original`): nothing of it
+
 ## Effect lights (2026-12-05)
 
 Checked offline only, with `mao-client map <pf> --image`, `MAO_EFFECT_LIGHTS=original|modern` and the statels' effects
