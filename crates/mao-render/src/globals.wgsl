@@ -36,7 +36,8 @@ struct Globals {
     // For the motion buffer (temporal anti-aliasing): this frame's view and projection without the jitter, and the last frame's.
     current_vp: mat4x4<f32>,
     previous_vp: mat4x4<f32>,
-    // x: the textures' mip bias (the logarithm of the drawing scale: 0 at the window's size, -1 at a half).
+    // x: the textures' mip bias (the logarithm of the drawing scale: 0 at the window's size, -1 at a half); y: how far past
+    // white a texture's own light shines (`Renderer::modern_bloom`, so the glow finds it), 0 without.
     detail: vec4<f32>,
     // The client's own lighting (`Renderer::modern_lighting`): x the lamps in `lights`, y 1 inside a playfield of rooms,
     // z 1 when the lamps light the scene, w how much of their light shows.

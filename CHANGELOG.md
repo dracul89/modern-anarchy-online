@@ -43,9 +43,16 @@ original's plants, which stand still). They lean with the weather's wind and swi
 bushes quickly, their leaves fluttering; a calm day barely stirs them, a storm bends them, and the gusts roll over a
 grove so the trees bow one after another. To try it: `/fxscript weather 7:20` holds a strong wind (`off` lets it go).
 
+### Bloom and exposure
+
+Bright light now glows (Settings and the launcher: "Bloom and exposure", Modern by default; Original draws as the
+original does). Lit windows, signs and lightning shine past white with a soft glow round them, most at night, and the
+view adapts like an eye: a dark room brightens a little after a moment, a sunlit plain is toned down a touch, and the
+brightest light rolls off to white instead of clipping. By day the world looks much as before.
+
 ### Not yet seen in a live game
 
-The storms and the wind were checked in offline pictures only (rain, the four storms and snow, by day and night; trees
+The storms, the wind and the bloom were checked in offline pictures only (rain, the four storms and snow, by day and night; trees
 in a strong wind); how they play, how fast they draw and how the wind's gusts feel in a played game is not yet known.
 
 ## 0.1.19 (2026-12-05)

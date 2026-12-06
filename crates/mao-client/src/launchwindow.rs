@@ -865,6 +865,11 @@ impl Dialog {
                 ui.radio_value(&mut self.settings.modern_wind, true, "Modern").on_hover_text("Trees, bushes and grass sway in the wind: they lean with it, swing in its gusts, and their leaves flutter; a calm day barely stirs them, a storm bends them.");
                 ui.radio_value(&mut self.settings.modern_wind, false, "Original").on_hover_text("The original game's plants: they stand still whatever the weather.");
             });
+            ui.horizontal(|ui| {
+                ui.label("Bloom and exposure");
+                ui.radio_value(&mut self.settings.modern_bloom, true, "Modern").on_hover_text("Light brighter than white glows softly round itself (the sun on the water, lamps, fires, lightning) and fades to white instead of clipping; the eye adapts as you go from a bright place into a dark one and back, a part of the way, as eyes do.");
+                ui.radio_value(&mut self.settings.modern_bloom, false, "Original").on_hover_text("The original game's picture: bright light clipped at white, no adaptation.");
+            });
             ui.add(egui::Slider::new(&mut self.settings.lightning_flash, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text("Lightning flashes")).on_hover_text("How strong the lightning's flashes are, in the world and in the clouds. At 0% the bolts still show, with no flash.");
             ui.checkbox(&mut self.settings.soft_flashes, "Soft lightning flashes").on_hover_text("Each strike's light rises and falls once, softly, instead of flickering.");
             ui.checkbox(&mut self.settings.lightning_shake, "Lightning shakes the view").on_hover_text("A strike near the character jolts the view, as in the original game.");
