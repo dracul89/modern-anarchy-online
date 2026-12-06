@@ -60,6 +60,9 @@ struct Globals {
     // The client's own storm skies (`Storm::clouds`): x how much of the sky the cloud deck covers (0 for none), y its base
     // (world Z), zw how far the wind aloft has carried it (metres).
     clouds: vec4<f32>,
+    // The wind in the plants (`Scene::plant_wind`, the client's own): xy the wind over the ground (world x and y, metres a
+    // second), z the caller's clock now (seconds), w that clock the last frame. All 0 without it: the plants stand still.
+    sway: vec4<f32>,
 }
 
 // The lamps' light at a point with that normal (the client's own lighting): each fades smoothly from its middle to its
