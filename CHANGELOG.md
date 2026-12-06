@@ -6,6 +6,18 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+## 0.1.20 (2026-12-05)
+
+The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the
+world, storms, swaying plants, bloom and light from glowing effects.
+
+### Small graphics devices
+
+The game now starts on graphics devices with less than the usual limits, such as the Raspberry Pi 5's (V3D, under
+Vulkan): it failed there with "max_color_attachments value 8 is better than allowed 4" once past the launcher. The
+client now asks such a device only for what it has, and says in the console which limits are lower. It has been checked
+here by holding a desktop card to the Pi's limits (`MAO_SMALL_GPU=1`), not yet on a Pi.
+
 ### Lightning
 
 Lightning now lights the world (Settings and the launcher: "Lightning", Modern by default; Original keeps the original's
@@ -56,13 +68,6 @@ Glowing effects now light what is round them (Settings and the launcher: "Effect
 Original keeps the original's effects, which light nothing). A campfire throws a warm, flickering pool on the ground
 and the stones round it, a nano program's glow lights the caster and the floor, and sparks light the walls near them,
 in their own colours; the light fades as an effect ends. It shows most at night and faintly by day.
-
-### Small graphics devices
-
-The game now starts on graphics devices with less than the usual limits, such as the Raspberry Pi 5's (V3D, under
-Vulkan): it failed there with "max_color_attachments value 8 is better than allowed 4" once past the launcher. The
-client now asks such a device only for what it has, and says in the console which limits are lower. It has been checked
-here by holding a desktop card to the Pi's limits (`MAO_SMALL_GPU=1`), not yet on a Pi.
 
 ### Not yet seen in a live game
 
