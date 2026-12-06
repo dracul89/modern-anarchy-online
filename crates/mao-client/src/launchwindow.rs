@@ -890,6 +890,11 @@ impl Dialog {
                 ui.radio_value(&mut self.settings.modern_ambient, true, "Modern").on_hover_text("Life in the air: fireflies blinking among the bushes and trees at night, pollen and seeds drifting in the sun by day, leaves now and then falling from the trees, and dust hanging in the air indoors. None of it in rain or snow.");
                 ui.radio_value(&mut self.settings.modern_ambient, false, "Original").on_hover_text("The original game's air: nothing drifting in it.");
             });
+            ui.horizontal(|ui| {
+                ui.label("Breath in the cold");
+                ui.radio_value(&mut self.settings.modern_breath, true, "Modern").on_hover_text("In the cold, among Penumbra's snow and ice or where snow is falling, the characters' breath shows as small puffs of vapour, quicker when they run.");
+                ui.radio_value(&mut self.settings.modern_breath, false, "Original").on_hover_text("The original game's characters: no breath to be seen.");
+            });
             ui.add(egui::Slider::new(&mut self.settings.lightning_flash, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text("Lightning flashes")).on_hover_text("How strong the lightning's flashes are, in the world and in the clouds. At 0% the bolts still show, with no flash.");
             ui.checkbox(&mut self.settings.soft_flashes, "Soft lightning flashes").on_hover_text("Each strike's light rises and falls once, softly, instead of flickering.");
             ui.checkbox(&mut self.settings.lightning_shake, "Lightning shakes the view").on_hover_text("A strike near the character jolts the view, as in the original game.");

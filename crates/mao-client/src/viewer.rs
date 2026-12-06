@@ -721,6 +721,29 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         }
         scene.shells.extend(shells);
     }
+    // `MAO_BREATH=<seconds>[,<metres a second>]`: the breath in the cold (`breath.rs`) of a head at the camera's target facing
+    // across the view (to the right), standing or going at that speed, as it stands after that many seconds; as cold as the
+    // playfield's snowy statels round the target make it (`MAO_BREATH_COLD=<0..1>` sets it).
+    if let Some(v) = std::env::var("MAO_BREATH").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse::<f32>().ok()).collect::<Vec<f32>>()) {
+        let (seconds, speed) = (v.first().copied().unwrap_or(8.0), v.get(1).copied().unwrap_or(0.0));
+        let (eye, target) = (camera.eye(), camera.target);
+        let forward = (target - eye).normalize_or_zero();
+        let right = forward.cross(mao_render::glam::Vec3::Z).normalize_or(mao_render::glam::Vec3::X);
+        let spots = crate::breath::cold_spots();
+        let cold = std::env::var("MAO_BREATH_COLD").ok().and_then(|c| c.parse::<f32>().ok()).unwrap_or_else(|| crate::breath::coldness(&spots, target, 0.0));
+        eprintln!("breath: {} snowy statels in the playfield, cold {cold:.2} at the target", spots.len());
+        let mut breath = crate::breath::Breath::default();
+        let frames = ((seconds.max(0.0) * 60.0) as usize).max(1);
+        // (a runner moves along its facing; the camera does not follow it, so the head stays put and is given the speed)
+        let heads = [crate::breath::Head { who: 1, mouth: target, facing: right, speed }];
+        let input = crate::breath::Input { on: true, eye, heads: &heads, cold, wind: [0.6, 0.2], light: scene.daylight };
+        for _ in 0..frames {
+            breath.step(1.0 / 60.0, &input);
+        }
+        let before = scene.particles.len();
+        breath.particles(scene.daylight, &mut scene.particles);
+        eprintln!("breath: {} puffs", scene.particles.len() - before);
+    }
     // `MAO_SWAY=<metres a second>,<seconds>[,<way in degrees from +x>]`: the plants swaying in that wind at that time on
     // their clock, as under the "Modern" wind setting (`sway.rs`); without it they stand still, as the original's.
     if let Some(v) = std::env::var("MAO_SWAY").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse::<f32>().ok()).collect::<Vec<f32>>()) {
@@ -1035,6 +1058,8 @@ struct App {
     storms: crate::storms::Storms,
     confetti: crate::confetti::Confetti,
     motes: crate::motes::Motes,
+    /// The client's own breath in the cold (`breath.rs`).
+    breath: crate::breath::Breath,
     /// The wind in the plants (the "Modern" wind setting).
     sway: crate::sway::Sway,
     /// The client's own underwater look's silt and breath bubbles (`underwater.rs`).
@@ -1421,7 +1446,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), motes: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), motes: Default::default(), breath: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -3502,6 +3527,32 @@ impl ApplicationHandler for App {
                                 }
                             }
                             shells.extend(motes);
+                        }
+                    }
+                    // (the client's own breath in the cold: puffs of vapour from the characters' mouths among snow and ice
+                    // or in falling snow, outdoors and out of the water; `breath.rs`)
+                    {
+                        let eye = w.camera.eye();
+                        let on = self.settings.modern_breath && self.ground.is_some() && water_medium(eye).is_none();
+                        if on || self.breath.active() {
+                            let snow = crate::storms::Weather::of(&self.environment.weather).snow;
+                            let cold = crate::breath::coldness(&crate::breath::cold_spots(), eye, snow);
+                            let follow = self.follow_shift;
+                            // (each body's head: its attractor, the server's frame, moved on with the own character as its parts are)
+                            let heads: Vec<crate::breath::Head> = self
+                                .casters
+                                .iter()
+                                .filter_map(|c| {
+                                    let m = c.attractors.iter().find(|(n, _)| n == "Attractor01_head")?.1;
+                                    let by = if c.own { follow } else { [0.0; 3] };
+                                    let head = mao_render::glam::Vec3::new(m[12] + by[0], m[14] + by[1], m[13] + by[2]);
+                                    Some(crate::breath::Head::of(if c.own { u32::MAX } else { c.id }, head, &c.body.place, 0.0))
+                                })
+                                .collect();
+                            let wind = self.wind.now();
+                            let input = crate::breath::Input { on, eye, heads: &heads, cold, wind: [wind[0], wind[1]], light: self.daylight };
+                            self.breath.step(frame_time.min(0.5), &input);
+                            self.breath.particles(self.daylight, &mut sparks);
                         }
                     }
                     // (the client's own underwater look: silt round the eye under a water surface, and the breath bubbles

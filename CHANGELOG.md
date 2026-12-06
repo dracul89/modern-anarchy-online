@@ -40,6 +40,14 @@ fireflies and the pollen stay away in rain, snow and storms, and only come where
 
 Checked in offline pictures only, not yet in a played game.
 
+### Breath in the cold
+
+In the cold the characters' breath now shows (Settings and the launcher: "Breath in the cold", Modern by default;
+Original shows none, as the original game does). Among Penumbra's snow and ice, and wherever snow is falling, a small
+plume of vapour leaves each character's mouth every few seconds, quicker when they run, and drifts off on the wind.
+
+Checked in offline pictures only, not yet in a played game.
+
 ## 0.1.20 (2026-12-05)
 
 The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the

@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 171 | 64 | 27 | 39 | 31 | 10 | **0** |
+| **medium** | 172 | 64 | 27 | 39 | 31 | 11 | **0** |
 | **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
-| **all** | 953 | 342 | 80 | 433 | 87 | 11 | **0** |
+| **all** | 954 | 342 | 80 | 433 | 87 | 12 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 207 | 47 | 13 | 125 | 11 | 11 | **0** |
+| Rendering and world (`RND`) | 208 | 47 | 13 | 125 | 11 | 12 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 24 | 206 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 25 | 207 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 127 | 950 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 128 | 951 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9102,6 +9102,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: under "Ambient particles: Modern" (the default; `Settings::modern_ambient`, `motes.rs`), from the scene's plants (its foliage parts' feet and heights, `Scene::plants`) within 40 m of the eye: fireflies by dusk and night round up to 90 of the nearest plants (each blinking on for a second or two in every three to six, drifting low over the ground), pollen and seeds by day in a box low over the ground round the eye (drifting on the wind, fading out past 6 to 14 m), both only in a green place (3 to 18 plants about) in calm, dry weather; leaves coming loose from the trees (plants 4 m high or more) about one in eight seconds a tree, tumbling down on the wind and lying 4 s on the ground at the tree's foot; fine dust hanging in the air round the eye indoors (no terrain). Each kind fades in and out over 3 s; nothing under water. `MAO_MOTES=<seconds>[,indoors]` for headless pictures; `/setoption ambient modern|original`
 - A player notices: fireflies blinking among the bushes at night, specks of pollen in the sun, a leaf now and then falling from a tree, dust in the air of rooms
 - Where: `crates/mao-client/src/motes.rs`; `crates/mao-render/src/lib.rs` (`Scene::plants`, `Scene::part_count`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-209` Breath in the cold: puffs of vapour from the characters' mouths
+
+- ADDITION, medium
+- Original: no breath is seen, in Penumbra's snow or anywhere
+- Client: under "Breath in the cold: Modern" (the default; `Settings::modern_breath`, `breath.rs`), where it is cold the characters within 30 m of the eye (the 16 nearest, the own character among them) breathe out a small plume of vapour every 3.4 to 4.6 s, every 1.5 to 2.1 s at a run (their speed measured from frame to frame): about 25 soft puffs over three quarters of a second, out of the mouth (the head attractor, 0.13 m along the body's facing, the third row of its placement), slowing, rising a little and drifting on the wind, growing to 0.4 m and gone in 1 to 2 s; drawn as puffs by the modern smoke and steam (`vapour.wgsl`), dimmed by the day's light. The cold is not in the game's data (the weather's entry 8, which picks rain or snow, is no temperature: Penumbra Forest's runs 249 to 490): it is read from the statels within 160 m whose mesh's name has a word of snow or ice (3 of them start it, 14 make it full; Penumbra's playfields have 435 to 877 such statels, Adonis's a few tens, the rest a stray ice-spell skull), or from the snow falling; it comes and goes over 3 s. Outdoors only, not with the eye under water. `MAO_BREATH=<seconds>[,<speed>]` (and `MAO_BREATH_COLD`) for headless pictures; `/setoption breath modern|original`
+- A player notices: breath steaming from the characters in Penumbra and in snowfall, quicker as they run
+- Where: `crates/mao-client/src/breath.rs`; `crates/mao-client/src/net.rs` (`load_area_with`); `crates/mao-client/src/main.rs`; `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music
