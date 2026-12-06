@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 169 | 64 | 27 | 39 | 31 | 8 | **0** |
+| **medium** | 170 | 64 | 27 | 39 | 31 | 9 | **0** |
 | **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
-| **all** | 951 | 342 | 80 | 433 | 87 | 9 | **0** |
+| **all** | 952 | 342 | 80 | 433 | 87 | 10 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 205 | 47 | 13 | 125 | 11 | 9 | **0** |
+| Rendering and world (`RND`) | 206 | 47 | 13 | 125 | 11 | 10 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 22 | 204 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 23 | 205 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 125 | 948 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 126 | 949 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9084,6 +9084,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: under "Confetti parades: Modern" (the default; `Settings::modern_confetti`, `confetti.rs`) in the cities (`CITIES`: Old Athen 540, West Athens 545, Newland City 566, Tir 640, Omni-1 700, 705 and 710, Rome 730, 735 and 740, Borealis 800) on New Year's Day and on 27 June (the game's opening day in 2001), the first five minutes of every hour by the computer's clock and the first fifteen of New Year's Day, outdoors and with the camera out of the water: 14,500 pieces of paper in two boxes round the eye (10 and 30 m), each tumbling about its own axis, fluttering down at 0.5 to 1.2 m/s and carried by the weather's wind, foil ones glinting towards the sun (an added glint sprite); 380 strips of ticker tape and streamers twirling down in spirals. It thickens over 4 s and thins out over 6 s. `/fxscript confetti [off]` holds it anywhere outdoors whatever the setting. About 1.2 ms of the processor a frame while it falls (measured offline)
 - A player notices: on those days, a ticker-tape parade over the city's streets for a few minutes on the hour
 - Where: `crates/mao-client/src/confetti.rs`; `crates/mao-client/src/storms.rs` (the motes' boxes, shared); `crates/mao-client/src/fxtest.rs` (`/fxscript confetti`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-206` Ambient occlusion: corners, creases and the ground under things shaded by the scene round them
+
+- ADDITION, medium
+- Original: the light alone: the sun and ambient per vertex, the rooms' baked light maps and the round shadow blobs under characters; nothing darkens a corner or the foot of a wall by the geometry round it
+- Client: under "Ambient occlusion: Modern" (the default; `Settings::modern_ao`, `Renderer::modern_ao`, `ao.wgsl`) the scene pass stops after the opaque meshes, the depth is copied (`depthcopy.wgsl`), and a screen-space pass rebuilds each pixel's place and normal from it and samples a 12-point spiral out to 2 m in the world: points above the surface shade it by the cosine they make with its normal, strength 4. The pattern turns per pixel (4x4) and, under TAA, per frame; a 4x4 blur that keeps to depth edges smooths it, and the picture is multiplied by the result, before the blended meshes, water and effects are drawn. It fades out between 120 and 300 m and leaves the sky alone. `MAO_AO=original|modern` for headless pictures; `/setoption ao modern|original`
+- A player notices: rooms, streets and props look grounded: the seams where walls meet floors and ceilings, corners, the feet of terminals, benches and bollards and the ground under overhangs are a little darker
+- Where: `crates/mao-render/src/ao.wgsl`; `crates/mao-render/src/lib.rs` (`AoResources`, `Renderer::draw`, `Renderer::copy_depth`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music

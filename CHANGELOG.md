@@ -19,6 +19,17 @@ computer's clock. To see it any day, anywhere outdoors: `/fxscript confetti` (`/
 
 Checked in offline pictures only, not yet in a played game.
 
+### Ambient occlusion
+
+Corners, creases and the ground under things are now shaded by how much of the scene closes round them (Settings and
+the launcher: "Ambient occlusion", Modern by default; Original keeps the light alone, as the original has it). The
+seams where walls meet floors and ceilings, room corners, the feet of terminals, benches and bollards and the ground
+under overhangs are a little darker, so rooms and streets look solid and things stand on the ground instead of floating
+on it. It shades the nearby scene and fades out in the distance. It costs a little speed; turn it to Original on a
+small graphics device.
+
+Checked in offline pictures only, not yet in a played game.
+
 ## 0.1.20 (2026-12-05)
 
 The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the
