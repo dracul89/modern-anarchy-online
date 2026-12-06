@@ -3417,10 +3417,10 @@ fn options_window(ctx: &egui::Context, open: &mut bool, rebinding: &mut Option<A
         });
         ui.horizontal(|ui| {
             ui.label("Edges");
-            for (aa, label) in [(mao_render::Antialiasing::Off, "Off"), (mao_render::Antialiasing::Msaa, "MSAA 4x"), (mao_render::Antialiasing::Taa, "TAA")] {
+            for (aa, label) in [(mao_render::Antialiasing::Off, "Off"), (mao_render::Antialiasing::Msaa, "MSAA 4x"), (mao_render::Antialiasing::Taa, "TAA"), (mao_render::Antialiasing::Fsr3, "FSR 3")] {
                 ui.radio_value(&mut settings.antialiasing, aa, label);
             }
-            ui.label(egui::RichText::new("(TAA: smoother edges and less shimmer on plants and fences; a little softer)").weak());
+            ui.label(egui::RichText::new("(TAA: smoother edges and less shimmer, a little softer; FSR 3: the same with the detail kept)").weak());
         });
         ui.horizontal(|ui| {
             ui.label("Shadows");
@@ -3439,7 +3439,7 @@ fn options_window(ctx: &egui::Context, open: &mut bool, rebinding: &mut Option<A
                     ui.selectable_value(&mut settings.render_scale, scale, crate::launchwindow::scale_name(scale));
                 }
             });
-            ui.label(egui::RichText::new("(below 100% the scene is drawn smaller and upscaled with AMD FSR 1)").weak());
+            ui.label(egui::RichText::new("(below 100% the scene is drawn smaller and upscaled: with AMD FSR 3 under FSR 3 edges, else FSR 1)").weak());
         });
         if settings.render_scale < 0.999 {
             ui.horizontal(|ui| {

@@ -737,11 +737,11 @@ pub struct Settings {
     pub game_dir: String,
     /// Wait for the monitor's refresh (capped at its rate); off = uncapped.
     pub vsync: bool,
-    /// The share of the window the scene is drawn at before FSR 1 upscales it (1 = native).
+    /// The share of the window the scene is drawn at before FSR upscales it (1 = native; FSR 3 when antialiasing is fsr3, else FSR 1).
     pub render_scale: f32,
     /// FSR's sharpening in stops (0 = most).
     pub sharpness: f32,
-    /// How the scene's edges are smoothed: off, 4x multisampling or temporal (jittered frames blended by their motion).
+    /// How the scene's edges are smoothed: off, 4x multisampling, temporal (jittered frames blended by their motion) or AMD FSR 3.1 (temporal, upscaling too).
     pub antialiasing: mao_render::Antialiasing,
     /// The water drawn the client's own modern way (what lies under it seen through it, the world mirrored in it, the sun's
     /// glint, foam at the shore; `mao_render::Renderer::modern_water`), or as the original drew it.

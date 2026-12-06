@@ -15,6 +15,7 @@ use mao_formats::model::{Model, Vertex};
 use mao_formats::texture::Texture;
 use wgpu::util::DeviceExt;
 
+mod fsr3;
 mod noise;
 
 pub use glam;
@@ -1422,14 +1423,21 @@ impl Camera {
     /// the camera's distance plus four of the scene's radii, and a thousandth of that between 0.01 and 0.2 in front.
     fn view_proj_clipped(&self, aspect: f32, radius: f32, clip: Option<(f32, f32)>) -> Mat4 {
         let eye = self.eye();
-        let far = (self.distance + radius * 4.0).max(1.0);
-        // (Not a fixed share of the far plane: on a big playfield that cut the ground within 8 units of the camera away.)
-        let near = (far * 0.001).clamp(0.01, 0.2);
-        let (near, far) = clip.unwrap_or((near, far));
+        let (near, far) = self.planes(radius, clip);
         // The original's view is 90° across (`VisualCamera_t::SetViewPlaneWindow(1.5708, aspect)`: the window's half width is
         // tan(45°) at unit distance, its height that over the aspect), so the vertical field follows the window's shape.
         let fov_y = 2.0 * self.half_height.unwrap_or(1.0 / aspect.max(0.1)).atan();
         perspective(fov_y, aspect, near, far) * look_at(eye, self.target, self.up.unwrap_or(Vec3::Z))
+    }
+}
+
+impl Camera {
+    /// The near and far planes for a scene of `radius` (or the scene's own clip).
+    fn planes(&self, radius: f32, clip: Option<(f32, f32)>) -> (f32, f32) {
+        let far = (self.distance + radius * 4.0).max(1.0);
+        // (Not a fixed share of the far plane: on a big playfield that cut the ground within 8 units of the camera away.)
+        let near = (far * 0.001).clamp(0.01, 0.2);
+        clip.unwrap_or((near, far))
     }
 }
 
@@ -2301,6 +2309,8 @@ pub enum Antialiasing {
     Msaa,
     /// Temporal: one sample per pixel, jittered from frame to frame and blended with the frames before (see `taa.wgsl`).
     Taa,
+    /// FSR 3: temporal too, the frames blended and upscaled to the window's size by AMD's FSR 3.1 (`fsr3.wgsl`), then sharpened.
+    Fsr3,
 }
 
 impl Antialiasing {
@@ -2309,11 +2319,12 @@ impl Antialiasing {
             Antialiasing::Off => "off",
             Antialiasing::Msaa => "msaa",
             Antialiasing::Taa => "taa",
+            Antialiasing::Fsr3 => "fsr3",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Antialiasing> {
-        [Antialiasing::Off, Antialiasing::Msaa, Antialiasing::Taa].into_iter().find(|a| a.name().eq_ignore_ascii_case(name.trim()))
+        [Antialiasing::Off, Antialiasing::Msaa, Antialiasing::Taa, Antialiasing::Fsr3].into_iter().find(|a| a.name().eq_ignore_ascii_case(name.trim()))
     }
 }
 
@@ -2480,6 +2491,9 @@ pub struct Renderer {
     fsr_sampler: wgpu::Sampler,
     /// The scaled scene and the upscaled frame, for the sizes they were made for.
     fsr: Option<FsrTargets>,
+    /// FSR 3.1's upscaler and what it keeps between frames (`Antialiasing::Fsr3`).
+    /// FSR 3's passes, set up when it is first chosen; `Err` when the device cannot run them (TAA is used then).
+    fsr3: Option<Result<fsr3::Fsr3, ()>>,
     /// Samples per pixel (4 where the device supports it, else 1).
     samples: u32,
     msaa: Option<((u32, u32), wgpu::TextureFormat, wgpu::TextureView)>,
@@ -3021,7 +3035,7 @@ impl Renderer {
         let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout, &noise);
         let vapour_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vapour"), size: std::mem::size_of::<VapourUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let post = PostResources::new(device, format);
-        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_light: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, storm_noise, modern_bloom: false, modern_effect_lights: false, modern_ao: false, modern_liquids: false, ice_textures: Default::default(), ao: None, modern_fog: false, volume: None, effect_glow: EffectGlow::default(), post }
+        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_light: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, fsr3: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, storm_noise, modern_bloom: false, modern_effect_lights: false, modern_ao: false, modern_liquids: false, ice_textures: Default::default(), ao: None, modern_fog: false, volume: None, effect_glow: EffectGlow::default(), post }
     }
 
     /// Puts a model on the GPU. `texture` finds a texture by (type, instance).
@@ -3527,13 +3541,23 @@ impl Renderer {
         let render_size = if upscale { (((size.0 as f32 * scale).round() as u32).max(2), ((size.1 as f32 * scale).round() as u32).max(2)) } else { size };
         // Temporal anti-aliasing draws one sample per pixel, the projection moved by a fraction of a pixel each frame (a
         // 16-point Halton (2, 3) sequence); multisampling four.
-        let taa = self.antialiasing == Antialiasing::Taa;
+        // (FSR 3 is temporal too: the same jittered scene, motion and depth, its own resolve and upscale)
+        if self.antialiasing == Antialiasing::Fsr3 && self.fsr3.is_none() {
+            self.fsr3 = Some(fsr3::Fsr3::new(gpu).ok_or(()));
+        }
+        let fsr3 = self.antialiasing == Antialiasing::Fsr3 && matches!(self.fsr3, Some(Ok(_)));
+        let taa = self.antialiasing == Antialiasing::Taa || fsr3;
         let samples = if self.antialiasing == Antialiasing::Msaa { self.samples } else { 1 };
         // (under the client's bloom the scene is drawn in floating point and tone-mapped afterwards: `PostResources`)
         let hdr = self.modern_bloom;
         let scene_format = if hdr { HDR } else { self.format };
         let unjittered = camera.view_proj_clipped(aspect, scene.radius, scene.clip);
-        let view_proj = if taa {
+        // (FSR 3's jitter is in pixels, y down, its sequence as long as the step asks: `fsr3::jitter`)
+        let fsr3_jitter = fsr3::jitter(self.frame, render_size, size);
+        let view_proj = if fsr3 {
+            let (jx, jy) = fsr3_jitter;
+            Mat4::from_translation(Vec3::new(jx * 2.0 / render_size.0 as f32, -jy * 2.0 / render_size.1 as f32, 0.0)) * unjittered
+        } else if taa {
             let i = self.frame % 16 + 1;
             let (jx, jy) = (halton(i, 2) - 0.5, halton(i, 3) - 0.5);
             Mat4::from_translation(Vec3::new(jx * 2.0 / render_size.0 as f32, jy * 2.0 / render_size.1 as f32, 0.0)) * unjittered
@@ -3825,7 +3849,7 @@ impl Renderer {
             let set = ScenePipelines::new(&gpu.device, &self.shaders, scene_format, samples, taa, self.culling);
             self.pipeline_sets.insert((samples, taa, hdr), set);
         }
-        let fsr_views = if upscale { Some(self.fsr_targets(gpu, render_size, size)) } else { None };
+        let fsr_views = if upscale && !fsr3 { Some(self.fsr_targets(gpu, render_size, size)) } else { None };
         if hdr {
             self.post.ensure(gpu, render_size);
             if self.post.scene != scene_key {
@@ -4301,7 +4325,7 @@ impl Renderer {
         // The temporal anti-aliasing: this frame blended into the last (`taa.wgsl`), at the size the scene was drawn; the result
         // is what is upscaled or copied to the target, and the next frame's history.
         let mut resolved: Option<wgpu::TextureView> = None;
-        if let Some(t) = taa_targets {
+        if let Some(t) = taa_targets.filter(|_| !fsr3) {
             let (inw, inh) = (render_size.0 as f32, render_size.1 as f32);
             let mut params: Vec<f32> = Vec::with_capacity(36);
             params.extend_from_slice(&unjittered.inverse().to_cols_array());
@@ -4334,13 +4358,54 @@ impl Renderer {
             pass.draw(0..3, 0..1);
             resolved = Some(out.clone());
         }
+        // FSR 3: the jittered scene (tone-mapped first under the client's bloom) upscaled to the window's size with the frames
+        // before, then sharpened onto the target by RCAS.
+        if fsr3 {
+            let t = self.taa.as_ref().unwrap();
+            let (colour, motion, depth, reset) = (t.colour.clone(), t.motion.clone(), t.depth.clone(), !t.valid);
+            let input = if hdr {
+                let Some(Ok(fsr)) = self.fsr3.as_mut() else { unreachable!() };
+                let input = fsr.input(gpu, render_size, size, self.format);
+                self.post.run(gpu, &mut encoder, &colour, &input, render_size, None);
+                input
+            } else {
+                colour
+            };
+            let (near, far) = camera.planes(scene.radius, scene.clip);
+            let frame = fsr3::Frame { colour: &input, motion: &motion, depth: &depth, inverse_vp: unjittered.inverse(), previous_vp, near, far, jitter: fsr3_jitter, reset };
+            let Some(Ok(fsr)) = self.fsr3.as_mut() else { unreachable!() };
+            let upscaled = fsr.run(gpu, &mut encoder, &frame, render_size, size, self.format);
+            let mut params = [0.0f32; 20];
+            params[16] = (-self.sharpness).exp2();
+            let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("fsr3 rcas"), contents: bytemuck::cast_slice(&params), usage: wgpu::BufferUsages::UNIFORM });
+            let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("fsr3 rcas"),
+                layout: &self.fsr_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&upscaled) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.fsr_sampler) },
+                ],
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fsr3 rcas"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: None,
+                timestamp_writes: stamp(false),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.fsr_rcas);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.draw(0..3, 0..1);
+        }
         if let Some(t) = self.taa.as_mut().filter(|_| taa) {
             t.next = 1 - t.next;
             t.valid = true;
         }
         // The client's bloom and eye adaptation: the floating-point scene (anti-aliased, or as drawn) into the frame to upscale,
         // or the target.
-        if hdr {
+        if hdr && !fsr3 {
             let input = resolved.clone().unwrap_or_else(|| self.post.targets.as_ref().unwrap().scene.clone());
             let output = fsr_views.as_ref().map_or(target, |v| &v.0);
             self.post.run(gpu, &mut encoder, &input, output, render_size, if fsr_views.is_none() { stamp(false) } else { None });

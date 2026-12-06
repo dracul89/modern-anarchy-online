@@ -23,6 +23,18 @@ fireflies and dust, breath, footprints, confetti) stay as you set them. Measured
 the others on: ambient occlusion and the mist cost about 1 to 1.5 ms a frame each, bloom about 1, the storms 1.5 to 2
 in a downpour, and the lamps, the effects' light and the water about 0.4 each.
 
+### AMD FSR 3 for the edges and the upscaling
+
+"FSR 3" is a new choice for the edges, next to Off, MSAA 4x and TAA (the launcher's Visual page and the game's
+options window). It is AMD's FSR 3.1 upscaler, built into the client's own shaders, so it works the same on Windows,
+Linux, macOS and the Raspberry Pi with any graphics card. Like TAA it blends each frame with the ones before along
+their motion, but it keeps the fine detail TAA blurs: grass, floor tiles and fences stay sharp while the view moves,
+without the smear. It also does the upscaling when the drawing scale is below 100%, and at Quality (67%) it looks as
+sharp as TAA at full size. At 1920 by 1080 it costs about 0.5 to 1.3 ms a frame more than TAA at the same scale; at
+Quality it is still cheaper than TAA or MSAA at full size. The sharpness setting works on it as on FSR 1. The Medium
+quality preset now uses FSR 3 at Quality (67%) instead of TAA at Ultra quality (77%): a sharper picture for about
+a quarter of a millisecond more a frame.
+
 ## 0.1.21 (2026-12-06)
 
 A modern look for the world's liquids and air: lava, toxic pools and ice, mist and light shafts, fireflies, pollen,
