@@ -1524,6 +1524,82 @@ const AO_FADE: (f32, f32) = (120.0, 300.0);
 /// The shading's own picture: the factor and each pixel's distance (`ao.wgsl`).
 const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 
+/// The client's own volumetric fog and light shafts (`volume.wgsl`): the mist's density at the ground (per metre, by a
+/// clear midday), how fast it thins upwards (metres to a third), how far the sky's pixels are walked, and how much forward
+/// the sun's light scatters (the phase's g).
+const FOG_DENSITY: f32 = 0.0012;
+const FOG_HEIGHT: f32 = 18.0;
+const FOG_REACH: f32 = 300.0;
+const FOG_FORWARD: f32 = 0.8;
+/// How much of the sky's light the volumetric fog scatters, against the sun's 1: little, so the shafts stand out from
+/// the mist round them.
+const FOG_SKY: f32 = 0.2;
+
+/// The volumetric fog's pipeline (one for each picture format it is laid over), its group's layout and its uniform.
+struct VolumeResources {
+    layout: wgpu::BindGroupLayout,
+    pipeline_layout: wgpu::PipelineLayout,
+    shader: wgpu::ShaderModule,
+    pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    buffer: wgpu::Buffer,
+}
+
+impl VolumeResources {
+    fn new(device: &wgpu::Device, globals_layout: &wgpu::BindGroupLayout, shadow_layout: &wgpu::BindGroupLayout) -> VolumeResources {
+        let source = format!("{}\n{}", include_str!("globals.wgsl"), include_str!("volume.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("volume"), source: wgpu::ShaderSource::Wgsl(source.into()) });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("volume"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
+                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("volume"), bind_group_layouts: &[Some(globals_layout), Some(&layout), Some(shadow_layout)], immediate_size: 0 });
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("volume"), size: 128, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        VolumeResources { layout, pipeline_layout, shader, pipelines: HashMap::new(), buffer }
+    }
+
+    /// The pass laid over a picture of `format` (one sample a pixel: the resolved scene).
+    fn ensure(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
+        if self.pipelines.contains_key(&format) {
+            return;
+        }
+        // (the scattered light added, the picture behind dimmed by the alpha; the picture's alpha kept)
+        let blend = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+        };
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("volume"),
+            layout: Some(&self.pipeline_layout),
+            vertex: wgpu::VertexState { module: &self.shader, entry_point: Some("vs_full"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState { module: &self.shader, entry_point: Some("fs_volume"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })] }),
+            multiview_mask: None,
+            cache: None,
+        });
+        self.pipelines.insert(format, pipeline);
+    }
+}
+
+/// How thick the volumetric fog lies (`volume.wgsl`), as a share of [`FOG_DENSITY`], by the sun's height over the horizon
+/// (`sun_z`, the up part of the way to it) and the storm: a morning's or an evening's mist thicker than a midday's, the
+/// rain's air thicker still; and how much of the sun's light it scatters (none at night, less under a storm's overcast).
+pub fn fog_strength(sun_z: f32, daylight: f32, rain: f32, clouds: f32) -> (f32, f32) {
+    let low = 1.0 - smoothstep(0.08, 0.55, sun_z);
+    let thick = (1.0 + 1.6 * low) * (1.0 + 1.5 * rain.clamp(0.0, 1.0));
+    let sun = smoothstep(0.02, 0.3, daylight) * smoothstep(-0.02, 0.06, sun_z) * (1.0 - 0.85 * clouds.clamp(0.0, 1.0));
+    (thick, sun)
+}
+
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// The client's own ambient occlusion (`ao.wgsl`): its pipelines, uniform and picture.
 struct AoResources {
     shade_layout: wgpu::BindGroupLayout,
@@ -2377,6 +2453,11 @@ pub struct Renderer {
     /// of the scene closes round them, from the frame's depth after the opaque meshes. Off, the original's: the light alone.
     pub modern_ao: bool,
     ao: Option<AoResources>,
+    /// The client's own volumetric fog and light shafts (`volume.wgsl`): a mist in the low ground, lit by the sun where it
+    /// reaches and dark in the shadows, so the sunlight shows as shafts; laid over the picture after the scene, from its
+    /// depth and the sun's shadow map. Off, the original's: the distance fog alone.
+    pub modern_fog: bool,
+    volume: Option<VolumeResources>,
     effect_glow: EffectGlow,
     post: PostResources,
     /// The depth copy's layouts and pipelines: for a depth of one sample a pixel, and of several.
@@ -2828,7 +2909,7 @@ impl Renderer {
         let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout, &noise);
         let vapour_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vapour"), size: std::mem::size_of::<VapourUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let post = PostResources::new(device, format);
-        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_light: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, modern_bloom: false, modern_effect_lights: false, modern_ao: false, ao: None, effect_glow: EffectGlow::default(), post }
+        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_light: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, modern_bloom: false, modern_effect_lights: false, modern_ao: false, ao: None, modern_fog: false, volume: None, effect_glow: EffectGlow::default(), post }
     }
 
     /// Puts a model on the GPU. `texture` finds a texture by (type, instance).
@@ -3723,7 +3804,10 @@ impl Renderer {
         // (the client's ambient occlusion: after the opaque meshes the pass stops, the depth is copied, the shading is
         // worked out from it (`ao.wgsl`) and laid over the picture, and the pass carries on)
         let ao = self.modern_ao && !opaque.is_empty();
-        if need_depth || ao {
+        // (the client's volumetric fog: after the scene its depth is copied and the mist is laid over the picture; not under
+        // a liquid, nor in a playfield of rooms, which the sun does not reach)
+        let volume = self.modern_fog && medium.is_none() && !scene.under_water && !scene.interior && !opaque.is_empty();
+        if need_depth || ao || volume {
             self.liquid.ensure_depth(gpu, render_size);
         }
         if ao {
@@ -3778,7 +3862,7 @@ impl Renderer {
             if let Some(t) = taa_targets {
                 attachments.push(Some(wgpu::RenderPassColorAttachment { view: &t.motion, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } }));
             }
-            let depth_store = if taa { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
+            let depth_store = if taa || volume { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
             // (the pass after the split, when there is one: its attachments live as long as the pass; and the one after the
             // ambient occlusion)
             let mut later_attachments: Vec<Option<wgpu::RenderPassColorAttachment>> = Vec::new();
@@ -4023,6 +4107,43 @@ impl Renderer {
                     }
                 }
             }
+        }
+        // The client's volumetric fog and light shafts (`volume.wgsl`), over the finished picture.
+        if volume {
+            self.copy_depth(gpu, &mut encoder, depth, samples);
+            let resources = self.volume.get_or_insert_with(|| VolumeResources::new(&gpu.device, &self.globals_layout, &self.shadow_layout));
+            resources.ensure(&gpu.device, scene_format);
+            let (thick, sun_share) = fog_strength(lit_sun.z, scene.daylight, scene.storm.map_or(0.0, |s| s.rain), scene.storm.map_or(0.0, |s| s.clouds));
+            let ground = scene.player.map_or(camera.target.z - 1.7, |p| p.z);
+            let debug = std::env::var("MAO_FOG_DEBUG").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+            let scale = std::env::var("MAO_FOG_SCALE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+            let mut u: Vec<f32> = view_proj.inverse().to_cols_array().to_vec();
+            let turn = if taa { (self.frame % 64) as f32 } else { 0.0 };
+            u.extend_from_slice(&[render_size.0 as f32, render_size.1 as f32, turn, self.started.elapsed().as_secs_f32()]);
+            u.extend_from_slice(&[FOG_DENSITY * thick * scale, FOG_HEIGHT, ground, FOG_REACH]);
+            // (`MAO_FOG_FORWARD=<g>` and `MAO_FOG_SKY=<share>`: the phase's g and the sky light's share, for tuning)
+            let forward = std::env::var("MAO_FOG_FORWARD").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(FOG_FORWARD);
+            let sky = std::env::var("MAO_FOG_SKY").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(FOG_SKY);
+            u.extend_from_slice(&[sun_share, sky, forward, debug]);
+            gpu.queue.write_buffer(&resources.buffer, 0, bytemuck::cast_slice(&u));
+            let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("volume"),
+                layout: &resources.layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: resources.buffer.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.liquid.depth.as_ref().unwrap().1) }],
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("volume"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: scene_target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&resources.pipelines[&scene_format]);
+            pass.set_bind_group(0, &globals_bind, &[]);
+            pass.set_bind_group(1, &bind, &[]);
+            pass.set_bind_group(2, &self.shadow_bind, &[]);
+            pass.draw(0..3, 0..1);
         }
         lap(2, "render-scene");
         if std::env::var_os("MAO_DRAW_GROUPS").is_some() {
@@ -4394,6 +4515,22 @@ fn upload_texture(gpu: &Gpu, t: &Texture) -> wgpu::TextureView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The volumetric fog: thicker with the sun low and in the rain; the sun's share none at night and below the horizon,
+    /// less under a storm's clouds.
+    #[test]
+    fn fog_is_thicker_low_and_unlit_at_night() {
+        let (noon, noon_sun) = fog_strength(0.9, 1.0, 0.0, 0.0);
+        let (dawn, dawn_sun) = fog_strength(0.1, 1.0, 0.0, 0.0);
+        assert!((noon - 1.0).abs() < 1.0e-5 && (noon_sun - 1.0).abs() < 1.0e-5);
+        assert!(dawn > 2.0 && dawn_sun > 0.9, "{dawn} {dawn_sun}");
+        let (rain, _) = fog_strength(0.9, 1.0, 1.0, 0.0);
+        assert!(rain > 2.0, "{rain}");
+        assert_eq!(fog_strength(0.9, 0.0, 0.0, 0.0).1, 0.0);
+        assert_eq!(fog_strength(-0.2, 1.0, 0.0, 0.0).1, 0.0);
+        let (_, overcast) = fog_strength(0.9, 1.0, 0.0, 1.0);
+        assert!(overcast > 0.0 && overcast < 0.3, "{overcast}");
+    }
 
     /// The effect lights: added sprites near one another make one light at their middle, coloured by them and their sheet;
     /// smoke, blended sprites and far ones make none; the light eases out over frames once its sprites are gone.

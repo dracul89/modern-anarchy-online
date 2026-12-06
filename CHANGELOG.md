@@ -40,6 +40,15 @@ fireflies and the pollen stay away in rain, snow and storms, and only come where
 
 Checked in offline pictures only, not yet in a played game.
 
+### Mist and light shafts
+
+A thin mist now hangs in the air, lit by the sun (Settings and the launcher: "Mist and light shafts", Modern by default;
+Original keeps the original game's plain distance fog). The distance softens into haze, a low sun glows through it,
+and at dawn and dusk the sunlight falls in shafts through the trees and past the buildings, dark where something
+stands in its way. It lies thicker in the morning, the evening and the rain, and is off indoors and under water.
+
+Checked in offline pictures only, not yet in a played game, and its cost on the frame rate is not measured yet.
+
 ## 0.1.20 (2026-12-05)
 
 The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the
