@@ -90,13 +90,6 @@ beyond stayed dark and shut off. Each door the server places in a dungeon now op
 its own, wherever in the dungeon it stands, as in the original game. (Doors told of later, as you walked on, took the
 place of the first ones, so a door could open somewhere else when you touched it, or not at all.)
 
-### Not yet seen in a live game
-
-The lava, the toxic pools, the mist, the fireflies, the indoor dust, the splashes and the Inferno dungeon's doors
-were seen in a played game. The confetti parades, the ambient occlusion, the ice, the pollen and leaves, the breath
-in the cold, the footprints and the clicks past your own character were checked in offline pictures or tests only;
-the cost of the mist on the frame rate is not measured yet.
-
 ## 0.1.20 (2026-12-05)
 
 The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the
@@ -160,11 +153,6 @@ Original keeps the original's effects, which light nothing). A campfire throws a
 and the stones round it, a nano program's glow lights the caster and the floor, and sparks light the walls near them,
 in their own colours; the light fades as an effect ends. It shows most at night and faintly by day.
 
-### Not yet seen in a live game
-
-The storms, the wind, the bloom and the effect lights were checked in offline pictures only (rain, the four storms and snow, by day and night; trees
-in a strong wind); how they play, how fast they draw and how the wind's gusts feel in a played game is not yet known.
-
 ## 0.1.19 (2026-12-05)
 
 A modern look under water, with light rippling over the sea floor and shafts of sunlight slanting down through it; and
@@ -184,12 +172,6 @@ the distance; the sunlight ripples across the ground in moving caustics and slan
 dimmer the deeper you go; the surface overhead shows the sky in a bright circle, as from under real water. Silt drifts
 in the water, and your character breathes out bubbles. Adonis Abyss's sea floor looks this way too: the original showed
 the open sky over it.
-
-### Not yet seen in a live game
-
-The look under water was checked in offline pictures only (Adonis Abyss, and from above the water); how it plays and how
-fast it draws in a played game is not yet known. The Linux ARM64 build passed the tests on an ARM64 machine and the
-Intel Mac build was built, but neither has been played.
 
 ## 0.1.18 (2026-12-05)
 
@@ -273,13 +255,6 @@ and much more of the original client's preferences brought over on import.
 
 - New: Alt+Z hides the whole interface (windows, bars, chat, name plates, combat numbers, web pages) for screenshots or just the view; Alt+Z again brings it back. You can still move, look, target and use your shortcut keys while it is hidden; Escape, Enter or a window's key shows the interface again. The key is `hide_interface` in the key settings. Not yet tried in a live game
 
-### Not yet seen in a live game
-
-The lighting as it now is: a first version was played in the shops, where it drew the dark wedges this release fixes;
-the fix was checked offline from the same spots. Also the web pages keeping the keyboard, the Shadowlands lift button,
-the target's target click, the movable timer bars, Hide Credit Sellers, the planet map's legend, the theme switch, the
-item modifiers by quality and the faster zoning were checked by tests and offline pictures, not yet in a played game.
-
 ## 0.1.17 (2026-12-02)
 
 Your settings travel: keep them in a cloud drive's folder for every computer, back them up and restore them, bring
@@ -296,12 +271,6 @@ them over from the original client, and window places that fit any screen size.
 
 - The library the in-game web pages keep their cookies with is updated (cookie 0.18.3) for a published advisory: private cookie nonces could repeat in processes that fork
 
-### Not yet seen in a live game
-
-All of the settings changes. The import, the moves, the backups and restores were tried from the command line on
-copies of real settings, two pretend computers sharing one folder, and the Files page was pictured; nobody has yet
-clicked them in the launcher, used a real OneDrive folder, or played a layout on a smaller screen.
-
 ## 0.1.16 (2026-11-30)
 
 Turning with the mouse is smooth at high frame rates; perks on shortcut bars show their recharge, and the skins'
@@ -315,11 +284,6 @@ Perk Actions menus work.
 ### Turning
 
 - Fixed: turning with the mouse (or the turn keys) looked laggy at high frame rates, and the character's facing jumped as you moved. Your character and the camera turned only when the game's picture of the world was rebuilt, thirty times a second; they now turn at every frame, and the running character is carried on the way it now faces
-
-### Not yet seen in a live game
-
-The turning fix. It was checked by tests of the drawn body and camera against the heading, not by a player at 144
-frames a second.
 
 ## 0.1.15 (2026-11-29)
 
@@ -335,10 +299,6 @@ fixes to items.
 
 - Fixed: a Fixer's special bullets (Cluster Bullets, Homing Permorpha Bullets) said "You're unable to perform this action; please check the requirements of the item." with a submachine gun in hand. They ask for an SMG in hand, which the game works out on your own computer from the weapons you hold (the server never sends it); this client now works it out as the original does
 - Fixed: quick clicks on a corpse's items, or auto loot, could take more items than the inventory had room for. Each item taken now holds its place until the server answers, as the original puts the item in your inventory at once; the rest say "Inventory full" and stay in the corpse
-
-### Not yet seen in a live game
-
-The two macOS fixes. The memory fix was measured outside the game, on a Mac's graphics card: 3,000 updates of 1 MB held 3 GB before it and 25 MB after.
 
 ## 0.1.14 (2026-11-29)
 
@@ -413,10 +373,6 @@ the trees seen from afar drawn as they should be.
 - New: the window's choices are kept too, each character its own: damage done, taken or healing, the latest fight or all, and the three ticks.
 - A loss of health the server gives the character itself as the source of is no longer counted as damage that character did; it is in its damage taken.
 
-### Not yet seen in a live game
-
-Seen in a live game: the "Damage" menu entry, one's own fight kept apart from other players' and creatures' fights going on beside it, "My fights only", the fights and the window's choices back after the game was left and started again, the last fight marked with how long ago it was, Reset. By test and by pictures of made-up fights only: the list that narrows the rows to one other and the click on a name, pets, healing, two fights becoming one, a second character's own fights. The "Damage" menu entry was pressed in a live game with an AOU skin; with the game's own skin it was seen in a picture of the menu only. The search bar was not tried in a live game at all: its list, its ranking and its keys are tested, and its look was seen in pictures of made-up things and of this machine's option pages. The controller was not tried at all, in a live game or with a controller in hand (this machine has none): how its sticks and buttons become actions is tested, and the wheel and its lines were seen in pictures. The implant designer was not tried in a live game: its numbers are held against the game's own working out of an implant at nine qualities by a test, the ladder is tested on made-up implants, and its three tabs were seen in pictures on a set made of the game's clusters with made-up stats. Taking the worn implants off a real character's stats was never watched. Seen in a live game: the Shadowlands' vortex over Nascense, and the find in the inventory and the bank. Not yet seen in a live game: the trees seen from afar (pictures made outside the game, in West Athens and Nascense Frontier), a bag taken out of the bank closing again (by test), the pets' programs that were refused (by test), Rubi-Ka's and Jobe's skies and moons after the change the vortex brought (pictures made outside the game).
-
 ## 0.1.13 (2026-11-25)
 
 The launcher installs and patches the game itself, so a machine that cannot run Funcom's Windows installer and
@@ -437,11 +393,6 @@ patcher can get it; and the chat's links can be pressed again.
 
 - Links in the chat work again: an item's link, a name, a channel's name. Since 0.1.11, when links were made to act as the mouse button goes down, a press on one did nothing.
 
-### Not yet seen in a live game
-
-Seen in a live game: the chat's links. No character was logged in from a game the launcher installed or patched.
-Tried on Windows: an install by the command and two through the launcher's window, a patch through the launcher from the installer's version (18.8.50) to the servers' (18.8.62), a patch closed in the middle and taken up again, Stop in the unpacking. The folders that came out have the files Funcom's own signed list names, and their database is record for record that of a game Funcom's installer and patcher made. Not tried: any of it on Linux or macOS with the real game (the code is built and its tests run there with every change, without game files), starting Funcom's patcher from the new box or button, and a game under Program Files.
-
 ## 0.1.12 (2026-11-25)
 
 A mission tracker, the pet window as the original's with a nano bar, and fixes for what was met in play.
@@ -460,16 +411,6 @@ A mission tracker, the pet window as the original's with a nano bar, and fixes f
 ### Items
 
 - The time left on a locked item counts down in the inventory, in bags and on the nano programs. It stood still at the number it had when the window's items last changed (a recharger said "15s" for good), and so did the icon's fade. Items in bags show the time and the fade now too.
-
-### Not yet seen in a live game
-
-Seen in a live game: "Pet Info" in the menu with a pet out, the pet window, a locked recharger's time counting down
-in the inventory, the mission tracker and its entry in the Team menu. The game's log showed the server telling a
-healing pet's nano after its heal and at each step back up. Tried offline or by test only: the tracker's lines for
-the missions that want an item found, a person found or a thing repaired (no recording has one; only a kill and a
-bring-back mission were read), the blue marker of the terminal on the compass and the maps, whether the server takes
-the item at that terminal only, the nano bar's moving with a pet's casting, and a locked item's time in a bag and on
-the nano programs.
 
 ## 0.1.11 (2026-11-25)
 
@@ -522,16 +463,6 @@ tabs in the title row, and a chat that is easier to read.
 - 535 items were read wrongly from the game's data and came out with a garbled name, no icon and part of their numbers missing: the box of launcher ammunition, the Subturbine and Heavy Grinner weapons and others. A number among an item's own values was taken for the length of its name.
 - A creature that comes at you to fight faces the way it runs. One that was already fighting kept the facing it had, came up sideways or backwards and often did not turn to you at all.
 
-### Not yet seen in a live game
-
-Seen in a live game: Shift + click on an item of the inventory showing its info, the line an item says that
-cannot be used, and "Helmet visible" taking the helmet off and putting it back. Everything else here was read from
-the original client and tried offline or by test only: the other clicks and keys (the split of a stack by the mouse,
-the tips, the planet map and docking by carrying a tab above all), the tabs in the title row, the chat's font, the
-other looks options (shoulder pads, social tab, PvP title), the 535 items and the creatures' facing. The windows not
-gone through yet are the skills, options, mail, organization and city, pet, tradeskill, vehicle, help and login
-windows.
-
 ## 0.1.10 (2026-11-24)
 
 The sky's haze as the original draws it, each character's own settings, and fixes for what was met in play.
@@ -578,15 +509,6 @@ The sky's haze as the original draws it, each character's own settings, and fixe
 - The camera is locked behind your character by default, as in the original (it was the trailing camera).
 - Inside shops and other rooms with fixed camera points, a locked or rubber camera stays behind your character: it was pulled to the room's camera point whatever mode was set, and setting locked did nothing there. Only the trailing camera goes to those points, as in the original.
 
-### Not yet seen in a live game
-
-Read from the original client and tried offline or by test only, with no word yet from a live game: the haze and the
-skies (Jobe's and the Shadowlands' still differ from the original's in places: Jobe's red sky is flatter here and its
-planet brighter), ICC's chimney smoke, the names' colours, the credits of a trade between two players, and each
-character's own settings with their first start from the shared ones. The other fixes answer things met in play and
-wait for a second look there: the keys from bags at the Shadowlands' statues, the caster after a cast, the name tags
-over pets, the camera in shops, and the bars' and the compass's places.
-
 ## 0.1.9 (2026-11-21)
 
 The fixes for a tester's first report.
@@ -626,16 +548,6 @@ The fixes for a tester's first report.
 - The option panel's "Number of shortcut bars", "Lock shortcut bars" and "Hide/show shortcut bars" work: more bars appear when the number is raised (the options set values the bars did not read).
 - Shortcuts on the bars show their icons: special actions (Start Combat, Walk, Sit ...) no longer show their names' first letters until the Action window has been opened, and nano programs and used-up items get their icons too.
 - The pointer shows what is under it in the world, as in the original: a blue arrow with a cog over terminals, doors and other things to use (grid, mail, market, mission terminals), a hand for things to pick up, coloured arrows over characters (green yourself and your team, red what you can fight, talk and trade pictures), with the mouse buttons that do it.
-
-### Not yet seen in a live game
-
-Read from the original client and tried offline or by test only: every change of this release. The patcher's start
-(Windows' permission box and a real patch), the launcher's settings on another screen, the game folder chosen with
-Browse, the window's size and place with the taskbar elsewhere and on two monitors, the sound settings by ear, the
-pointer's pictures, the shortcut bars' number and icons, the control center under windows, other players' movement in a
-crowd, the right-button turn in each camera mode, the cast animations and the lamp halos at night are all on the live
-test list. The battlestation door drop could not be found in the logs: the client now logs each door and how a
-connection ends, so send the game log if it happens again.
 
 ## 0.1.8 (2026-11-20)
 
@@ -730,15 +642,6 @@ connection ends, so send the game log if it happens again.
 
 - The README lists the system requirements: what the client needs, what was measured, and which parts of the minimum
   are still an estimate.
-
-### Not yet seen in a live game
-
-Read from the original client and tried offline or by test only: the item use on built-in objects, the bank item
-refusals and the wear and use reasons, the effects changes (seen in pictures only), sneaking backwards and the flight
-burst, the knowledge, planet map, research and skills windows' changes (the skills list in a picture), the chat window
-renaming, /voice and the chat menu, the camera on slopes, the control center's macros and target button, the NPC trade
-bar after a hand-in, going away on a battlestation, the PvP districts' grace periods and the battle music setting. The
-speed changes were measured in a live game on a test account, and the level's notice buttons were seen there.
 
 ## 0.1.7 (2026-11-20)
 
@@ -1071,14 +974,6 @@ speed changes were measured in a live game on a test account, and the level's no
 - The music's random choices are no longer the same every time the game starts.
 - Indoors, the district music follows the room you are in.
 
-### Not yet seen in a live game
-
-Read from the original client and tried offline or by test only: being feared (no capture has a fear), the nano
-checks before a cast and the stacking refusals, the suppression-field lines and the opposite-side and battlestation
-rules (the line is shown in the chat here; the original may show it on screen), natural-weapon swings, a polymorphed or
-riding character's head, the Notum Wars, battlestation and vehicle windows, the city controller's purchase, and the
-new pick-up, crawl and give-trade behaviour.
-
 ## 0.1.6 (2026-11-18)
 
 ### The launcher
@@ -1206,14 +1101,6 @@ new pick-up, crawl and give-trade behaviour.
   at once, both cloud options off hides the single clouds, and "wait for vertical sync" sets the client's VSync.
 - The helmet, shoulder pad and social tab boxes each keep their own setting (ticking one overwrote the others).
 
-### Not yet seen in a live game
-
-Read from the original client and tried offline or by test only: joining and splitting stacks inside a backpack, the
-item menu's Delete outside a backpack and its looter entries, everything of a raid (`/raid`, the raid window's
-buttons and teams), a pet's kept name and `/pet rename`, other players getting on and off a craft in view, the
-death's reason from a nano program or a shield, the keys taken over from the original client, the new right-click
-menus (seen in pictures only) and the options that now act. The Direct3D 12 fix was tried here by choosing that
-device: the launcher, the login and one short visit to the game.
 ## 0.1.5 (2026-11-17)
 
 ### The launcher
@@ -1282,9 +1169,3 @@ device: the launcher, the login and one short visit to the game.
   to lie a minute.
 - No take-off before the server has taken the flying item.
 - The name over one's own character holds still at a run.
-
-### Not yet seen in a live game
-
-Read from the original client and tried offline or by test only: the inventory after a hand-in, stack counts, the
-helmets' faces, the Junk Shop, the wounded lying, the slots line after a real login, the mail's cash on delivery and
-the organization's question boxes.
