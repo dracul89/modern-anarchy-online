@@ -62,6 +62,7 @@ mod dropitem;
 mod picking;
 mod bareskin;
 mod meshswap;
+mod confetti;
 mod loading;
 mod whiteout;
 mod missionlog;

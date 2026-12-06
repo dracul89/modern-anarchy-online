@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 168 | 64 | 27 | 39 | 31 | 7 | **0** |
+| **medium** | 169 | 64 | 27 | 39 | 31 | 8 | **0** |
 | **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
-| **all** | 950 | 342 | 80 | 433 | 87 | 8 | **0** |
+| **all** | 951 | 342 | 80 | 433 | 87 | 9 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 204 | 47 | 13 | 125 | 11 | 8 | **0** |
+| Rendering and world (`RND`) | 205 | 47 | 13 | 125 | 11 | 9 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 21 | 203 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 22 | 204 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 124 | 947 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 125 | 948 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9075,6 +9075,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: under "Effect lights: Modern" (the default; `Renderer::modern_effect_lights`, `EffectGlow`, `effect_cells`) each frame the sprites added to the picture (not those blended over it, not smoke or steam) within 160 m are gathered in 3 m cells; a cell's light is at its sprites' middle, its colour theirs times their sheet's (the light a sheet gives off, its colour times its alpha averaged, `sheet_light`), its strength by their light times their area (at most 2.2) and its reach 2.5 m growing with the root of it (at most 14 m). Its strength follows its sprites quickly (rising in 0.05 s, falling in 0.15 s), so it flickers with a fire and fades as a cast ends without jumping as sprites cross cells. The twelve strongest for their distance go to the lamps' light (`lamp_light`, before the lamps, 32 together), at night at full strength and by day outdoors at half; under Lighting: Original they add to the original's light alone (the rooms' floor is not lowered for them). The effects' shells (beams, rings, shockwaves) give no light. "Effect lights: Original" (launcher, settings window, `/setoption effect_lights original`) lights nothing from them, as before
 - A player notices: a campfire's warm pool on the ground, the glow of a nano program on the caster and the floor round them, sparks lighting a wall
 - Where: `crates/mao-render/src/lib.rs` (`EffectGlow`, `effect_cells`, `effect_light_of`, `sheet_light`, `MAX_EFFECT_LIGHTS`, the lights in `Renderer::draw`); `crates/mao-render/src/globals.wgsl` (`lamp_light`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-205` Confetti parades: confetti and ticker tape over the cities on the days of celebration
+
+- ADDITION, medium
+- Original: nothing of the kind falls anywhere; the weather's particles are its rain, snow and storm lines (`Environment_t`), and no event or script of the game's throws confetti
+- Client: under "Confetti parades: Modern" (the default; `Settings::modern_confetti`, `confetti.rs`) in the cities (`CITIES`: Old Athen 540, West Athens 545, Newland City 566, Tir 640, Omni-1 700, 705 and 710, Rome 730, 735 and 740, Borealis 800) on New Year's Day and on 27 June (the game's opening day in 2001), the first five minutes of every hour by the computer's clock and the first fifteen of New Year's Day, outdoors and with the camera out of the water: 14,500 pieces of paper in two boxes round the eye (10 and 30 m), each tumbling about its own axis, fluttering down at 0.5 to 1.2 m/s and carried by the weather's wind, foil ones glinting towards the sun (an added glint sprite); 380 strips of ticker tape and streamers twirling down in spirals. It thickens over 4 s and thins out over 6 s. `/fxscript confetti [off]` holds it anywhere outdoors whatever the setting. About 1.2 ms of the processor a frame while it falls (measured offline)
+- A player notices: on those days, a ticker-tape parade over the city's streets for a few minutes on the hour
+- Where: `crates/mao-client/src/confetti.rs`; `crates/mao-client/src/storms.rs` (the motes' boxes, shared); `crates/mao-client/src/fxtest.rs` (`/fxscript confetti`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music

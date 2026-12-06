@@ -676,6 +676,24 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         eprintln!("weather: {} sheets' corners", sheets.len());
         scene.shells.extend(crate::precipitation::shell(sheets));
     }
+    // `MAO_CONFETTI=<seconds>`: a confetti parade as it stands after that many seconds of frames (`confetti.rs`).
+    if let Some(seconds) = std::env::var("MAO_CONFETTI").ok().and_then(|v| v.trim().parse::<f32>().ok()) {
+        let (eye, forward) = (camera.eye(), (camera.target - camera.eye()).normalize_or_zero());
+        let sun = scene.sun.unwrap_or_else(mao_render::sun);
+        let mut confetti = crate::confetti::Confetti::default();
+        let mut shells = Vec::new();
+        let frames = ((seconds.max(0.0) * 60.0) as usize).max(1);
+        let started = std::time::Instant::now();
+        for _ in 0..frames {
+            shells = confetti.advance(true, eye, forward, [1.0, 0.4], sun, scene.daylight, 1.0 / 60.0);
+        }
+        eprintln!("confetti: {:.2} ms a frame", started.elapsed().as_secs_f64() * 1000.0 / frames as f64);
+        for (id, texture) in crate::confetti::sheets() {
+            renderer.add_sprite(&gpu, id, &texture);
+        }
+        eprintln!("confetti: {} shells' corners", shells.iter().map(|s| s.vertices.len()).sum::<usize>());
+        scene.shells.extend(shells);
+    }
     // `MAO_SWAY=<metres a second>,<seconds>[,<way in degrees from +x>]`: the plants swaying in that wind at that time on
     // their clock, as under the "Modern" wind setting (`sway.rs`); without it they stand still, as the original's.
     if let Some(v) = std::env::var("MAO_SWAY").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse::<f32>().ok()).collect::<Vec<f32>>()) {
@@ -988,6 +1006,7 @@ struct App {
     weather_fx: crate::precipitation::WeatherFx,
     /// The client's own storms in its place (`storms.rs`), under the "Modern" storms setting.
     storms: crate::storms::Storms,
+    confetti: crate::confetti::Confetti,
     /// The wind in the plants (the "Modern" wind setting).
     sway: crate::sway::Sway,
     /// The client's own underwater look's silt and breath bubbles (`underwater.rs`).
@@ -1374,7 +1393,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -3409,6 +3428,25 @@ impl ApplicationHandler for App {
                         let weather = self.settings.modern_storms.then_some(&self.environment.weather);
                         w.scene.plant_wind = Some(self.sway.advance(&self.wind, weather, frame_time));
                     }
+                    // (the client's own confetti parades: in the cities on their days, outdoors and out of the water, or held
+                    // by `/fxscript confetti`; `confetti.rs`)
+                    {
+                        let eye = w.camera.eye();
+                        let wanted = crate::confetti::held() || (self.settings.modern_confetti && self.confetti.calendar(self.hud.playfield));
+                        let on = wanted && self.ground.is_some() && water_medium(eye).is_none();
+                        if on || self.confetti.active() {
+                            let forward = (w.camera.target - eye).normalize_or_zero();
+                            let wind = self.wind.now();
+                            let sun = w.scene.sun.unwrap_or_else(mao_render::sun);
+                            let falling = self.confetti.frame(on, eye, forward, [wind[0], wind[1]], sun, self.daylight);
+                            if !falling.is_empty() && !w.renderer.has_sprite(crate::confetti::PAPER_SHEET) {
+                                for (id, texture) in crate::confetti::sheets() {
+                                    w.renderer.add_sprite(&w.gpu, id, &texture);
+                                }
+                            }
+                            shells.extend(falling);
+                        }
+                    }
                     // (the client's own underwater look: silt round the eye under a water surface, and the breath bubbles
                     // from the character's head while it is under one: `underwater.rs`)
                     if w.renderer.modern_underwater {
@@ -3823,6 +3861,7 @@ impl ApplicationHandler for App {
                                     }
                                 }
                                 Some(crate::fxtest::Test::Weather(v)) => crate::precipitation::hold(v),
+                                Some(crate::fxtest::Test::Confetti(on)) => crate::confetti::hold(on),
                                 Some(crate::fxtest::Test::List) => {}
                                 None => crate::net::fxs_command(line),
                             },

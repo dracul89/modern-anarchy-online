@@ -6,6 +6,19 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Confetti parades
+
+On New Year's Day and on the game's anniversary (27 June), confetti and ticker tape now fall over the cities'
+streets for the first five minutes of every hour, and for the first quarter of an hour of the new year (Settings and
+the launcher: "Confetti parades", Modern by default; Original keeps the streets as the original has them). Thousands of
+pieces of bright paper flutter down round you, tumbling as they fall so they flash light and dark, gold and silver
+foil glinting in the sun, with long strips of ticker tape and streamers twirling down slowly among them; the wind
+carries it all, and it thickens over a few seconds and thins out after. The cities are Old Athen, West Athens,
+Newland City, Tir, Omni-1 (Headquarters, Entertainment and Trade), Rome (Park, Blue and Green) and Borealis, by your
+computer's clock. To see it any day, anywhere outdoors: `/fxscript confetti` (`/fxscript confetti off` stops it).
+
+Checked in offline pictures only, not yet in a played game.
+
 ## 0.1.20 (2026-12-05)
 
 The game now starts on the Raspberry Pi 5 and other small graphics devices; and lightning that lights the

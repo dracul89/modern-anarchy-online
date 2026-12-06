@@ -59,11 +59,11 @@ const CLOUD_BASE: (f32, f32) = (900.0, 280.0);
 const CLOUD_BASE_FOLLOW: f32 = 20.0;
 
 /// The sRGB curve: a colour as shown to light.
-fn light_of(c: [f32; 3]) -> [f32; 3] {
+pub(crate) fn light_of(c: [f32; 3]) -> [f32; 3] {
     c.map(|x| if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) })
 }
 
-fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+pub(crate) fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -173,14 +173,14 @@ impl Weather {
 /// A box of motes that hangs round the eye: each mote moved by its own velocity and put back in the box on the other
 /// side when it leaves it, so the box seems endless.
 #[derive(Clone, Debug, Default)]
-struct Layer {
-    half: Vec3,
-    motes: Vec<Vec3>,
-    seeds: Vec<f32>,
+pub(crate) struct Layer {
+    pub(crate) half: Vec3,
+    pub(crate) motes: Vec<Vec3>,
+    pub(crate) seeds: Vec<f32>,
 }
 
 impl Layer {
-    fn new(half: [f32; 3], count: usize, rand: &mut Rand) -> Layer {
+    pub(crate) fn new(half: [f32; 3], count: usize, rand: &mut Rand) -> Layer {
         let half = Vec3::from(half);
         let motes = (0..count).map(|_| Vec3::new(rand.signed() * half.x, rand.signed() * half.y, rand.signed() * half.z)).collect();
         let seeds = (0..count).map(|_| rand.unit()).collect();
@@ -189,7 +189,7 @@ impl Layer {
 
     /// The motes (offsets from the box's middle) moved by `velocity(seed)` for `dt` and kept in the box; the box's
     /// middle moved from `was` to `centre` (what the eye's own move carried out of it comes back in on the far side).
-    fn step(&mut self, was: Vec3, centre: Vec3, dt: f32, velocity: impl Fn(f32, usize) -> Vec3) {
+    pub(crate) fn step(&mut self, was: Vec3, centre: Vec3, dt: f32, velocity: impl Fn(f32, usize) -> Vec3) {
         let shift = centre - was;
         for (k, m) in self.motes.iter_mut().enumerate() {
             let mut p = *m + velocity(self.seeds[k], k) * dt - shift;
@@ -206,7 +206,7 @@ impl Layer {
 
 /// A small generator of its own (xorshift), so the storms do not take numbers from the original's sequences.
 #[derive(Clone, Debug)]
-struct Rand(u32);
+pub(crate) struct Rand(pub(crate) u32);
 
 impl Rand {
     fn next(&mut self) -> u32 {
@@ -218,11 +218,11 @@ impl Rand {
         x
     }
 
-    fn unit(&mut self) -> f32 {
+    pub(crate) fn unit(&mut self) -> f32 {
         (self.next() >> 8) as f32 / 16_777_216.0
     }
 
-    fn signed(&mut self) -> f32 {
+    pub(crate) fn signed(&mut self) -> f32 {
         self.unit() * 2.0 - 1.0
     }
 }
@@ -261,22 +261,22 @@ pub struct Frame {
 }
 
 /// The eye and its view, for the drawing.
-struct View {
-    eye: Vec3,
-    forward: Vec3,
-    right: Vec3,
-    up: Vec3,
+pub(crate) struct View {
+    pub(crate) eye: Vec3,
+    pub(crate) forward: Vec3,
+    pub(crate) right: Vec3,
+    pub(crate) up: Vec3,
 }
 
 impl View {
-    fn new(eye: Vec3, forward: Vec3) -> View {
+    pub(crate) fn new(eye: Vec3, forward: Vec3) -> View {
         let forward = forward.normalize_or(Vec3::X);
         let right = forward.cross(Vec3::Z).normalize_or(Vec3::X);
         View { eye, forward, right, up: right.cross(forward) }
     }
 
     /// Whether a point is worth drawing: in front of the eye.
-    fn ahead(&self, p: Vec3) -> bool {
+    pub(crate) fn ahead(&self, p: Vec3) -> bool {
         (p - self.eye).dot(self.forward) > 0.25
     }
 
@@ -294,7 +294,7 @@ impl View {
     }
 
     /// A square of `size` facing the eye, turned by `spin` in its plane, `tall` times as high as wide.
-    fn billboard(&self, at: Vec3, size: f32, tall: f32, spin: f32, colour: [f32; 4], out: &mut Vec<ShellVertex>) {
+    pub(crate) fn billboard(&self, at: Vec3, size: f32, tall: f32, spin: f32, colour: [f32; 4], out: &mut Vec<ShellVertex>) {
         let (s, c) = spin.sin_cos();
         let r = (self.right * c + self.up * s) * (size * 0.5);
         let u = (self.up * c - self.right * s) * (size * 0.5 * tall);
@@ -305,7 +305,7 @@ impl View {
 
     /// How wide to draw something `width` wide at `p` so it is never thinner than about a picture element, and how much
     /// fainter it is then (the same light spread wider).
-    fn widened(&self, p: Vec3, width: f32) -> (f32, f32) {
+    pub(crate) fn widened(&self, p: Vec3, width: f32) -> (f32, f32) {
         let pixel = p.distance(self.eye) * 0.0011;
         if pixel > width { (pixel, (width / pixel).sqrt()) } else { (width, 1.0) }
     }
@@ -505,7 +505,7 @@ fn noise(x: f32, y: f32, period: u32, seed: u32) -> f32 {
     a + (b - a) * uy
 }
 
-fn texture(width: u32, height: u32, alpha: impl Fn(f32, f32) -> f32) -> mao_formats::texture::Texture {
+pub(crate) fn texture(width: u32, height: u32, alpha: impl Fn(f32, f32) -> f32) -> mao_formats::texture::Texture {
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
         for x in 0..width {
