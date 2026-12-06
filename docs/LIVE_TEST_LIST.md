@@ -2152,3 +2152,11 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] The same with a rifle or a big weapon in your hands and with a backpack or shoulder pads on: the weapon and the pads are not clicked as you
 - [ ] Click your own body (the chest, the legs): it is still taken as you; your head and helmet are not (as in the original)
 - [ ] Other players and monsters are still easy to click by the body
+
+## Shadowlands dungeon doors (2026-12-06)
+
+- [ ] Enter the dungeon from Inferno (its way in near 2840, 3273): walk to the door of the first room that leads on (at 1870, 75 inside): it opens at your touch and you walk through into the hall, the rooms behind it showing as it opens
+- [ ] Walk on through the hall's doors and down to the lower floors: each door opens where it stands (the game log's `door 0x10cbb2.. (number ..) opens (touched)` names the door you are at, and no two doors share a number)
+- [ ] The way out (the door you came in by) still takes you back to Inferno
+- [ ] A Shadowlands mission and a Rubi-Ka mission: their doors open as before
+- [ ] A shop and the org headquarters: their doors open as before (they keep their table's numbers)
