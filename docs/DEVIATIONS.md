@@ -9113,6 +9113,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Where: `crates/mao-render/src/liquid.wgsl` (`fs_lava_modern`, `fs_toxic_modern`); `crates/mao-render/src/mesh.wgsl` (`ice_on`, `ice_normal`); `crates/mao-render/src/lib.rs` (`hot_points`, `hot_lights`, `is_ice`, `Renderer::modern_liquids`, `Renderer::ice_textures`); `crates/mao-client/src/main.rs` (`Textures::ice`); `crates/mao-formats/src/model.rs` (`is_ice_name`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
+#### `RND-209` Breath in the cold: puffs of vapour from the characters' mouths
+
+- ADDITION, medium
+- Original: no breath is seen, in Penumbra's snow or anywhere
+- Client: under "Breath in the cold: Modern" (the default; `Settings::modern_breath`, `breath.rs`), where it is cold the characters within 30 m of the eye (the 16 nearest, the own character among them) breathe out a small plume of vapour every 3.4 to 4.6 s, every 1.5 to 2.1 s at a run (their speed measured from frame to frame): about 25 soft puffs over three quarters of a second, out of the mouth (the head attractor, 0.13 m along the body's facing, the third row of its placement), slowing, rising a little and drifting on the wind, growing to 0.4 m and gone in 1 to 2 s; drawn as puffs by the modern smoke and steam (`vapour.wgsl`), dimmed by the day's light. The cold is not in the game's data (the weather's entry 8, which picks rain or snow, is no temperature: Penumbra Forest's runs 249 to 490): it is read from the statels within 160 m whose mesh's name has a word of snow or ice (3 of them start it, 14 make it full; Penumbra's playfields have 435 to 877 such statels, Adonis's a few tens, the rest a stray ice-spell skull), or from the snow falling; it comes and goes over 3 s. Outdoors only, not with the eye under water. `MAO_BREATH=<seconds>[,<speed>]` (and `MAO_BREATH_COLD`) for headless pictures; `/setoption breath modern|original`
+- A player notices: breath steaming from the characters in Penumbra and in snowfall, quicker as they run
+- Where: `crates/mao-client/src/breath.rs`; `crates/mao-client/src/net.rs` (`load_area_with`); `crates/mao-client/src/main.rs`; `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
 ## Sound and music
 
 ### Sound and music: the client knowingly does otherwise (1)

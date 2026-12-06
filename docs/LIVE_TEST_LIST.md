@@ -1984,6 +1984,21 @@ motion it was not seen.
 - [ ] Lava, toxic and ice: Original (settings, launcher, `/setoption liquids original`): the flat tinted sheets and plain
   ice, as before
 
+## Breath in the cold (2026-12-06)
+
+Checked offline only, with `mao-client map <pf> --image` and `MAO_BREATH=<seconds>[,<speed>]` (a head at the camera's
+target: Penumbra Forest 4320 at `MAO_CAMERA=1862,96,18.2,2.0,2.95,0.05`, by day `MAO_SKY=13` and by night `MAO_SKY=23
+MAO_DAYLIGHT=0.03`): `AnarchyReimagined/handoff/snow-breath-before-after.png`. No character's head was seen breathing:
+which way a head faces (the body placement's third row) is read from the entities' markers, not seen on a body.
+
+- [ ] In Penumbra Forest or Valley: a small plume of breath leaves your character's mouth every four seconds or so, in
+  front of the face (not behind the head or from the top of it), and drifts off; others' too, and the creatures'
+- [ ] Running: the breaths come quicker and are left behind; no puffs hanging in front of the runner
+- [ ] By night the breath is a faint grey, not a glowing white
+- [ ] Warm places (Rubi-Ka's cities, Adonis's beaches): no breath; in a snowfall on Rubi-Ka: breath
+- [ ] Walking out of Penumbra or into a building: the breath fades out over a few seconds, nothing pops
+- [ ] Breath in the cold: Original (settings, launcher, `/setoption breath original`): none
+
 ## Ambient particles (2026-12-06)
 
 Checked offline only, with `mao-client map <pf> --image` and `MAO_MOTES=<seconds>[,indoors]` (Old Athen's park 540 at

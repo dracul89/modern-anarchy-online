@@ -29,6 +29,7 @@ macro_rules! profile {
 }
 
 mod actions;
+mod breath;
 mod lamps;
 mod afk;
 mod chatfilter;
@@ -1899,6 +1900,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 add_props(game, &db, number, &mut model);
                 *STATEL_EFFECTS.lock().unwrap() = statel_effects(game, &db, number);
                 *PREVIEW_LAMPS.lock().unwrap() = lamps::lights(game, &db, number);
+                breath::note_playfield(game, &db, number);
             }
             if std::env::var_os("MAO_NO_PROPS").is_none() {
                 if model.instances.is_empty() {
