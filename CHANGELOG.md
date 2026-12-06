@@ -36,10 +36,17 @@ The sky storms too: as the weather clouds over, a deck of cloud gathers and drif
 a grey overcast, its edges silvered by the sun and its shadows sweeping over the ground. Under rain it hangs low and
 dark with scud racing beneath it, and lightning lights it from inside. Storms: Original keeps the original's sky.
 
+### Wind
+
+Trees, bushes and grass now sway in the wind (Settings and the launcher: "Wind", Modern by default; Original keeps the
+original's plants, which stand still). They lean with the weather's wind and swing in its gusts, tall trees slowly and
+bushes quickly, their leaves fluttering; a calm day barely stirs them, a storm bends them, and the gusts roll over a
+grove so the trees bow one after another. To try it: `/fxscript weather 7:20` holds a strong wind (`off` lets it go).
+
 ### Not yet seen in a live game
 
-The storms were checked in offline pictures only (rain, the four storms and snow, by day and night); how they play,
-how fast they draw and how the wind's gusts feel in a played game is not yet known.
+The storms and the wind were checked in offline pictures only (rain, the four storms and snow, by day and night; trees
+in a strong wind); how they play, how fast they draw and how the wind's gusts feel in a played game is not yet known.
 
 ## 0.1.19 (2026-12-05)
 

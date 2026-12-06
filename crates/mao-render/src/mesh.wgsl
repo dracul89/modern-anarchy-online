@@ -15,6 +15,8 @@ struct Part {
     // The material's blending: x: above 0 when its pixels are blended by the texture's alpha (drawn after the opaque
     // parts); y: its own alpha test's reference, under 0 without one; z: its opacity.
     blend: vec4<f32>,
+    // A plant's foot (world, Z up) and its height over it (`sway_of`); w 0 for a part that is not a plant.
+    sway: vec4<f32>,
 }
 
 // A part's texture; the frame's parts, one record for each drawn (a draw's instances are records that follow one another:
@@ -46,14 +48,69 @@ struct VertexOut {
     @location(6) @interpolate(flat) part: u32,
 }
 
+// A plant's sway in the wind at a point of it (world, Z up) at `t` on the caller's clock: the client's own look
+// (`Scene::plant_wind`; the original's plants stand still). The plant leans along the wind, more as the wind is
+// stronger (its push grows as the square of the speed, a gale's held), and swings back and forth about the lean and a
+// little across it; nothing moves at its foot and the top the most (as the square of the share of the height: a trunk
+// bends). A tall tree swings slowly and a little for its height, a bush or grass quickly and more; the leaves flutter.
+// Each plant keeps its own time (its foot picks the phase), and the gusts run over the ground with the wind, so that
+// neighbours bow one after the other.
+fn plant_sway(p: vec3<f32>, sway: vec4<f32>, t: f32) -> vec3<f32> {
+    let wind = globals.sway.xy;
+    let speed = length(wind);
+    if sway.w <= 0.0 || speed < 0.01 {
+        return vec3<f32>(0.0);
+    }
+    let way = wind / speed;
+    let across = vec2<f32>(-way.y, way.x);
+    let height = sway.w;
+    let up = clamp((p.z - sway.z) / height, 0.0, 1.0);
+    let force = min(speed / 14.0, 1.4);
+    let push = force * force;
+    // (the plant's own phase, from where it stands; the gusts' wave, travelling along the wind at about its speed)
+    let seed = fract(sin(dot(sway.xy, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+    let along = dot(sway.xy, way);
+    let wave = t - along / max(speed, 2.0);
+    let gust = 0.65 + 0.35 * sin(wave * 0.83) * sin(wave * 0.31 + 1.3);
+    let hz = mix(0.22, 1.3, 1.0 / (1.0 + 0.18 * height)) * (0.85 + 0.3 * seed);
+    let phase = 6.2832 * (t * hz + seed);
+    let swing = sin(phase) + 0.3 * sin(2.13 * phase + 1.7);
+    // (how far the top reaches: a share of the height, larger for a small plant)
+    let reach = height * mix(0.04, 0.14, 1.0 / (1.0 + 0.25 * height)) * up * up;
+    let lean = reach * (push * gust * (0.7 + 0.3 * swing) + 0.25 * force * swing);
+    let side = reach * 0.25 * force * sin(phase * 0.71 + 2.0);
+    let bent = way * lean + across * side;
+    // (bent, the point comes down a little: the stem keeps its length)
+    let drop = dot(bent, bent) / (2.0 * max(up * height, 0.1));
+    // the leaves' flutter, high in the plant, a few centimetres
+    let flutter = 0.035 * force * gust * smoothstep(0.15, 0.8, up);
+    let f = sin(t * 9.0 + dot(p, vec3<f32>(1.7, 2.3, 1.1))) * sin(t * 5.3 + dot(p, vec3<f32>(-2.1, 0.7, 1.9)));
+    return vec3<f32>(bent + across * (f * flutter), -drop + 0.5 * f * flutter);
+}
+
 @vertex
 fn vs_main(v: VertexIn, @builtin(instance_index) instance: u32) -> VertexOut {
+    return vertex(v, instance, true);
+}
+
+// The meshes for the sun's shadow map: the plants at rest (the map is kept while the eye stays near).
+@vertex
+fn vs_still(v: VertexIn, @builtin(instance_index) instance: u32) -> VertexOut {
+    return vertex(v, instance, false);
+}
+
+fn vertex(v: VertexIn, instance: u32, swaying: bool) -> VertexOut {
     var out: VertexOut;
     let model = parts[instance].model;
     let previous_model = parts[instance].previous_model;
     let flags = parts[instance].flags;
-    let world = (model * vec4<f32>(v.position, 1.0)).xyz;
-    let before = (previous_model * vec4<f32>(v.position, 1.0)).xyz;
+    var world = (model * vec4<f32>(v.position, 1.0)).xyz;
+    var before = (previous_model * vec4<f32>(v.position, 1.0)).xyz;
+    let sway = parts[instance].sway;
+    if swaying && sway.w > 0.0 {
+        world = world + plant_sway(world, sway, globals.sway.z);
+        before = before + plant_sway(before, sway, globals.sway.w);
+    }
     out.part = instance;
     out.clip = globals.view_proj * vec4<f32>(world, 1.0);
     out.now = globals.current_vp * vec4<f32>(world, 1.0);

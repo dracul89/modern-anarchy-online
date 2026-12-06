@@ -229,6 +229,9 @@ struct Globals {
     /// The client's own storm skies ([`Storm::clouds`]): x how much of the sky the cloud deck covers (0 for none), y the
     /// deck's base (world Z), zw how far the wind aloft has carried it (world x and y, metres).
     clouds: [f32; 4],
+    /// The wind in the plants ([`Scene::plant_wind`]): xy the wind over the ground (world x and y, metres a second), z the
+    /// caller's clock now (seconds), w that clock the last frame. All 0 without it: the plants stand still.
+    sway: [f32; 4],
 }
 
 /// How brightly the water glows in full sun under the client's own underwater look, against the original's fog colour
@@ -276,6 +279,27 @@ struct PartUniform {
     /// (under 0: none, and an unblended material is then drawn whole whatever its texture's alpha); z: its opacity;
     /// w: 1 when it writes no depth.
     blend: [f32; 4],
+    /// A plant's foot (world, Z up: the origin of its mesh under the instance's placement) and its height over it, for its
+    /// swaying in the wind (`mesh.wgsl`'s `plant_sway`, [`sway_of`]); w 0 for a part that is not a plant.
+    sway: [f32; 4],
+}
+
+/// A plant part's [`PartUniform::sway`]: its foot, where the origin of its mesh lands under the instance's placement, and
+/// its height, the top of the box round the whole mesh (`lo`, `hi`, in the mesh's own space: each part through its frame)
+/// over that foot. `frame` is the part's frame in its mesh, `world` its draw (the frame, then the instance's placement:
+/// [`draws`]), both as the original stores them (row vectors), read as columns as everywhere here.
+fn sway_of(frame: &[f32; 16], world: &[f32; 16], lo: Vec3, hi: Vec3) -> [f32; 4] {
+    let placement = Mat4::from_cols_array(world) * Mat4::from_cols_array(frame).inverse();
+    let foot = placement.transform_point3(Vec3::ZERO);
+    let mut top = f32::MIN;
+    for corner in 0..8 {
+        let c = Vec3::new(if corner & 1 == 0 { lo.x } else { hi.x }, if corner & 2 == 0 { lo.y } else { hi.y }, if corner & 4 == 0 { lo.z } else { hi.z });
+        top = top.max(placement.transform_point3(c).z);
+    }
+    if !foot.is_finite() || !top.is_finite() {
+        return [0.0; 4];
+    }
+    [foot.x, foot.y, foot.z, (top - foot.z).max(0.2)]
 }
 
 /// Remembers whether a texture just decoded has a see-through pixel in its full-size image.
@@ -629,6 +653,18 @@ pub struct Scene {
     /// ground, splashes and haze, the dust's haze and dimmed sun. `None` with clear weather, or with the original's look.
     /// Set by the caller every frame.
     pub storm: Option<Storm>,
+    /// The wind in the plants under the client's own look: trees, bushes and grass lean and swing in it (`mesh.wgsl`'s
+    /// `plant_sway`). `None`, the original's look: they stand still. Set by the caller every frame.
+    pub plant_wind: Option<PlantWind>,
+}
+
+/// The wind the plants sway in ([`Scene::plant_wind`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlantWind {
+    /// Over the ground: world x and y, metres a second.
+    pub wind: [f32; 2],
+    /// The caller's clock (seconds): the plants swing by it, and by its value the last frame for the motion buffer.
+    pub seconds: f32,
 }
 
 /// A storm's look on the world ([`Scene::storm`]), the client's own.
@@ -1778,6 +1814,8 @@ pub struct Renderer {
     /// Frames drawn (the jitter's place in its sequence), and the last frame's unjittered view and projection.
     frame: u32,
     previous: Option<Mat4>,
+    /// The plants' clock the last frame ([`PlantWind::seconds`]), for where they were then (the motion buffer).
+    previous_sway: Option<f32>,
     /// The sprite sheets uploaded so far, by number, as the bind group the particle pass uses, and the plain white one dots use.
     sprites: HashMap<u16, wgpu::BindGroup>,
     sprite_layout: wgpu::BindGroupLayout,
@@ -2077,7 +2115,8 @@ impl Renderer {
             layout: Some(&depth_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_main"),
+                // (the plants at rest: the map is kept while the eye stays near, `ShadowCache`, and would hold them bent)
+                entry_point: Some("vs_still"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<GpuVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes })],
             },
@@ -2290,7 +2329,7 @@ impl Renderer {
         };
         let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout, &noise);
         let vapour_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vapour"), size: std::mem::size_of::<VapourUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise }
+        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise }
     }
 
     /// Puts a model on the GPU. `texture` finds a texture by (type, instance).
@@ -2382,7 +2421,7 @@ impl Renderer {
             let (center, radius) = ((wlo + whi) * 0.5, (whi - wlo).length() * 0.5);
             let d = part.material.diffuse;
             let material = &part.material;
-            let mut uniform = PartUniform { model: world, colour: [d[0], d[1], d[2], 1.0], flags: [view.is_some() as u32 as f32, (material.ignore_alpha as u32 + material.alpha_lights as u32) as f32, no_fog(material), 0.0], previous_model: world, motion: [0.0; 4], tint: NO_TINT, blend: blend_of(material) };
+            let mut uniform = PartUniform { model: world, colour: [d[0], d[1], d[2], 1.0], flags: [view.is_some() as u32 as f32, (material.ignore_alpha as u32 + material.alpha_lights as u32) as f32, no_fog(material), 0.0], previous_model: world, motion: [0.0; 4], tint: NO_TINT, blend: blend_of(material), sway: [0.0; 4] };
             blend_by_texture(&mut uniform, material, see_through);
             let bind = texture_bind(&gpu.device, &self.part_layout, &self.sampler, &self.white, &self.binds, key, view.as_ref());
             parts.push(GpuPart {
@@ -2548,6 +2587,33 @@ impl Renderer {
         // Each draw's own part (a playfield draws tens of thousands of props): made on every core.
         let see_through = &self.see_through;
         let geometry = &geometry;
+        // The plants' boxes (`Material::foliage`): for every part of a watched mesh that is a plant, the box round the whole
+        // mesh, its full and low-detail parts together, in the mesh's own space (each part through its frame), so that all
+        // its parts bend about the same foot by the same height and stay joined ([`sway_of`]).
+        let plant_box: HashMap<usize, (Vec3, Vec3)> = if model.instances.is_empty() {
+            HashMap::new()
+        } else {
+            model
+                .lod_groups
+                .iter()
+                .filter(|(full, _)| full.clone().any(|i| model.parts[i].material.foliage))
+                .flat_map(|(full, low)| {
+                    let members: Vec<usize> = full.clone().chain(low.clone().into_iter().flatten()).collect();
+                    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+                    for &i in &members {
+                        let frame = Mat4::from_cols_array(&model.parts[i].world);
+                        for v in &model.parts[i].vertices {
+                            let p = frame.transform_point3(Vec3::from(v.position));
+                            lo = lo.min(p);
+                            hi = hi.max(p);
+                        }
+                    }
+                    members.into_iter().map(move |i| (i, (lo, hi)))
+                })
+                .filter(|(_, (lo, hi))| lo.x <= hi.x)
+                .collect()
+        };
+        let plant_box = &plant_box;
         let build = |slice: &[(usize, [f32; 16])]| -> Vec<GpuPart> {
             slice
                 .iter()
@@ -2567,8 +2633,11 @@ impl Renderer {
                     let (center, radius) = ((wlo + whi) * 0.5, (whi - wlo).length() * 0.5);
                     let d = model.parts[index].material.diffuse;
                     let material = &model.parts[index].material;
-                    let mut uniform = PartUniform { model: world, colour: [d[0], d[1], d[2], 1.0], flags: [view.is_some() as u32 as f32, (material.ignore_alpha as u32 + material.alpha_lights as u32) as f32, no_fog(material), 0.0], previous_model: world, motion: [0.0; 4], tint: NO_TINT, blend: blend_of(material) };
+                    let mut uniform = PartUniform { model: world, colour: [d[0], d[1], d[2], 1.0], flags: [view.is_some() as u32 as f32, (material.ignore_alpha as u32 + material.alpha_lights as u32) as f32, no_fog(material), 0.0], previous_model: world, motion: [0.0; 4], tint: NO_TINT, blend: blend_of(material), sway: [0.0; 4] };
                     blend_by_texture(&mut uniform, material, see_through);
+                    if let Some(&(lo, hi)) = plant_box.get(&index) {
+                        uniform.sway = sway_of(&model.parts[index].world, &world, lo, hi);
+                    }
                     Some(GpuPart { vertices: vb.clone(), vertex_id: *vertex_id, base_vertex: packed.base_vertex, indices: ib.clone(), index_id: *index_id, first_index: packed.first_index, index_count: packed.count, geometry: packed.id, characters: false, bind: packed.bind.clone(), center, radius, uniform, shift: Vec3::ZERO, turn: Mat4::IDENTITY, source: index, texture: model.parts[index].material.textures.first().copied(), low_only: low_parts.contains(&index), faces: faces_of(material.two_sided, &m), lod: None, drawn: Default::default(), before: Default::default() })
                 })
                 .collect()
@@ -2637,7 +2706,7 @@ impl Renderer {
         if std::env::var_os("MAO_PROFILE").is_some() && fn_started.elapsed() > std::time::Duration::from_millis(20) {
             eprintln!("[profile] upload whole {:?}", fn_started.elapsed());
         }
-        Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lights: Vec::new(), interior: false, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false, water_medium: None, flash: None, storm: None }
+        Scene { parts, hidden: Default::default(), overlay: Vec::new(), follow: Vec::new(), center, radius, player: None, fog: (1.0e9, 2.0e9), clip: None, sky: DAY_SKY, water: model.water.clone(), liquid, water_light: None, particles: Vec::new(), blobs: Vec::new(), shells: Vec::new(), backdrops: Vec::new(), sun: None, lights: Vec::new(), interior: false, lighting: None, daylight: 1.0, ambient: [0.0; 3], area_fog: None, under_water: false, water_medium: None, flash: None, storm: None, plant_wind: None }
     }
 
     fn depth_view(&mut self, gpu: &Gpu, size: (u32, u32), samples: u32) {
@@ -2846,6 +2915,11 @@ impl Renderer {
         let player_now = [player.x, player.y, player.z, self.started.elapsed().as_secs_f32()];
         let previous_vp = self.previous.unwrap_or(unjittered);
         self.previous = Some(unjittered);
+        let sway = scene.plant_wind.map_or([0.0; 4], |p| {
+            let before = self.previous_sway.filter(|b| (p.seconds - b).abs() < 1.0).unwrap_or(p.seconds);
+            [p.wind[0], p.wind[1], p.seconds, before]
+        });
+        self.previous_sway = scene.plant_wind.map(|p| p.seconds);
         let backdrops_follow = medium.is_none() && scene.backdrops.iter().any(|b| !b.vertices.is_empty());
         // (the lamps nearest the eye whose light reaches within the view; outdoors they show as the day fades)
         let mut lights = [[0.0f32; 4]; MAX_LIGHTS * 2];
@@ -2872,6 +2946,7 @@ impl Renderer {
             storm: scene.storm.filter(|_| medium.is_none()).map_or([0.0; 4], |s| [s.rain.clamp(0.0, 1.0), s.dust.clamp(0.0, 1.0), s.wind[0], s.wind[1]]),
             storm_haze: scene.storm.map_or([0.0; 4], |s| [s.haze[0], s.haze[1], s.haze[2], s.ground]),
             clouds: scene.storm.filter(|_| medium.is_none()).map_or([0.0; 4], |s| [s.clouds.clamp(0.0, 1.0), s.cloud_base, s.cloud_drift[0], s.cloud_drift[1]]),
+            sway,
             view_proj: view_proj.to_cols_array(),
             current_vp: unjittered.to_cols_array(),
             previous_vp: previous_vp.to_cols_array(),

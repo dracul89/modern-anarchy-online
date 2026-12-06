@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 165 | 64 | 27 | 39 | 31 | 4 | **0** |
+| **medium** | 166 | 64 | 27 | 39 | 31 | 5 | **0** |
 | **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
-| **all** | 947 | 342 | 80 | 433 | 87 | 5 | **0** |
+| **all** | 948 | 342 | 80 | 433 | 87 | 6 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 201 | 47 | 13 | 125 | 11 | 5 | **0** |
+| Rendering and world (`RND`) | 202 | 47 | 13 | 125 | 11 | 6 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 18 | 200 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 19 | 201 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 121 | 944 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 122 | 945 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9048,6 +9048,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: under "Storms: Modern" (`storms.rs`'s `Weather::clouds`, `mao_render::Storm::clouds`, the storm skies part of `globals.wgsl`, `fs_storm_clouds` in `mesh.wgsl`) a deck of cloud is drawn over the sky and its scripts' domes, before the world: it gathers as entry 2 rises past 0.2 (broken cloud, then overcast from about 0.9), and covers nearly all the sky under rain or snow. It drifts with the wind aloft (the storm's way, at least 6 to 16 m/s) and slowly changes shape; its base is 900 m over the ground, down to 280 m in a downpour (where the modern bolts come out of it), following the ground's height over some twenty seconds. Its undersides are pale grey where thin and slate grey where thick, darker in rain; its thin edges catch the sun in a silver rim (warm when the sun is low); far off it goes into the sky's haze, and toward the horizon its gaps close. In rain, ragged scud races under it. A lightning strike lights it from inside, most round the strike. The deck's shadows cross the ground and the water's glint, and an overcast takes some of the sky's light. The rain's haze lies over it a little thinner than over the open sky. The original's own cloud puffs are drawn as before, under it. "Storms: Original" draws none of it
 - A player notices: clouds gathering and rolling over before rain, a dark low sky in a thunderstorm lit from inside by the strikes, cloud shadows passing over the ground
 - Where: `crates/mao-client/src/storms.rs` (`Weather::clouds`, `cloud_base`, `wind_aloft`, `Storms::advance`); `crates/mao-render/src/globals.wgsl` (`storm_clouds`, `cloud_shade`); `crates/mao-render/src/mesh.wgsl` (`fs_storm_clouds`, the sun's light); `crates/mao-render/src/liquid.wgsl` (the glint); `crates/mao-render/src/lib.rs` (`Storm`, the `storm clouds` pass)
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-202` Modern wind: trees, bushes and grass sway in the wind
+
+- ADDITION, medium
+- Original: the plants stand still whatever the weather. The wind (`crate::wind`: the weather's entry 7 with its gusts) pushes only the effects' sparks and smoke, and goes to the effect scripts; DisplaySystem registers a callback for a `UseWindEngine` preference and nothing reads it
+- Client: under "Wind: Modern" (the default; `sway.rs`, `mao_render::Scene::plant_wind`, `plant_sway` in `mesh.wgsl`) every statel mesh the client takes for a plant by its name (`model::is_foliage_name`, as for their cut-out leaves) sways in the wind: the original's own wind, its base (entry 7, 0 to 33 m/s, high under rain) with a third of its gusts as the smoke feels them, smoothed over most of a second, and at least a storm's own wind under the modern storms. A plant leans along the wind, more as the square of its speed (a gale's held), and swings back and forth about the lean and a little across it; its foot stays put and the top moves the most, as a trunk bends, all its parts (and its low-detail twin) about the same foot by the same height so they stay joined; a tall tree swings slowly and a little for its height, a bush or grass quickly and more; the leaves flutter a few centimetres; each plant keeps its own time, and the gusts run over the ground with the wind so neighbours bow one after the other. The sun's shadow map keeps the plants at rest (it is kept while the eye stays near). Indoors nothing moves. "Wind: Original" (launcher, settings window, `/setoption wind original`) leaves them still as before
+- A player notices: a garden that stirs in a breeze, trees bending in a storm
+- Where: `crates/mao-client/src/sway.rs:1`; `crates/mao-render/src/mesh.wgsl` (`plant_sway`, `vs_still`); `crates/mao-render/src/lib.rs` (`PlantWind`, `sway_of`, the plants' boxes in `upload`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music

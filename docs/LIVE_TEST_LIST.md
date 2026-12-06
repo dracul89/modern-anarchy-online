@@ -1917,6 +1917,21 @@ Checked offline only, with `mao-client map <pf> --image`, `MAO_WEATHER=<entry>:<
 - [ ] Flying high (a yalmaha) under a deck: it stays above, never cuts through the camera; going indoors or under water hides it
 - [ ] Storm skies cost little: the frame rate under an overcast is close to the clear-sky one
 
+## Wind (2026-12-05)
+
+Checked offline only, with `mao-client map <pf> --image` and `MAO_SWAY=<metres a second>,<seconds>[,<way in degrees>]` (Athen Shire 540's garden, `MAO_CAMERA=240,235,14,40,5.2,0.3`): `AnarchyReimagined/handoff/wind-sway-before-after.png` and `.gif`. In the game `/fxscript weather 7:<0 to 33>` holds the wind (entry 7), `/fxscript weather off` lets it go.
+
+- [ ] Wind: Modern on a calm day (a garden, Athen Shire, or the trees round Tir): the trees and bushes barely stir, the leaves move a little; nothing jitters or shakes
+- [ ] A strong wind (`/fxscript weather 7:20`): the trees lean along the wind and swing in it, tall ones slowly, bushes faster; neighbours do not all move in step; a gust rolls over a grove
+- [ ] Trunk and crown stay joined while a tree sways (no crown sliding off its trunk, no gaps in a palm or a big tree of several parts, Nascense's great trees); the foot stays in the ground
+- [ ] Far trees (their low-detail copies, past some eighty metres) sway the same as when near: no jump in their lean as they switch
+- [ ] Under the modern storms a sand storm or a downpour bends the trees even with no wind of the weather's own
+- [ ] The trees' shadows on the ground stay still while the trees sway (the shadow map holds them at rest); no flickering on their own leaves
+- [ ] With temporal anti-aliasing the swaying leaves stay sharp, no smearing or ghosting behind them
+- [ ] Indoors (a shop, a dungeon with plants): the plants stand still
+- [ ] Wind: Original (settings, launcher, `/setoption wind original`): the plants stand still as before; switching takes effect at once, and back to Modern
+- [ ] The frame rate in a forest in a strong wind is the same as with Wind: Original
+
 ## Lighting in shops and dungeons (2026-12-05)
 
 Checked offline with `mao-client map <pf> --image` and `MAO_LIGHTING=original|modern` (the clan shop 1180, the Condemned Subway 127, Newland's plaza at `MAO_DAYLIGHT=0.1`); `MAO_LAMPS_LIST=1` lists the lamps found and where they fall on the picture, `MAO_LAMP_GAIN=<times>` makes them stronger to see their reach.
