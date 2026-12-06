@@ -1932,6 +1932,27 @@ Checked offline only, with `mao-client map <pf> --image` and `MAO_SWAY=<metres a
 - [ ] Wind: Original (settings, launcher, `/setoption wind original`): the plants stand still as before; switching takes effect at once, and back to Modern
 - [ ] The frame rate in a forest in a strong wind is the same as with Wind: Original
 
+## Bloom and exposure (2026-12-05)
+
+Checked offline only, with `mao-client map <pf> --image` and `MAO_BLOOM=original|modern` (Omni-1 Trade 655 at
+`MAO_CAMERA=3162,949,66,45,2.3,-0.3`, by night, in a storm with `MAO_STRIKE=ahead,300`, and by day), with anti-aliasing
+off, MSAA, TAA and FSR (`MAO_RENDER_SCALE=0.67`): `AnarchyReimagined/handoff/bloom-before-after.png`.
+
+- [ ] Bloom and exposure: Modern at night in a city (Omni-1, Newland): the lit windows and signs glow softly; no halo
+  flickers or crawls as the view moves
+- [ ] A lightning strike at night (`/fxscript strike`): the bolt and the lit clouds glow; the view does not pump darker
+  and back with each flash more than a little
+- [ ] By day (a plain, a garden, snow, a desert): the world looks as with Original, the sky not washed out, white
+  walls and snow not glowing
+- [ ] Walk from a bright street into a dark shop or dungeon: the view brightens a little over a couple of seconds; walk
+  out: it tones down within about half a second; after a zone change it starts right, with no fade
+- [ ] The interface (windows, chat, the map) is not touched by the glow or the exposure
+- [ ] With each anti-aliasing setting (off, MSAA, TAA) and with a render scale under 100% (FSR) the picture is right,
+  and resizing the window or switching full screen does not break it
+- [ ] Bloom and exposure: Original (settings, launcher, `/setoption bloom original`): the picture is as before; switching
+  takes effect at once, and back to Modern
+- [ ] The frame rate with Modern is close to Original's (the passes are small: a few at half size and below)
+
 ## Lighting in shops and dungeons (2026-12-05)
 
 Checked offline with `mao-client map <pf> --image` and `MAO_LIGHTING=original|modern` (the clan shop 1180, the Condemned Subway 127, Newland's plaza at `MAO_DAYLIGHT=0.1`); `MAO_LAMPS_LIST=1` lists the lamps found and where they fall on the picture, `MAO_LAMP_GAIN=<times>` makes them stronger to see their reach.

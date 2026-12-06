@@ -311,6 +311,11 @@ fn shade(in: VertexOut) -> vec4<f32> {
         flash = flash * light_at_depth(water_depth(in.world));
     }
     colour = colour + base.rgb * flash;
+    // (the client's own glow, `Renderer::modern_bloom`: a texture's own light, its lit windows and signs, shines past white
+    // so the glow round it shows, most at night)
+    if globals.detail.y > 0.0 {
+        colour = colour + base.rgb * smoothstep(0.5, 1.0, baked) * globals.detail.y * mix(1.0, 0.33, globals.ambient.w);
+    }
     // (the client's own storms: the wet gloss, the puddles' rings and the splashes; sand streaming over the ground)
     if storm_on() && !under_water() {
         if wet.x > 0.0 {

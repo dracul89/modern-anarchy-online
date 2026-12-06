@@ -892,6 +892,7 @@ struct LiquidResources {
     /// The picture so far, copied for the refraction pass (the original's `VisualOffscreen2Refraction_t` drawing render
     /// target 1 into target 2): its size, its view and its bind group for the blit back.
     screen: Option<((u32, u32), wgpu::TextureView, wgpu::BindGroup)>,
+    screen_format: Option<wgpu::TextureFormat>,
     /// The frame's depth before the liquids, copied for the modern water and vapour (`depthcopy.wgsl`): its size and view.
     depth: Option<((u32, u32), wgpu::TextureView)>,
     /// The client's noise (`noise.rs`).
@@ -903,7 +904,7 @@ impl LiquidResources {
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("liquid passes"), size: (LIQUID_PASS_STRIDE * LIQUID_PASSES) as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let bind = Self::bind_group(gpu, &layout, &buffer, [white, white, white], sampler, white, clamp, [white, noise]);
         let bind_screen = bind.clone();
-        LiquidResources { layout, bind, bind_screen, buffer, flow: 0.0, ripples: [0.0; 3], drift: [0.0; 2], last: None, textures: [white.clone(), white.clone(), white.clone()], white: white.clone(), sampler: sampler.clone(), clamp: clamp.clone(), sprite_layout: sprite_layout.clone(), screen: None, depth: None, noise: noise.clone() }
+        LiquidResources { layout, bind, bind_screen, buffer, flow: 0.0, ripples: [0.0; 3], drift: [0.0; 2], last: None, textures: [white.clone(), white.clone(), white.clone()], white: white.clone(), sampler: sampler.clone(), clamp: clamp.clone(), sprite_layout: sprite_layout.clone(), screen: None, screen_format: None, depth: None, noise: noise.clone() }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -954,9 +955,10 @@ impl LiquidResources {
 
     /// A screen copy of this size and format, made when there is none or the size changed (the bind groups follow).
     fn ensure_screen(&mut self, gpu: &Gpu, size: (u32, u32), format: wgpu::TextureFormat) {
-        if self.screen.as_ref().is_some_and(|(s, _, _)| *s == size) {
+        if self.screen.as_ref().is_some_and(|(s, _, _)| *s == size) && self.screen_format == Some(format) {
             return;
         }
+        self.screen_format = Some(format);
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("screen copy"),
             size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
@@ -1312,6 +1314,216 @@ struct Shaders {
 const MOTION: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The format of the anti-aliased frames kept from one frame to the next.
 const HISTORY: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// The scene's format under the client's own bloom ([`Renderer::modern_bloom`]): floating point, light brighter than white
+/// kept for the bloom and the tone map (`post.wgsl`).
+const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The bloom's levels at most (each half the last, the first half the scene's size).
+const BLOOM_LEVELS: usize = 6;
+/// The bloom: what is over this (after the exposure) glows, with a soft knee of this width below it, and how strongly.
+const BLOOM_THRESHOLD: f32 = 0.9;
+const BLOOM_KNEE: f32 = 0.4;
+const BLOOM_STRENGTH: f32 = 1.5;
+/// How far past white a texture's own light (its alpha: the lit windows and signs) shines with the glow on, at night; by
+/// day a third of it (`mesh.wgsl`). The game's colours stop at white, so without it little but lightning would glow.
+const GLOW_GAIN: f32 = 1.5;
+/// The eye's adaptation: the scene's brightness (a log average, linear light) taken as middling, at which the exposure is 1,
+/// and how much of the way toward a darker or brighter scene's own the eye goes (0 none, 1 all; `fs_adapt`).
+const EYE_KEY: f32 = 0.09;
+const EYE_SHARE: f32 = 0.35;
+
+/// The client's own bloom and eye adaptation (`post.wgsl`): the passes' layout, sampler and pipelines, and what they draw into.
+struct PostResources {
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    prefilter: wgpu::RenderPipeline,
+    down: wgpu::RenderPipeline,
+    up: wgpu::RenderPipeline,
+    luma: wgpu::RenderPipeline,
+    luma_down: wgpu::RenderPipeline,
+    adapt: wgpu::RenderPipeline,
+    tonemap: wgpu::RenderPipeline,
+    targets: Option<PostTargets>,
+    /// When the last frame's passes ran (the eye adapts by the time between).
+    clock: Option<std::time::Instant>,
+    /// The scene the exposure was taken in (its parts' place and count): another scene, a new playfield, takes its own at once.
+    scene: (usize, usize),
+}
+
+/// The bloom's and the meter's pictures at one size of the scene.
+struct PostTargets {
+    size: (u32, u32),
+    /// The floating-point scene, where the temporal anti-aliasing's own target does not hold it.
+    scene: wgpu::TextureView,
+    /// The bloom's levels, each with its size.
+    levels: Vec<((u32, u32), wgpu::TextureView)>,
+    /// The meter's pictures, 64 x 64 down to one pixel.
+    luma: Vec<((u32, u32), wgpu::TextureView)>,
+    /// The exposure, one pixel, in turns: `current` is this frame's.
+    exposure: [wgpu::TextureView; 2],
+    current: usize,
+    /// Whether the exposure holds one already (else the first frame takes its own at once).
+    valid: bool,
+}
+
+impl PostResources {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> PostResources {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("post"), source: wgpu::ShaderSource::Wgsl(include_str!("post.wgsl").into()) });
+        let texture = |binding: u32| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("post"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
+                texture(1),
+                texture(2),
+                texture(3),
+                wgpu::BindGroupLayoutEntry { binding: 4, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("post"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let pipeline = |entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_post"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some(entry), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })] }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let add = wgpu::BlendState { color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add }, alpha: wgpu::BlendComponent::REPLACE };
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("post"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        PostResources {
+            prefilter: pipeline("fs_prefilter", HDR, None),
+            down: pipeline("fs_down", HDR, None),
+            up: pipeline("fs_up", HDR, Some(add)),
+            luma: pipeline("fs_luma", HDR, None),
+            luma_down: pipeline("fs_luma_down", HDR, None),
+            adapt: pipeline("fs_adapt", HDR, None),
+            tonemap: pipeline("fs_tonemap", format, None),
+            layout,
+            sampler,
+            targets: None,
+            clock: None,
+            scene: (0, 0),
+        }
+    }
+
+    /// The pictures for a scene of `size` (made once per size; a new size keeps no exposure).
+    fn ensure(&mut self, gpu: &Gpu, size: (u32, u32)) {
+        if self.targets.as_ref().is_some_and(|t| t.size == size) {
+            return;
+        }
+        let make = |label: &str, size: (u32, u32)| {
+            gpu.device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: HDR,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let mut levels = Vec::new();
+        let mut at = (size.0 / 2, size.1 / 2);
+        while levels.len() < BLOOM_LEVELS && at.0 >= 4 && at.1 >= 4 {
+            levels.push((at, make("bloom", at)));
+            at = (at.0 / 2, at.1 / 2);
+        }
+        let luma = (0..7).map(|k| {
+            let side = 64u32 >> k;
+            ((side, side), make("meter", (side, side)))
+        }).collect();
+        self.targets = Some(PostTargets { size, scene: make("bright scene", size), levels, luma, exposure: [make("exposure", (1, 1)), make("exposure", (1, 1))], current: 0, valid: false });
+    }
+
+    /// One pass: `pipeline` over the whole of `target` (`load`: blended onto what is there, else cleared), reading `source`,
+    /// `other` and the exposure, with the uniform's texel and the pass's values.
+    #[allow(clippy::too_many_arguments)]
+    fn pass(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, pipeline: &wgpu::RenderPipeline, target: &wgpu::TextureView, load: bool, textures: [&wgpu::TextureView; 3], texel: [f32; 4], params: [f32; 4], stamp: Option<wgpu::RenderPassTimestampWrites<'_>>) {
+        let data = [texel, params];
+        let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("post"), contents: bytemuck::cast_slice(&data), usage: wgpu::BufferUsages::UNIFORM });
+        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("post"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(textures[0]) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(textures[1]) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(textures[2]) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        });
+        let load = if load { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("post"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })],
+            depth_stencil_attachment: None,
+            timestamp_writes: stamp,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// The frame's bloom and adaptation: `input` (the floating-point scene, `size` pixels) metered, the exposure moved on,
+    /// its glow made, and the frame tone-mapped into `output` (of the same size). `stamp` marks the last pass's end.
+    fn run(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, input: &wgpu::TextureView, output: &wgpu::TextureView, size: (u32, u32), stamp: Option<wgpu::RenderPassTimestampWrites<'_>>) {
+        let now = std::time::Instant::now();
+        let dt = self.clock.map_or(0.0, |c| now.duration_since(c).as_secs_f32().min(0.5));
+        self.clock = Some(now);
+        let Some(t) = self.targets.as_mut() else { return };
+        let snap = !t.valid;
+        t.valid = true;
+        let (was, current) = (t.current, 1 - t.current);
+        t.current = current;
+        let t = self.targets.as_ref().unwrap();
+        let texel = |of: (u32, u32), to: (u32, u32)| [1.0 / of.0.max(1) as f32, 1.0 / of.1.max(1) as f32, 1.0 / to.0.max(1) as f32, 1.0 / to.1.max(1) as f32];
+        let exposure = &t.exposure[current];
+        // the meter
+        let (first, rest) = (&t.luma[0], &t.luma[1..]);
+        self.pass(gpu, encoder, &self.luma, &first.1, false, [input, input, &t.exposure[was]], texel(size, first.0), [0.0; 4], None);
+        let mut above = first;
+        for level in rest {
+            self.pass(gpu, encoder, &self.luma_down, &level.1, false, [&above.1, &above.1, &t.exposure[was]], texel(above.0, level.0), [0.0; 4], None);
+            above = level;
+        }
+        // the eye
+        self.pass(gpu, encoder, &self.adapt, exposure, false, [&t.exposure[was], &above.1, &t.exposure[was]], [1.0; 4], [dt, snap as u32 as f32, EYE_KEY, EYE_SHARE], None);
+        // the glow
+        if let Some(first) = t.levels.first() {
+            self.pass(gpu, encoder, &self.prefilter, &first.1, false, [input, input, exposure], texel(size, first.0), [BLOOM_THRESHOLD, BLOOM_KNEE, 0.0, 0.0], None);
+            for k in 1..t.levels.len() {
+                let (from, to) = (&t.levels[k - 1], &t.levels[k]);
+                self.pass(gpu, encoder, &self.down, &to.1, false, [&from.1, &from.1, exposure], texel(from.0, to.0), [0.0; 4], None);
+            }
+            for k in (1..t.levels.len()).rev() {
+                let (from, to) = (&t.levels[k], &t.levels[k - 1]);
+                self.pass(gpu, encoder, &self.up, &to.1, true, [&from.1, &from.1, exposure], texel(from.0, to.0), [1.0, 0.0, 0.0, 0.0], None);
+            }
+        }
+        // the frame
+        let glow = t.levels.first().map_or(input, |l| &l.1);
+        let strength = if t.levels.is_empty() { 0.0 } else { BLOOM_STRENGTH / t.levels.len() as f32 };
+        self.pass(gpu, encoder, &self.tonemap, output, false, [input, glow, exposure], texel(size, size), [strength, 0.0, 0.0, 0.0], stamp);
+    }
+}
 
 /// The pipelines of the scene pass for one way of drawing it: its samples per pixel, and whether it writes the motion buffer
 /// as a second target (temporal anti-aliasing: the meshes write their motion, the rest leave it as it is).
@@ -1695,6 +1907,8 @@ impl Antialiasing {
 struct TaaTargets {
     size: (u32, u32),
     colour: wgpu::TextureView,
+    /// The scene's format (the floating-point one under the client's bloom).
+    format: wgpu::TextureFormat,
     motion: wgpu::TextureView,
     depth: wgpu::TextureView,
     history: [wgpu::TextureView; 2],
@@ -1795,7 +2009,7 @@ pub struct Renderer {
     shadow_cache: Option<ShadowCache>,
     shadow_pipeline: wgpu::RenderPipeline,
     /// The scene pass's pipelines by (samples per pixel, motion buffer), made as they are first wanted.
-    pipeline_sets: HashMap<(u32, bool), ScenePipelines>,
+    pipeline_sets: HashMap<(u32, bool, bool), ScenePipelines>,
     shaders: Shaders,
     /// How the edges are smoothed (multisampling by default).
     pub antialiasing: Antialiasing,
@@ -1850,7 +2064,7 @@ pub struct Renderer {
     fsr: Option<FsrTargets>,
     /// Samples per pixel (4 where the device supports it, else 1).
     samples: u32,
-    msaa: Option<((u32, u32), wgpu::TextureView)>,
+    msaa: Option<((u32, u32), wgpu::TextureFormat, wgpu::TextureView)>,
     started: std::time::Instant,
     globals_layout: wgpu::BindGroupLayout,
     part_layout: wgpu::BindGroupLayout,
@@ -1881,6 +2095,12 @@ pub struct Renderer {
     /// the sunlight comes down dimmer the deeper, in caustics and shafts; the surface above is seen as from under water
     /// (Snell's window). On by default; off, the original's fog in the water's colour.
     pub modern_underwater: bool,
+    /// The client's own bloom and eye adaptation (`post.wgsl`): the scene drawn in floating point, light brighter than white
+    /// glowing round itself and fading to white instead of clipping, and the exposure following the scene's brightness a
+    /// part of the way (a dark place brightened, a glaring one toned down, slowly as eyes adapt). Off, the original's: the
+    /// scene drawn straight into the target, clipped at white.
+    pub modern_bloom: bool,
+    post: PostResources,
     /// The depth copy's layouts and pipelines: for a depth of one sample a pixel, and of several.
     depth_copy: [(wgpu::BindGroupLayout, wgpu::RenderPipeline); 2],
     /// The vapour's own group's layout and uniform buffer, and the client's noise.
@@ -2231,7 +2451,7 @@ impl Renderer {
         let shaders = Shaders { mesh: shader, particle: particle_shader, liquid: liquid_shader, blit: blit_shader, mesh_layout: layout, sky_layout, particle_layout, liquid_layout, blit_layout, vapour: vapour_shader, vapour_layout };
         let mut pipeline_sets = HashMap::new();
         let culling = std::env::var("MAO_CULL").map(|v| Culling::from_name(&v)).unwrap_or_default();
-        pipeline_sets.insert((samples, false), ScenePipelines::new(device, &shaders, format, samples, false, culling));
+        pipeline_sets.insert((samples, false, false), ScenePipelines::new(device, &shaders, format, samples, false, culling));
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
@@ -2329,7 +2549,8 @@ impl Renderer {
         };
         let liquid = LiquidResources::new(gpu, liquid_bind_layout, &white, &sampler, &fsr_sampler, &sprite_layout, &noise);
         let vapour_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vapour"), size: std::mem::size_of::<VapourUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise }
+        let post = PostResources::new(device, format);
+        Renderer { see_through: Default::default(), shadow_cache: None, shadow_pipeline, pipeline_sets, shaders, antialiasing: Antialiasing::default(), culling, binds: std::sync::Mutex::new(HashMap::new()), records_layout, records: None, taa_pipeline, taa_layout, taa_sampler, taa: None, copy_pipeline, timer: GpuTimer::new(gpu), gpu_ms: None, frame: 0, previous: None, previous_sway: None, sprites: HashMap::new(), sprite_layout, white_sprite, shadow_view, shadow_bind, shadow_layout, shadow_sampler, shadow_size: SHADOW_SIZE, shadows: true, refraction: std::env::var_os("MAO_NO_REFRACTION").is_none(), stats: Stats::default(), render_scale: 1.0, compress_textures: true, mip_bias: std::env::var_os("MAO_NO_MIP_BIAS").is_none(), sharpness: 0.2, fsr_easu, fsr_rcas, fsr_layout, fsr_sampler, fsr: None, samples, msaa: None, started: std::time::Instant::now(), globals_layout, part_layout, sampler, white, format, depth: None, textures: Default::default(), liquid, modern_water: true, modern_vapour: true, modern_lighting: true, modern_underwater: true, depth_copy, vapour_bind_layout, vapour_buffer, noise, modern_bloom: false, post }
     }
 
     /// Puts a model on the GPU. `texture` finds a texture by (type, instance).
@@ -2727,26 +2948,26 @@ impl Renderer {
     }
 
     /// The multisampled colour target for a frame of `size` (made once per size).
-    fn msaa_view(&mut self, gpu: &Gpu, size: (u32, u32)) {
-        if self.samples > 1 && self.msaa.as_ref().is_none_or(|(s, _)| *s != size) {
+    fn msaa_view(&mut self, gpu: &Gpu, size: (u32, u32), format: wgpu::TextureFormat) {
+        if self.samples > 1 && self.msaa.as_ref().is_none_or(|(s, f, _)| *s != size || *f != format) {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("msaa"),
                 size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: self.samples,
                 dimension: wgpu::TextureDimension::D2,
-                format: self.format,
+                format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             });
-            self.msaa = Some((size, texture.create_view(&wgpu::TextureViewDescriptor::default())));
+            self.msaa = Some((size, format, texture.create_view(&wgpu::TextureViewDescriptor::default())));
         }
     }
 
     /// The temporal anti-aliasing's targets at the size the scene is drawn (made once per size: a new size starts without a
     /// history).
-    fn taa_targets(&mut self, gpu: &Gpu, size: (u32, u32)) {
-        if self.taa.as_ref().is_some_and(|t| t.size == size) {
+    fn taa_targets(&mut self, gpu: &Gpu, size: (u32, u32), format: wgpu::TextureFormat) {
+        if self.taa.as_ref().is_some_and(|t| t.size == size && t.format == format) {
             return;
         }
         let make = |label: &str, format: wgpu::TextureFormat| {
@@ -2765,7 +2986,8 @@ impl Renderer {
         };
         self.taa = Some(TaaTargets {
             size,
-            colour: make("taa scene", self.format),
+            colour: make("taa scene", format),
+            format,
             motion: make("motion", MOTION),
             depth: make("taa depth", DEPTH),
             history: [make("history 0", HISTORY), make("history 1", HISTORY)],
@@ -2816,6 +3038,9 @@ impl Renderer {
         // 16-point Halton (2, 3) sequence); multisampling four.
         let taa = self.antialiasing == Antialiasing::Taa;
         let samples = if self.antialiasing == Antialiasing::Msaa { self.samples } else { 1 };
+        // (under the client's bloom the scene is drawn in floating point and tone-mapped afterwards: `PostResources`)
+        let hdr = self.modern_bloom;
+        let scene_format = if hdr { HDR } else { self.format };
         let unjittered = camera.view_proj_clipped(aspect, scene.radius, scene.clip);
         let view_proj = if taa {
             let i = self.frame % 16 + 1;
@@ -2950,7 +3175,7 @@ impl Renderer {
             view_proj: view_proj.to_cols_array(),
             current_vp: unjittered.to_cols_array(),
             previous_vp: previous_vp.to_cols_array(),
-            detail: [if self.mip_bias { mip_bias(scale) } else { 0.0 }, 0.0, 0.0, 0.0],
+            detail: [if self.mip_bias { mip_bias(scale) } else { 0.0 }, if self.modern_bloom { GLOW_GAIN } else { 0.0 }, 0.0, 0.0],
             light_vp: light_vp.to_cols_array(),
             params: [(self.shadows && !scene.interior) as u32 as f32, texel, water.map_or(0.0, |w| w.level), water.is_some() as u32 as f32],
             rect: water.map_or([0.0; 4], |w| [w.min[0], w.min[1], w.max[0], w.max[1]]),
@@ -3001,7 +3226,7 @@ impl Renderer {
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: shadow_buffer.as_entire_binding() }],
         });
         if taa {
-            self.taa_targets(gpu, render_size);
+            self.taa_targets(gpu, render_size, scene_format);
             // (a frame of another scene, or after one without the anti-aliasing, starts the history afresh)
             let t = self.taa.as_mut().unwrap();
             if t.scene != scene_key {
@@ -3085,25 +3310,35 @@ impl Renderer {
         let mut calls = 0usize;
         self.depth_view(gpu, render_size, samples);
         if samples > 1 {
-            self.msaa_view(gpu, render_size);
+            self.msaa_view(gpu, render_size, scene_format);
         }
-        if !self.pipeline_sets.contains_key(&(samples, taa)) {
-            let set = ScenePipelines::new(&gpu.device, &self.shaders, self.format, samples, taa, self.culling);
-            self.pipeline_sets.insert((samples, taa), set);
+        if !self.pipeline_sets.contains_key(&(samples, taa, hdr)) {
+            let set = ScenePipelines::new(&gpu.device, &self.shaders, scene_format, samples, taa, self.culling);
+            self.pipeline_sets.insert((samples, taa, hdr), set);
         }
         let fsr_views = if upscale { Some(self.fsr_targets(gpu, render_size, size)) } else { None };
-        let pipes = &self.pipeline_sets[&(samples, taa)];
+        if hdr {
+            self.post.ensure(gpu, render_size);
+            if self.post.scene != scene_key {
+                self.post.scene = scene_key;
+                if let Some(t) = self.post.targets.as_mut() {
+                    t.valid = false;
+                }
+            }
+        }
+        let pipes = &self.pipeline_sets[&(samples, taa, hdr)];
         let records_bind = &self.records.as_ref().unwrap().1;
         let taa_targets = self.taa.as_ref().filter(|_| taa);
-        let scene_target: &wgpu::TextureView = match (taa_targets, &fsr_views) {
-            (Some(t), _) => &t.colour,
-            (None, Some(v)) => &v.0,
-            (None, None) => target,
+        let scene_target: &wgpu::TextureView = match (taa_targets, hdr, &fsr_views) {
+            (Some(t), _, _) => &t.colour,
+            (None, true, _) => &self.post.targets.as_ref().unwrap().scene,
+            (None, false, Some(v)) => &v.0,
+            (None, false, None) => target,
         };
         let depth = taa_targets.map_or(&self.depth.as_ref().unwrap().2, |t| &t.depth);
         // Multisampled: draw into the MSAA target and resolve into `target`.
         let (colour_view, resolve) = match &self.msaa {
-            Some((_, msaa)) if samples > 1 => (msaa, Some(scene_target)),
+            Some((_, _, msaa)) if samples > 1 => (msaa, Some(scene_target)),
             _ => (scene_target, None),
         };
         lap(0, "render-setup");
@@ -3173,7 +3408,7 @@ impl Renderer {
         let need_depth = modern_water || vapour;
         let split = copy_colour || need_depth;
         if copy_colour {
-            self.liquid.ensure_screen(gpu, render_size, self.format);
+            self.liquid.ensure_screen(gpu, render_size, scene_format);
         }
         if need_depth {
             self.liquid.ensure_depth(gpu, render_size);
@@ -3483,7 +3718,14 @@ impl Renderer {
             t.next = 1 - t.next;
             t.valid = true;
         }
-        if let (Some(frame), None) = (&resolved, &fsr_views) {
+        // The client's bloom and eye adaptation: the floating-point scene (anti-aliased, or as drawn) into the frame to upscale,
+        // or the target.
+        if hdr {
+            let input = resolved.clone().unwrap_or_else(|| self.post.targets.as_ref().unwrap().scene.clone());
+            let output = fsr_views.as_ref().map_or(target, |v| &v.0);
+            self.post.run(gpu, &mut encoder, &input, output, render_size, if fsr_views.is_none() { stamp(false) } else { None });
+        }
+        if let (Some(frame), None, false) = (&resolved, &fsr_views, hdr) {
             // (full size: the anti-aliased frame copied onto the target)
             let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&[0.0f32; 20]), usage: wgpu::BufferUsages::UNIFORM });
             let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -3508,7 +3750,7 @@ impl Renderer {
             pass.draw(0..3, 0..1);
         }
         if let Some((scene_view, mid_view)) = &fsr_views {
-            let scene_view = resolved.as_ref().unwrap_or(scene_view);
+            let scene_view = if hdr { scene_view } else { resolved.as_ref().unwrap_or(scene_view) };
             let (inw, inh) = (render_size.0 as f32, render_size.1 as f32);
             let (outw, outh) = (size.0 as f32, size.1 as f32);
             let params: [f32; 20] = [

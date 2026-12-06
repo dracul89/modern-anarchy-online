@@ -43,9 +43,9 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | | all | done | part done | looked at, left | kept by decision | your call | open |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **high** | 54 | 54 | 0 | 0 | 0 | 0 | **0** |
-| **medium** | 166 | 64 | 27 | 39 | 31 | 5 | **0** |
+| **medium** | 167 | 64 | 27 | 39 | 31 | 6 | **0** |
 | **low** | 728 | 224 | 53 | 394 | 56 | 1 | **0** |
-| **all** | 948 | 342 | 80 | 433 | 87 | 6 | **0** |
+| **all** | 949 | 342 | 80 | 433 | 87 | 7 | **0** |
 
 ### By area
 
@@ -62,7 +62,7 @@ Counted from the entries' own marks on 2026-11-21. "Open" is not looked at yet; 
 | Chat and commands (`CHT`) | 80 | 38 | 7 | 29 | 6 | 0 | **0** |
 | Windows and interface (`WIN`) | 180 | 75 | 19 | 63 | 23 | 0 | **0** |
 | Camera (`CAM`) | 13 | 7 | 0 | 6 | 0 | 0 | **0** |
-| Rendering and world (`RND`) | 202 | 47 | 13 | 125 | 11 | 6 | **0** |
+| Rendering and world (`RND`) | 203 | 47 | 13 | 125 | 11 | 7 | **0** |
 | Sound and music (`SND`) | 17 | 5 | 0 | 12 | 0 | 0 | **0** |
 | Launcher, login, character creation (`LCH`) | 52 | 22 | 3 | 21 | 6 | 0 | **0** |
 | Settings and files (`SET`) | 55 | 10 | 4 | 24 | 17 | 0 | **0** |
@@ -203,13 +203,13 @@ Low weight: see the counts above and each area's lists below.
 | [Chat and commands](#chat-and-commands) (`CHT`) | 15 | 13 | 16 | 3 | 21 | 12 | 80 | 3 |
 | [Windows and interface](#windows-and-interface) (`WIN`) | 21 | 61 | 22 | 4 | 42 | 30 | 180 | 12 |
 | [Camera](#camera) (`CAM`) | 3 | 2 | 2 | 2 | 3 | 1 | 13 | 1 |
-| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 19 | 201 | 6 |
+| [Rendering and world](#rendering-and-world) (`RND`) | 19 | 78 | 26 | 11 | 48 | 20 | 202 | 6 |
 | [Sound and music](#sound-and-music) (`SND`) | 1 | 9 | 1 | 0 | 6 | 0 | 17 | 0 |
 | [Launcher, login, character creation](#launcher-login-character-creation) (`LCH`) | 8 | 13 | 6 | 6 | 9 | 9 | 51 | 4 |
 | [Settings and files](#settings-and-files) (`SET`) | 22 | 3 | 3 | 1 | 8 | 17 | 54 | 2 |
 | [Network and protocol](#network-and-protocol) (`NET`) | 0 | 2 | 5 | 3 | 1 | 2 | 13 | 0 |
 | [Other](#other) (`OTH`) | 2 | 3 | 4 | 0 | 8 | 4 | 21 | 1 |
-| **all** | 127 | 272 | 140 | 43 | 241 | 122 | 945 | 54 |
+| **all** | 127 | 272 | 140 | 43 | 241 | 123 | 946 | 54 |
 
 ## Start here: what a player notices most
 
@@ -9057,6 +9057,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: under "Wind: Modern" (the default; `sway.rs`, `mao_render::Scene::plant_wind`, `plant_sway` in `mesh.wgsl`) every statel mesh the client takes for a plant by its name (`model::is_foliage_name`, as for their cut-out leaves) sways in the wind: the original's own wind, its base (entry 7, 0 to 33 m/s, high under rain) with a third of its gusts as the smoke feels them, smoothed over most of a second, and at least a storm's own wind under the modern storms. A plant leans along the wind, more as the square of its speed (a gale's held), and swings back and forth about the lean and a little across it; its foot stays put and the top moves the most, as a trunk bends, all its parts (and its low-detail twin) about the same foot by the same height so they stay joined; a tall tree swings slowly and a little for its height, a bush or grass quickly and more; the leaves flutter a few centimetres; each plant keeps its own time, and the gusts run over the ground with the wind so neighbours bow one after the other. The sun's shadow map keeps the plants at rest (it is kept while the eye stays near). Indoors nothing moves. "Wind: Original" (launcher, settings window, `/setoption wind original`) leaves them still as before
 - A player notices: a garden that stirs in a breeze, trees bending in a storm
 - Where: `crates/mao-client/src/sway.rs:1`; `crates/mao-render/src/mesh.wgsl` (`plant_sway`, `vs_still`); `crates/mao-render/src/lib.rs` (`PlantWind`, `sway_of`, the plants' boxes in `upload`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
+- Decision: [ ] keep  [ ] remove
+
+#### `RND-203` Modern bloom and exposure: bright light glows, and the eye adapts to the dark and the bright
+
+- ADDITION, medium
+- Original: DisplaySystem draws straight into the 8-bit back buffer: no light past white, no glow round a light, no exposure or gamma of its own; a scene is as bright as its colours, by day or night
+- Client: under "Bloom and exposure: Modern" (the default; `Renderer::modern_bloom`, `post.wgsl`) the scene is drawn into a floating-point picture and finished in passes of the client's own. A texture's own light (its alpha, as the lit windows and signs carry it) shines brighter than white, up to two and a half times as bright as drawn at night (a little over one and a half by day), and lightning's channel and other added light can pass white too; what is brighter than 0.9 after the exposure glows, spread over six halved levels (a soft knee 0.4 below it, the brightest pixels weighted down so a single one does not flicker). The eye meters the scene, the middle of the view most, and moves the exposure a third of the way toward a middling brightness, between 0.85 and 1.3 times: quickly into a brighter scene (half a second), slowly into a darker one (two and a half seconds), at once in a new playfield. Up to 0.8 the colours are as drawn; above it they roll off smoothly to white, the brightest burning toward white. "Bloom and exposure: Original" (launcher, settings window, `/setoption bloom original`) draws as before, straight to the screen
+- A player notices: lit windows and signs that glow at night, lightning that blazes, a little more light in a dark room after a moment and a little less on a bright plain
+- Where: `crates/mao-render/src/post.wgsl:1`; `crates/mao-render/src/lib.rs` (`PostResources`, `PostTargets`, `HDR`, the bloom and eye constants, `Renderer::draw`); `crates/mao-render/src/mesh.wgsl` (the texture's own light); `crates/mao-render/src/globals.wgsl` (`detail.y`); `crates/mao-client/src/viewer.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`
 - Decision: [ ] keep  [ ] remove
 
 ## Sound and music
