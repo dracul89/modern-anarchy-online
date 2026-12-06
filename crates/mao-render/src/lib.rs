@@ -82,6 +82,17 @@ impl Renderer {
     }
 }
 
+/// The device's limits; with `MAO_SMALL_GPU=1` no more than a small device's (the Raspberry Pi 5's V3D: 4 colour targets,
+/// textures 4096 across), to see the client draw within them on a larger one.
+fn device_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
+    let own = adapter.limits();
+    if std::env::var_os("MAO_SMALL_GPU").is_none() {
+        return own;
+    }
+    let small = wgpu::Limits { max_color_attachments: 4, max_texture_dimension_2d: 4096, max_texture_dimension_1d: 4096, ..wgpu::Limits::default() };
+    own.or_worse_values_from(&small)
+}
+
 impl Gpu {
     /// A device for rendering to textures (or to `surface`, when given).
     pub fn new(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<Gpu, String> {
@@ -111,7 +122,8 @@ impl Gpu {
     }
 
     /// `software`: the system's software device whatever the settings name; `own_limits`: the device is asked for no
-    /// more than it has (the interface alone needs little), where the game's renderer asks for the usual limits.
+    /// more than it has (the interface alone needs little), where the game's renderer asks for the usual limits, or the
+    /// device's own where it has less of one.
     fn start(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>, software: bool, own_limits: bool) -> Result<Gpu, String> {
         let wanted = if software { String::new() } else { PREFERRED_ADAPTER.lock().unwrap_or_else(|e| e.into_inner()).clone() };
         let chosen = if wanted.is_empty() {
@@ -149,7 +161,22 @@ impl Gpu {
         if bc {
             required_features |= wgpu::Features::TEXTURE_COMPRESSION_BC;
         }
-        let required_limits = if own_limits { wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()) } else { wgpu::Limits::default() };
+        // (the usual limits, each lowered to the device's own where it has less: a small device, the Raspberry Pi 5's V3D,
+        // has 4 colour targets where the usual is 8, and the client draws to 2 at most)
+        let usual = wgpu::Limits::default();
+        let required_limits = if own_limits { wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()) } else { usual.clone().or_worse_values_from(&device_limits(&adapter)) };
+        if !own_limits && required_limits != usual {
+            let l = &required_limits;
+            eprintln!(
+                "{} has less than the usual limits (colour targets {}, texture size {}, storage buffers a stage {}, storage buffer {} bytes, bind groups {}): drawing within them",
+                adapter_name(&adapter),
+                l.max_color_attachments,
+                l.max_texture_dimension_2d,
+                l.max_storage_buffers_per_shader_stage,
+                l.max_storage_buffer_binding_size,
+                l.max_bind_groups
+            );
+        }
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features, required_limits, ..Default::default() })).map_err(|e| e.to_string())?;
         Ok(Gpu { instance, adapter, device, queue, bc })
     }
