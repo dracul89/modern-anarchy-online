@@ -240,6 +240,52 @@ const INPUT_WIDTHS: &str = "(function(){function fix(root){if(!root.querySelecto
 /// is not there, said through the page's message channel.
 const TRACE_SCRIPT: &str = "(function(){function t(s){try{window.ipc.postMessage('trace:'+s);}catch(e){}}window.addEventListener('error',function(e){t('error '+e.message+' at '+e.filename+':'+e.lineno);});document.addEventListener('click',function(e){var x=e.target;t('click <'+x.tagName+' id='+x.id+' class='+x.className+'> '+(x.outerHTML||'').slice(0,300));},true);try{window.AnarchyOnline=new Proxy(window.AnarchyOnline,{get:function(o,k){if(!(k in o)){t('AnarchyOnline.'+String(k)+' asked for');}return o[k];}});}catch(e){}var ce=console.error;console.error=function(){t('console.error '+Array.prototype.join.call(arguments,' '));return ce.apply(console,arguments);};window.addEventListener('load',function(){setTimeout(function(){var l=document.querySelectorAll('input[type=text]');for(var i=0;i<l.length&&i<8;i++){var x=l[i],c=x.closest('td'),r=x.getBoundingClientRect(),q=c?c.getBoundingClientRect():null,f=getComputedStyle(x);t('input '+x.name+' size='+x.size+' box '+Math.round(r.left)+'..'+Math.round(r.right)+' ('+Math.round(r.width)+'x'+Math.round(r.height)+') font '+f.fontSize+' '+f.fontFamily+(q?' cell '+Math.round(q.left)+'..'+Math.round(q.right)+' overflow '+getComputedStyle(c).textOverflow:''));}},400);});})();";
 
+/// Who holds the keyboard, said by the page: `focus:in` when it takes it (a click into it), `focus:out` when it loses it,
+/// and `focus:done` when a click there left nothing to type into (a button, a link, the page itself), so that the game
+/// can take the keyboard back at once. The original drew the page into the game's own window, where a click on a button
+/// took nothing from the game; WebView2 is a window of its own, and a click into it took the game window's keyboard
+/// focus, which the game then read as being behind another program: no key or click acted (the multi-boxing rule) and
+/// the frame rate fell to the background limit for as long as the page was open.
+const FOCUS_SCRIPT: &str = "(function(){function p(s){try{window.ipc.postMessage(s);}catch(e){}}window.addEventListener('focus',function(){p('focus:in');});window.addEventListener('blur',function(){p('focus:out');});function typing(){var e=document.activeElement;if(!e){return false;}if(e.isContentEditable){return true;}var t=e.tagName;if(t==='TEXTAREA'||t==='SELECT'||t==='IFRAME'){return true;}if(t==='INPUT'){var k=(e.getAttribute('type')||'text').toLowerCase();return ['button','submit','reset','checkbox','radio','image','range','color','file','hidden'].indexOf(k)<0;}return false;}document.addEventListener('mouseup',function(){setTimeout(function(){if(!typing()){p('focus:done');}},0);},true);})();";
+
+/// The page's hold on the keyboard ([`FOCUS_SCRIPT`]), as its messages say.
+#[derive(Default)]
+pub struct Keyboard {
+    /// The page has the keyboard.
+    held: std::sync::atomic::AtomicBool,
+    /// The page asks the game to take it back.
+    done: std::sync::atomic::AtomicBool,
+}
+
+impl Keyboard {
+    /// A message from the page: whether it was one of the keyboard's.
+    pub fn take(&self, message: &str) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        match message {
+            "focus:in" => self.held.store(true, Relaxed),
+            "focus:out" => self.held.store(false, Relaxed),
+            "focus:done" => self.done.store(true, Relaxed),
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn held(&self) -> bool {
+        self.held.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether the page asked for the keyboard to go back since the last call.
+    pub fn take_done(&self) -> bool {
+        self.done.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The keyboard back with the game.
+    pub fn let_go(&self) {
+        self.held.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.done.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// The page loads through this protocol: on Windows `aomarket://localhost/<path>` is served as
 /// `http://aomarket.localhost/<path>`, and every request to it is passed on to the site with the game's headers
 /// ([`forward`]): what Awesomium's header rule does for the original. (WebView2's own request hook is a COM call this
@@ -431,6 +477,11 @@ pub struct Page {
     /// With `MAO_BROWSER_TRACE` and `MAO_BROWSER_EVAL=<script>`: when the page was opened, the script run on it ten
     /// seconds later, once (a test's way to press something on the page without knowing where it is on the screen).
     trial: Option<std::time::Instant>,
+    /// `MAO_BROWSER_FOCUS=<seconds>`, a test hook: when the page takes the keyboard as a click into it gives it, and
+    /// the time it was opened (a test's click into the page without touching the mouse).
+    focus_trial: Option<(std::time::Instant, f32)>,
+    /// Whether the page holds the keyboard ([`FOCUS_SCRIPT`]).
+    keyboard: std::sync::Arc<Keyboard>,
 }
 
 /// The site's cookies, kept by the proxy for a page (where the web view keeps none for the proxy's protocol: macOS).
@@ -471,6 +522,8 @@ impl Page {
         let (proxy_site, game_headers) = (site.clone(), std::sync::Arc::new(request.headers.clone()));
         let (nav_site, nav_queue) = (site.clone(), redirected.clone());
         let jar: std::sync::Arc<CookieJar> = Default::default();
+        let keyboard: std::sync::Arc<Keyboard> = Default::default();
+        let page_keyboard = keyboard.clone();
         let home = proxy_url(&site, request.mode.home()).unwrap_or_else(|| request.mode.home().to_string());
         let view = wry::WebViewBuilder::new_with_web_context(&mut context)
             // (nothing of an earlier page is kept: the original clears the cookies when it sets its browser up,
@@ -484,6 +537,7 @@ impl Page {
             .with_initialization_script(page_script(locale_name().as_deref()))
             .with_initialization_script(if matches!(request.mode, Mode::Market) { INPUT_WIDTHS } else { "" })
             .with_initialization_script(proxy_script(&site))
+            .with_initialization_script(FOCUS_SCRIPT)
             .with_initialization_script(if std::env::var_os("MAO_BROWSER_TRACE").is_some() { TRACE_SCRIPT } else { "" })
             .with_asynchronous_custom_protocol(PROXY_SCHEME.into(), move |_, request, responder| {
                 let (site, headers, jar) = (proxy_site.clone(), game_headers.clone(), jar.clone());
@@ -502,6 +556,9 @@ impl Page {
                 if let Some(line) = message.body().strip_prefix("trace:") {
                     eprintln!("browser page: {line}");
                 }
+                if page_keyboard.take(message.body()) && std::env::var_os("MAO_BROWSER_TRACE").is_some() {
+                    eprintln!("browser page: {}", message.body());
+                }
                 if message.body() == "OpenMarketSendWindow" {
                     if let Ok(mut e) = events.lock() {
                         e.push(Event::OpenMarketSendWindow);
@@ -512,7 +569,7 @@ impl Page {
             .with_html(loading_page(request.mode, &home))
             .build_as_child(window)
             .map_err(|e| e.to_string())?;
-        Ok(Page { view, _context: context, bounds, mode: request.mode, request: request.clone(), hidden: false, redirected, trial: std::env::var_os("MAO_BROWSER_TRACE").and(std::env::var_os("MAO_BROWSER_EVAL")).map(|_| std::time::Instant::now()) })
+        Ok(Page { view, _context: context, bounds, mode: request.mode, request: request.clone(), hidden: false, redirected, trial: std::env::var_os("MAO_BROWSER_TRACE").and(std::env::var_os("MAO_BROWSER_EVAL")).map(|_| std::time::Instant::now()), focus_trial: crate::test_hooks::var("MAO_BROWSER_FOCUS").and_then(|s| s.trim().parse().ok()).map(|s| (std::time::Instant::now(), s)), keyboard })
     }
 
     /// The window closed: the page hidden and the keyboard given back to the game window (a dropped or hidden page that
@@ -520,6 +577,7 @@ impl Page {
     pub fn hide(&mut self) {
         if !self.hidden {
             self.hidden = true;
+            self.keyboard.let_go();
             let _ = self.view.focus_parent();
             let _ = self.view.set_visible(false);
         }
@@ -552,10 +610,31 @@ impl Page {
             self.trial = None;
             let _ = self.view.evaluate_script(&std::env::var("MAO_BROWSER_EVAL").unwrap_or_default());
         }
+        if self.focus_trial.is_some_and(|(at, s)| at.elapsed().as_secs_f32() >= s) {
+            self.focus_trial = None;
+            eprintln!("browser: the page given the keyboard (MAO_BROWSER_FOCUS)");
+            let _ = self.view.focus();
+        }
+        // (a click on the page that left nothing to type into: the keyboard back with the game)
+        if self.keyboard.take_done() && self.keyboard.held() {
+            self.give_keyboard_back();
+        }
         let pending = self.redirected.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
         if let Some(url) = pending.last() {
             let _ = self.view.load_url(url);
         }
+    }
+
+    /// Whether the page holds the keyboard: the game window has lost its focus to the page, not to another program, and
+    /// is still the one in front.
+    pub fn has_keyboard(&self) -> bool {
+        !self.hidden && self.keyboard.held()
+    }
+
+    /// The keyboard back with the game window (a click on the game beside the page, or on a button of the page).
+    pub fn give_keyboard_back(&mut self) {
+        self.keyboard.let_go();
+        let _ = self.view.focus_parent();
     }
 
     pub fn navigate(&self, what: Navigate) {
@@ -621,6 +700,23 @@ mod tests {
         assert!(page_script(None).contains("AcceptLanguage: navigator.language"));
         // (the market's text fields: only the sized ones without a width of their own, also those added later)
         assert!(INPUT_WIDTHS.contains("input[size]") && INPUT_WIDTHS.contains("!x.style.width") && INPUT_WIDTHS.contains("MutationObserver"));
+    }
+
+    #[test]
+    fn the_page_says_who_holds_the_keyboard() {
+        let k = Keyboard::default();
+        assert!(!k.held() && !k.take_done());
+        assert!(k.take("focus:in") && k.held());
+        // (a click on a button: the page asks once for the keyboard to go back)
+        assert!(k.take("focus:done") && k.take_done() && !k.take_done());
+        assert!(k.take("focus:out") && !k.held());
+        assert!(!k.take("OpenMarketSendWindow") && !k.take("trace:click"));
+        k.take("focus:in");
+        k.take("focus:done");
+        k.let_go();
+        assert!(!k.held() && !k.take_done());
+        // (the script tells a typing field from a button, and is given to every page)
+        assert!(FOCUS_SCRIPT.contains("focus:done") && FOCUS_SCRIPT.contains("TEXTAREA") && FOCUS_SCRIPT.contains("'submit'"));
     }
 
     #[test]

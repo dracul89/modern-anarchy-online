@@ -1702,6 +1702,16 @@ fn is_press(event: &WindowEvent) -> bool {
 /// Where a line (from `from`, along the unit `dir`) first meets an upright cylinder standing at `feet` (Z up), as a
 /// distance along it; none when it misses or meets it behind the start.
 impl App {
+    /// Whether the window is the one in front: it has the keyboard, or a web page laid over it has (WebView2's page is
+    /// a window of its own, and a click into it takes the game window's focus without putting another program in front).
+    fn in_front(&self) -> bool {
+        #[cfg(any(windows, target_os = "macos"))]
+        if self.state.as_ref().and_then(|w| w.page.as_ref()).is_some_and(|p| p.has_keyboard()) {
+            return true;
+        }
+        self.focused
+    }
+
     /// The movement keys as they are held, by the keyboard and by a controller, handed to the game.
     fn send_moves(&mut self) {
         let held = |a: Action| self.held.contains(&a) || self.pad_held.contains(&a);
@@ -1725,7 +1735,7 @@ impl App {
         let now = std::time::Instant::now();
         let dt = now.duration_since(self.pad_at).as_secs_f32().min(0.1);
         self.pad_at = now;
-        let snapshot = if self.settings.gamepad && self.focused && !self.input_stopped { self.pad_reader.get_or_insert_with(crate::gamepad::Reader::new).as_mut().and_then(|r| r.snapshot()) } else { None };
+        let snapshot = if self.settings.gamepad && self.in_front() && !self.input_stopped { self.pad_reader.get_or_insert_with(crate::gamepad::Reader::new).as_mut().and_then(|r| r.snapshot()) } else { None };
         let Some(snapshot) = snapshot else {
             // (no controller, the setting off, the window not in front or the character dead: whatever it held is let go)
             self.pad.rest();
@@ -2172,7 +2182,7 @@ impl ApplicationHandler for App {
         if self.live.is_some() || std::env::var_os("MAO_ALWAYS_REDRAW").is_some() {
             // (the settings' frame limit, a lower one while the window is not in front; with none, as fast as the present
             // mode allows. The original stopped at 100 fps.)
-            match crate::settings::frame_limit(self.settings.fps_limit, self.settings.background_fps, self.focused) {
+            match crate::settings::frame_limit(self.settings.fps_limit, self.settings.background_fps, self.in_front()) {
                 None => {
                     event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
                     if let Some(w) = &self.state {
@@ -2190,7 +2200,7 @@ impl ApplicationHandler for App {
                     // (asleep until a little before the frame is due, then awake through the rest: the system wakes a
                     // sleeper a millisecond or more late, which made every frame under a limit that much uneven. Behind
                     // other windows the sleep alone will do.)
-                    let margin = std::time::Duration::from_micros(if self.focused { crate::settings::LIMIT_SPIN_MICROS } else { 0 });
+                    let margin = std::time::Duration::from_micros(if self.in_front() { crate::settings::LIMIT_SPIN_MICROS } else { 0 });
                     let left = self.frame_due.saturating_duration_since(std::time::Instant::now());
                     event_loop.set_control_flow(if left > margin { winit::event_loop::ControlFlow::WaitUntil(self.frame_due - margin) } else { winit::event_loop::ControlFlow::Poll });
                 }
@@ -2243,7 +2253,8 @@ impl ApplicationHandler for App {
         }
         window.request_redraw();
         self.home = Some(camera);
-        let ui = self.live.as_ref().map(|_| Ui::new(&window, &gpu, config.format, &self.settings));
+        // (the interface is the game's; offline only with `MAO_WEB_OPEN`, to measure an open web page over a view)
+        let ui = (self.live.is_some() || crate::test_hooks::var("MAO_WEB_OPEN").is_some()).then(|| Ui::new(&window, &gpu, config.format, &self.settings));
         self.state = Some(View {
             window,
             surface,
@@ -2262,6 +2273,9 @@ impl ApplicationHandler for App {
         // (whether the window is the one in front: the background's frame limit)
         if let WindowEvent::Focused(focused) = &event {
             self.focused = *focused;
+            if std::env::var_os("MAO_BROWSER_TRACE").is_some() {
+                eprintln!("window focus: {focused}");
+            }
         }
         // Playing, only the window in front takes a key press, a mouse press, a wheel step or typed text: a key
         // message posted to a window behind (what keyclone, HotkeyNet and AutoHotkey's `ControlSend` do to drive many
@@ -2269,8 +2283,16 @@ impl ApplicationHandler for App {
         // still acts on Windows, which brings the window forward before it hands the click over (where a window manager hands
         // it over first, that click only brings the window forward). Not the original's (it
         // took keys whatever window was in front): docs/research/MULTIBOXING.md, option A.
-        if self.live.is_some() && !self.focused && is_press(&event) {
+        if self.live.is_some() && !self.in_front() && is_press(&event) {
             return;
+        }
+        // (a click on the game beside a web page that holds the keyboard: the keyboard back with the game, as a click
+        // beside the original's page, which the game drew itself, took it)
+        #[cfg(any(windows, target_os = "macos"))]
+        if matches!(event, WindowEvent::MouseInput { state: ElementState::Pressed, .. }) {
+            if let Some(page) = self.state.as_mut().and_then(|w| w.page.as_mut()).filter(|p| p.has_keyboard()) {
+                page.give_keyboard_back();
+            }
         }
         let Some(w) = self.state.as_mut() else { return };
         // (dead: every key, mouse button, wheel step and pointer move is dropped and the pointer is off, until the

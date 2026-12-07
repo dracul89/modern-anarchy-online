@@ -6,6 +6,15 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### The daily rewards no longer freeze your character
+
+After a click into the daily rewards page (or the item store), the game ran at 30 frames a second and took no key or
+click until the window was closed. The web page is a window of its own, a click into it took the game's keyboard, and
+the game took that for having been put behind another program. The game now knows the page from another program: it
+runs at its full rate while a page is open, a click on a button or link of the page gives the keyboard straight back,
+and a click anywhere on the game beside the page does too. A text field you click into, as the market's search, keeps
+the keyboard for your typing until you click the game.
+
 ### Ordering a vehicle no longer pulls you back over and over
 
 Ordering a vehicle stuns your character for 17 seconds, and the client now holds it still meanwhile, as the original does. The

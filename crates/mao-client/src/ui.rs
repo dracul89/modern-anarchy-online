@@ -740,6 +740,11 @@ impl Ui {
         for name in crate::layout::load_open().unwrap_or_else(|| vec!["map".to_string()]) {
             ui.set_window(&name, true);
         }
+        // (`MAO_WEB_OPEN=dailyrewards|itemshop|petition`, a test hook: that web page open from the start, also in the
+        // offline views, to measure what an open page costs a frame)
+        if let Some(name) = crate::test_hooks::var("MAO_WEB_OPEN") {
+            ui.set_window(&name, true);
+        }
         ui.open_seen = ui.open_names();
         ui
     }
