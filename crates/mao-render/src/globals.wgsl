@@ -64,6 +64,10 @@ struct Globals {
     // The wind in the plants (`Scene::plant_wind`, the client's own): xy the wind over the ground (world x and y, metres a
     // second), z the caller's clock now (seconds), w that clock the last frame. All 0 without it: the plants stand still.
     sway: vec4<f32>,
+    // The original's zone lights (`zone_light`): x how many are given.
+    zone_count: vec4<f32>,
+    // Three entries each: the place (world, Z up) and the range; the colour; Direct3D's attenuation numbers.
+    zone_lights: array<vec4<f32>, 48>,
 }
 
 // The lamps' light at a point with that normal (the client's own lighting): each fades smoothly from its middle to its
@@ -93,6 +97,27 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     // (many lamps in reach, a lit corridor's row of them, add up to a glow, not to white: a soft limit at LAMP_TOP)
     let light = sum * globals.lighting.w * LAMP_GAIN;
     return LAMP_TOP * (vec3<f32>(1.0) - exp(-light / LAMP_TOP));
+}
+
+// The original's zone lights on a surface (`VisualMesh_t::SetLight`'s Direct3D point lights): each its colour by how
+// the face turns to it, falling as 1 / (a0 + a1 d + a2 d²), out to its range. Direct3D 7 lit by the vertex; this by the
+// pixel. Added with the rest of the original's light, before its clamp.
+fn zone_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    let count = u32(globals.zone_count.x);
+    for (var i = 0u; i < count; i = i + 1u) {
+        let place = globals.zone_lights[3u * i];
+        let to_light = place.xyz - world;
+        let d = length(to_light);
+        if d >= place.w {
+            continue;
+        }
+        let a = globals.zone_lights[3u * i + 2u];
+        let fall = 1.0 / max(a.x + a.y * d + a.z * d * d, 0.001);
+        let facing = max(dot(n, to_light / max(d, 0.001)), 0.0);
+        sum = sum + globals.zone_lights[3u * i + 1u].rgb * fall * facing;
+    }
+    return sum;
 }
 
 // A lightning strike's light on a surface (the client's own, `Scene::flash`): the whole sky lit, from above, on

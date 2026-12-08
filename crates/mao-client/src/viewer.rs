@@ -431,6 +431,12 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         scene.daylight = 1.0;
         scene.interior = true;
         scene.lighting = Some(indoor_lighting(None));
+        // (`MAO_INDOOR_AMBIENT=<r,g,b>`: the effect scripts' ambient light a live frame would give, 0..1 a channel)
+        if let Ok(v) = std::env::var("MAO_INDOOR_AMBIENT") {
+            if let [r, g, b] = v.split(',').filter_map(|n| n.trim().parse::<f32>().ok()).collect::<Vec<_>>()[..] {
+                scene.lighting = Some(([r, g, b], [0.0; 3]));
+            }
+        }
         scene.ambient = PREVIEW_AMBIENT.lock().unwrap().unwrap_or([0.0; 3]);
     }
     scene.lights = crate::PREVIEW_LAMPS.lock().unwrap().clone();

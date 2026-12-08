@@ -17,8 +17,8 @@
 //!   "Order Vehicle", dead until then, comes alive.
 //! * `mode` shows "Leave vehicle" in place of "Order Vehicle" when the character's stat 0x296 (`MechData`) is not 0
 //!   as the window is made.
-//! * "Order Vehicle" (LAB_100f3931): `N3Msg_ActivateMech` of the one chosen, and the server's time kept as
-//!   `mech_ordered`. "Leave vehicle" (FUN_100f3a36): `N3Msg_ActivateMech(0)`, and the window closes. "Close" closes.
+//! * "Order Vehicle" (LAB_100f3931): `N3Msg_ActivateMech` of the one chosen, the server's time kept as
+//!   `mech_ordered`, and the window closes. "Leave vehicle" (FUN_100f3a36): `N3Msg_ActivateMech(0)`, and the window closes. "Close" closes.
 //! * `N3Msg_ActivateMech` (Gamecode 0x10027250) asks FUN_10079c50 first. While a lock on 0x296 runs it sends nothing
 //!   and says how long is left (FUN_10064847, the line that names nothing). For a vehicle it then wants the
 //!   character outside (`Feedback_MustBeOutside`), not falling, in a playfield that allows vehicles
@@ -204,6 +204,10 @@ impl VehiclesWindow {
                             Err(line) => lines.push(line),
                         }
                         ORDERED.store(crate::gametime::server_now(), Ordering::Relaxed);
+                        // (and the window closes, as after "Leave vehicle": LAB_100f3931 ends in the window's close, vtable
+                        // +0x1c; made again while the character sits in the mech, it offers "Leave vehicle". Until
+                        // 2026-12-06 it stayed open on "Order Vehicle", and there was no way out)
+                        is_open = false;
                     }
                 }
                 "LeaveVehicle" => {

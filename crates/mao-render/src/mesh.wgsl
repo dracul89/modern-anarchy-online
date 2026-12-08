@@ -47,6 +47,31 @@ struct VertexOut {
     @location(5) colour: vec4<f32>,
     // The part's record.
     @location(6) @interpolate(flat) part: u32,
+    // The emissive light (a room's light map and the original's zone lights) as the vertex is lit: what of it shows
+    // under the clamp of the vertex's light, as Direct3D 7 lit by the vertex and clamped there (`vertex_emissive`).
+    @location(7) emissive: vec3<f32>,
+}
+
+// The ambient light on a surface facing `n`, before the client's own storms and water change it: the area's ambient
+// light is added as the original's `AddAmbientLight` adds it, each channel at its maximum; under the scripts' light,
+// D3D's ambient with the area's kept as a floor.
+fn base_ambient(n: vec3<f32>) -> vec3<f32> {
+    if scripted() {
+        return max(globals.script_ambient.rgb, globals.ambient.rgb);
+    }
+    return max(mix(vec3<f32>(0.34, 0.32, 0.30), vec3<f32>(0.60, 0.66, 0.76), n.z * 0.5 + 0.5) * day(), globals.ambient.rgb);
+}
+
+// A vertex's emissive light: its baked colour (a room's light map, `VisualRoom_t`'s emissive material source) and the
+// original's zone lights, clamped with the ambient light as Direct3D 7 clamped a vertex's light before blending it
+// across the triangle. (Clamped by the pixel instead, a room's large one-colour-a-vertex triangles show as pale wedges
+// where the sum reaches white.) The part the clamp leaves of it over the ambient light.
+fn vertex_emissive(colour: vec4<f32>, world: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let n = normalize(normal);
+    let seen = select(n, -n, dot(n, globals.eye.xyz - world) < 0.0);
+    let ambient = base_ambient(n);
+    let lit = colour.rgb * colour.a + zone_light(world, seen);
+    return max(min(ambient + lit, vec3<f32>(1.0)) - ambient, vec3<f32>(0.0));
 }
 
 // A plant's sway in the wind at a point of it (world, Z up) at `t` on the caller's clock: the client's own look
@@ -120,6 +145,7 @@ fn vertex(v: VertexIn, instance: u32, swaying: bool) -> VertexOut {
     out.normal = (model * vec4<f32>(v.normal, 0.0)).xyz;
     out.world = world;
     out.colour = v.colour;
+    out.emissive = vertex_emissive(v.colour, world, out.normal);
     return out;
 }
 
@@ -336,11 +362,10 @@ fn shade(in: VertexOut) -> vec4<f32> {
     let diffuse = facing * shadow;
     let d = day();
     // The area's ambient light is added as the original's `AddAmbientLight` adds it: each channel at its maximum.
-    var ambient = max(mix(vec3<f32>(0.34, 0.32, 0.30), vec3<f32>(0.60, 0.66, 0.76), n.z * 0.5 + 0.5) * d, globals.ambient.rgb);
+    var ambient = base_ambient(n);
     var sun_colour = vec3<f32>(0.60, 0.56, 0.48) * d;
     // (the scripts' light: D3D's ambient plus the ground light by how the normal faces it, the area's ambient kept as a floor)
     if scripted() {
-        ambient = max(globals.script_ambient.rgb, globals.ambient.rgb);
         sun_colour = globals.script_sun.rgb;
     }
     // (the client's own storms: the sun's light taken by the rain's clouds and the dust, the sky's tinted)
@@ -366,7 +391,8 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // A room's light map (its vertex colour, alpha 1) is the emissive term: the original's rooms take their emissive colour
     // from the vertex (`VisualRoom_t`'s state D3DRENDERSTATE_EMISSIVEMATERIALSOURCE = COLOR1), added to the lit colour.
     // (a highlight effect's emissive colour is added the same way: the original sets the frame's emissive material colour)
-    let emissive = in.colour.rgb * in.colour.a + tint.rgb;
+    // (the original's zone lights, its Direct3D point lights, come with it: `vertex_emissive`)
+    let emissive = in.emissive + tint.rgb;
     var colour = base.rgb * min(ambient + sun_colour * diffuse + vec3<f32>(baked) + emissive, vec3<f32>(1.0));
     // (the client's own lighting: the lamps' light on top, allowed a little past white so a lamp's pool shows on a lit floor)
     // The original's light is the floor (clamped as the original clamps it); inside a playfield of rooms it is lowered a

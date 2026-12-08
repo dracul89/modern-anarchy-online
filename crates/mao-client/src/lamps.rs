@@ -84,7 +84,7 @@ fn transform(m: &mao_formats::model::Matrix, p: [f32; 3]) -> [f32; 3] {
 
 /// The lamps of a playfield's statels as point lights (world, Z up). Their meshes are read once each.
 pub fn lights(game: &str, db: &ResourceDatabase, playfield: u32) -> Vec<mao_render::PointLight> {
-    let Some(statels) = crate::placed_statels(game, db, playfield) else { return Vec::new() };
+    let Some(statels) = crate::placed_statels(game, db, playfield) else { return zone_lights(game, db, playfield) };
     let names: std::collections::HashMap<u32, String> = db
         .get(Id { kind: 0xf424a, instance: 1 })
         .ok()
@@ -106,7 +106,43 @@ pub fn lights(game: &str, db: &ResourceDatabase, playfield: u32) -> Vec<mao_rend
         let place = mao_formats::model::multiply(&s.matrix(), &swap);
         let at = transform(&place, head);
         let scale = s.scale.abs().clamp(0.25, 4.0);
-        out.push(mao_render::PointLight { at: mao_render::glam::Vec3::from(at), reach: reach * scale.sqrt(), colour, strength });
+        out.push(mao_render::PointLight { at: mao_render::glam::Vec3::from(at), reach: reach * scale.sqrt(), colour, strength, attenuation: None });
+    }
+    out.extend(zone_lights(game, db, playfield));
+    out
+}
+
+/// The original's own lights of a playfield of rooms (world, Z up): each zone's light objects of kind 2, which the
+/// original makes `VisualMesh_t`s and lights by `SetLight` as Direct3D point lights (colour, range and the three
+/// attenuation numbers), placed by the zone's room as its statels are. (Kind 4, a spot light, is not drawn; an outdoor
+/// playfield's zones are not read for them.)
+pub fn zone_lights(game: &str, db: &ResourceDatabase, playfield: u32) -> Vec<mao_render::PointLight> {
+    // (`MAO_NO_ZONE_LIGHTS=1`: none, to compare)
+    if std::env::var_os("MAO_NO_ZONE_LIGHTS").is_some() {
+        return Vec::new();
+    }
+    let Some(rooms) = crate::load_rooms(db, playfield) else { return Vec::new() };
+    let path = std::path::Path::new(game).join(format!("cd_image/data/statels/{playfield}.pf"));
+    let Ok(file) = mao_formats::files::read(&path) else { return Vec::new() };
+    let Ok((_, zones)) = mao_formats::statels::parse_zones(&file, crate::statel_layout(db, playfield)) else { return Vec::new() };
+    // (a generated building's rooms each take their template room's zone)
+    let placed: Vec<(mao_formats::rooms::Room, usize)> = match crate::generated_rooms(db, playfield) {
+        Some((generated, sources)) => generated.rooms.into_iter().zip(sources).collect(),
+        None => rooms.rooms.into_iter().enumerate().map(|(k, r)| (r, k)).collect(),
+    };
+    let mut out = Vec::new();
+    for (room, zone) in &placed {
+        let Some(Some(zone)) = zones.get(*zone) else { continue };
+        for l in zone.light_meshes.iter().filter(|l| l.kind == 2 && l.range > 0) {
+            let (p, _) = mao_formats::rooms::place_statel(room, l.position, l.rotation);
+            out.push(mao_render::PointLight {
+                at: mao_render::glam::Vec3::new(p[0], p[2], p[1]),
+                reach: l.range as f32,
+                colour: l.colour,
+                strength: 1.0,
+                attenuation: Some([l.numbers[0], l.numbers[1], l.numbers[2]]),
+            });
+        }
     }
     out
 }
