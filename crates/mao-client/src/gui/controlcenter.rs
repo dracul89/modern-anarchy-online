@@ -47,6 +47,8 @@ pub const WINDOWS: &[(&str, &str)] = &[
     ("faction_window", "factions"),
     ("pet_window", "pets"),
     ("raid_window", "raid"),
+    // (this client's own healer window, whose entry `menu::own_entry` puts after a written "Raid")
+    (super::menu::HEALER_WINDOW, "healer"),
     ("lft_window", "lft"),
     ("team_view", "team"),
     ("mechselect_window", "vehicles"),

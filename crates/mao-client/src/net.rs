@@ -10662,6 +10662,11 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
             // The pet window: the pets as they are now, and its buttons' commands to one pet (`N3Msg_SendPetCommand`).
             // (the team's and the raid's members that are here, for the corpse's Looter menu)
             crate::team::set_present(crate::team::with(|t| t.members.iter().chain(t.others.iter().flatten()).map(|m| m.id).filter(|id| *id == own || state.entities.contains_key(id)).collect()));
+            // (and how far each is, for the healer window)
+            if let Some(&(at, _)) = state.entities.get(&own) {
+                let far = |p: [f32; 3]| ((p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2)).sqrt();
+                crate::healer::set_distances(crate::team::with(|t| t.members.iter().chain(t.others.iter().flatten()).filter_map(|m| state.entities.get(&m.id).map(|e| (m.id, far(e.0)))).collect()));
+            }
             let pet_nanos = state.pet_nanos();
             crate::pets::set(state.pets.values().map(|&pet| crate::pets::Pet {
                 id: pet,

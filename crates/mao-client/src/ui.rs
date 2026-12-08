@@ -1794,6 +1794,23 @@ impl Ui {
                 let worn: Vec<(u32, Vec<(u32, i64)>)> = hud.gear.iter().filter(|g| (0x21..=0x2d).contains(&g.slot)).map(|g| (g.slot, g.effects.clone())).collect();
                 extras.implants.show(&ctx, palette, &hud.stats, &worn);
             }
+            if extras.healer.open {
+                let stat = |k: u32| hud.stats.get(&k).copied().unwrap_or(0);
+                let bars = ((stat(27), stat(1)), (stat(214), stat(221)));
+                for deed in extras.healer.show(&ctx, palette, &hud.programs, hud.selected, &hud.character_name, bars) {
+                    match deed {
+                        crate::healer::Deed::Select(who) => crate::team::send(crate::team::Command::Select(who)),
+                        // (the member is made the target first, as a click in the team window does, and the nano is
+                        // cast at it as the nano programs window casts: the connection takes the selection first)
+                        crate::healer::Deed::Cast { target, nano } => {
+                            if hud.selected != Some(target) {
+                                crate::team::send(crate::team::Command::Select(target));
+                            }
+                            requests.cast_id = Some(nano);
+                        }
+                    }
+                }
+            }
             raid_window.show(&ctx, palette);
             lft_window.show(&ctx, palette);
             for url in knowledge_window.show(&ctx, gear, &hud.gear, palette) {
@@ -2503,6 +2520,10 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
             }
             if let Some(tools) = preview_extras.as_mut() {
                 let _ = tools.show(&ctx, &palette);
+                if tools.healer.open {
+                    let stat = |k: u32| hud.stats.get(&k).copied().unwrap_or(0);
+                    let _ = tools.healer.show(&ctx, &palette, &hud.programs, Some(2), &hud.character_name, ((stat(27), stat(1)), (stat(214), stat(221))));
+                }
                 // (MAO_SEARCH_REAL=1: the bar over the settings of the skin's option panel and what the preview's
                 // character has, in place of the made-up things)
                 if tools.search.wants_entries() && std::env::var_os("MAO_SEARCH_REAL").is_some() {

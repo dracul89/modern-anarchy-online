@@ -476,6 +476,8 @@ pub(crate) fn nano_rows(ctx: &egui::Context, textures: &mut HashMap<u32, egui::T
                 None => default_icon,
             },
             left: (n.total_ms > 0).then(|| n.left(now) as f32 / n.total_ms as f32),
+            // (every NCU list item is kind 5: its picture is drawn as two halves, the default buff picture too)
+            halves: true,
             cells,
             keys,
             // (FUN_1004537b: a hostile nano's row red)

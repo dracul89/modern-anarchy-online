@@ -10,6 +10,7 @@
 //! | `implants` | `/implants`, `/twink` | the implant designer and its twinking guide (`implants.rs`) |
 //! | `bagrules` | `/bagrules`, the inventory window's menu | which bags new items go into (`bagrules.rs`) |
 //! | `bankrules` | `/bankrules`, the bank window's menu | the same window's bank page: what goes into the open bank (`bankrules.rs`) |
+//! | `healer` | `/healer` | the team's and raid's health, a click heals (`healer.rs`) |
 //!
 //! The mission tracker (`/tracker`) is one too, kept with the journal whose missions it shows (`missionlog.rs`).
 
@@ -26,6 +27,8 @@ pub struct Extras {
     pub implants: crate::implants::ImplantWindow,
     /// The bag and bank rules: which bags new items go into, and what goes into the open bank.
     pub bag_rules: crate::bagrules::RulesWindow,
+    /// The healer window: drawn by the interface itself, which hands it the nano programs and casts what it asks.
+    pub healer: crate::healer::HealerWindow,
 }
 
 impl Extras {
@@ -52,6 +55,7 @@ impl Extras {
             "damage" | "dps" | "damagemeter" | "damage meter" => Some(&mut self.damage.open),
             "search" | "searchbar" | "search bar" => Some(&mut self.search.open),
             "implants" | "implant designer" | "implantdesigner" | "twink" | "twinking" => Some(&mut self.implants.open),
+            "healer" | "heal" | "heals" | "healing" => Some(&mut self.healer.open),
             "bagrules" | "bag rules" | "bags" => {
                 self.bag_rules.set_page(crate::bagrules::Page::Bags);
                 Some(&mut self.bag_rules.open)
@@ -72,6 +76,7 @@ impl Extras {
             "damage" | "dps" | "damagemeter" | "damage meter" => Some(self.damage.open),
             "search" | "searchbar" | "search bar" => Some(self.search.open),
             "implants" | "implant designer" | "implantdesigner" | "twink" | "twinking" => Some(self.implants.open),
+            "healer" | "heal" | "heals" | "healing" => Some(self.healer.open),
             "bagrules" | "bag rules" | "bags" => Some(self.bag_rules.open && self.bag_rules.page == crate::bagrules::Page::Bags),
             "bankrules" | "bank rules" => Some(self.bag_rules.open && self.bag_rules.page == crate::bagrules::Page::Bank),
             _ => None,
@@ -86,6 +91,7 @@ impl Extras {
         self.search.open = false;
         self.implants.open = false;
         self.bag_rules.open = false;
+        self.healer.open = false;
     }
 
     /// Draws the open ones; gives back the info pages they ask for (`itemref://` addresses, for the info view).

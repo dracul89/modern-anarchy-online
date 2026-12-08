@@ -6,6 +6,14 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### A healer window
+
+`/healer`, or "Healer" in the Team menu under "Raid", opens a window for doctors and anyone else who heals: every member of the team, and of each team of a raid,
+as a health bar with how much health they are missing, the most hurt easy to spot (or sorted first). A click on a
+member targets them and casts your heal at them; a right click casts a second heal (Complete Healing, when you have
+it); a button casts your team heal. Each button takes the strongest heal you have unless you pick another, and the
+picks are kept for each character. Members who are not in the zone, or are out of your heal's range, are greyed out.
+
 ### Morphed characters and creatures swim
 
 A character turned into a creature (a wolf, a sabretooth) walked and ran on the water's surface when it swam,
@@ -26,6 +34,8 @@ The Lost Eden procs, as the Enforcer's Ignore Pain, Violation Buffer and Inspire
 the NCU window. These have no program picture at all. The NCU window, a target's NCU window and the pets' lists now
 show what the original shows there: each running nano's effect picture, which every nano has (it is often another
 picture than the one in the nano programs window), and the skin's default buff picture for one that has none.
+An effect picture holds the nano's picture twice, in colour and in grey; as in the original, the colour one fills the
+share of time left and the grey one the time gone, so each nano shows one picture.
 
 ### The aggression slider works
 

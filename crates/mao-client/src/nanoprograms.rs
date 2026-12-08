@@ -32,6 +32,8 @@ pub struct Program {
     pub time_ms: u32,
     pub strain: u32,
     pub stacking: u32,
+    /// What it heals, for the healer window (`healer::heal_in`).
+    pub heal: Option<crate::healer::Heal>,
 }
 
 /// The list's columns as `NanoView_c` adds them to each school's list (FUN_100d5328): the id, its label's name in
@@ -142,6 +144,7 @@ pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, ids: &[u32], 
                 time_ms: template.as_ref().and_then(|t| t.stat(8)).unwrap_or(0).saturating_mul(10),
                 strain: template.as_ref().and_then(|t| t.stat(75)).filter(|s| *s != 1_234_567_890).unwrap_or(0),
                 stacking: template.as_ref().and_then(|t| t.stat(551)).filter(|s| *s != 1_234_567_890).unwrap_or(0),
+                heal: data.as_deref().and_then(|d| crate::healer::heal_in(db, d)),
                 effects: data.as_deref().map(|d| item::nano_modifiers_at(d, level)).unwrap_or_default().into_iter().map(|(s, a)| (s, a as i64)).collect(),
             }
         })
@@ -621,7 +624,7 @@ mod tests {
     use super::*;
 
     fn program(id: u32, school: usize) -> Program {
-        Program { id, name: String::new(), description: String::new(), icon: None, cost: 0, effects: Vec::new(), school, columns: Default::default(), time_ms: 0, strain: 0, stacking: 0 }
+        Program { id, name: String::new(), description: String::new(), icon: None, cost: 0, effects: Vec::new(), school, columns: Default::default(), time_ms: 0, strain: 0, stacking: 0, heal: None }
     }
 
     #[test]

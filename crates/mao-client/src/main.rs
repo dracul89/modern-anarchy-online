@@ -47,6 +47,7 @@ mod crash;
 mod factions;
 mod damage;
 mod extras;
+mod healer;
 mod bagrules;
 mod bankrules;
 mod itemfind;
@@ -2106,6 +2107,33 @@ fn run(args: &[String]) -> Result<(), String> {
                         let mut tools = extras::Extras::default();
                         tools.damage.open = true;
                         tools.damage.preview();
+                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                    }
+                    // MAO_UI_PREVIEW=healer (MAO_HEALER_ALONE=1: no team): the healer window over a raid of two teams
+                    // with a doctor's own heals from the game (Superior Healing, Complete Healing, Team Healing ...);
+                    // one member not here, one too far, one dead.
+                    if preview.as_deref() == Some("healer") {
+                        hud.programs = nanoprograms::describe(&db, &textures, &[28676, 28650, 43887, 42401, 42405, 42398, 28665], 220);
+                        hud.character_name = "Docmedic".into();
+                        hud.stats.extend([(27, 2300), (1, 3100), (214, 1800), (221, 2400)]);
+                        if std::env::var_os("MAO_HEALER_ALONE").is_none() {
+                            team::with(|t| {
+                                t.own = 1;
+                                for (id, place, name, hp, np) in [(1, 0, "Docmedic", 0.74, 0.75), (2, 0, "Sadlee", 0.31, 0.6), (3, 0, "Humility", 1.0, 0.9), (4, 0, "Nihiltech", 0.55, 0.2), (5, 0, "Ironclad", 0.0, 0.5), (6, 1, "Bronson", 0.92, 1.0), (7, 1, "Kitsune", 0.18, 0.4), (8, 1, "Vexaria", 0.66, 0.8)] {
+                                    t.joined(id, if id == 1 { -1 } else { place }, name, 200, 10);
+                                    if id == 1 {
+                                        t.set_place(Some(0));
+                                    }
+                                    let m = t.known(id).unwrap();
+                                    (m.health, m.nano) = (((4000.0 * hp) as i64, 4000), ((2000.0 * np) as i64, 2000));
+                                }
+                                t.leader = Some(1);
+                            });
+                            team::set_present(vec![1, 2, 3, 4, 5, 6, 7]);
+                            healer::set_distances(vec![(2, 8.0), (3, 12.0), (4, 5.0), (5, 3.0), (6, 18.0), (7, 41.0)]);
+                        }
+                        let mut tools = extras::Extras::default();
+                        tools.healer.open = true;
                         *hud.extras_preview.lock().unwrap() = Some(tools);
                     }
                     // MAO_UI_PREVIEW=bagrules: the bag rules with three rules, one of them for a bag no longer carried.
