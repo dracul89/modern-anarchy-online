@@ -312,8 +312,23 @@ struct World {
     /// Yalmaha's `ChangeMesh` without criteria and its scale (`mao_formats::item::craft`), or the same of a running
     /// program. Another player's (since 2026-11-18): the `MonsterData` and `Scale` of its full update, a craft or a
     /// polymorph's creature, until it is announced without one or goes away; and a craft it puts on or takes off
-    /// while in view (`others_wear`).
+    /// while in view (`others_wear`). A mech's body (`mechs`) wins over all of these.
     crafts: BTreeMap<u32, (u32, u32)>,
+    /// The mech each player character sits in, as the mech's own stats (`MechInfoIIR_t` 0x58574239, handler
+    /// FUN_10075646): the original keeps them at the character's +0x2c8 (`StatHolder_t`) and, while they are there, reads
+    /// and sets every stat but those [`mech_keeps`] names in them in place of the character's own (the getter
+    /// FUN_10059399, the setter FUN_1005a3b1): the mech's `RunSpeed` and health move the character, its `MonsterData` and
+    /// `Scale` are the body. Stat 662 (0x296) holds the mech's number; set to 0 it drops the stats. Until 2026-12-06 the
+    /// message was not read: an ordered mech left the character running at its own speed while the server moved the
+    /// mech's, which pulled it back over and over.
+    mechs: BTreeMap<u32, BTreeMap<u32, i64>>,
+    /// One's own values of the stats a mech stands in for while one sits in it (`None`: not held): `stats` shows the
+    /// mech's meanwhile, as the original's getter reads them, and these come back when one gets out (`sync_own_mech`).
+    mech_saved: BTreeMap<u32, Option<i64>>,
+    /// One's own character got into a mech (or its mech was told again): the play loop switches to running and tells the
+    /// server, the movement 0x19, as the action 0x12 that FUN_10075646 runs for it does (FUN_10042fc9 → FUN_100427d6 →
+    /// `N3Msg_MovementChanged(0x19)`).
+    mech_run: bool,
     /// The values one's own stats had before a list set them for a while (the original's map at the stat helper's +8,
     /// FUN_10064d77 / FUN_1006420f; `None`: the stat was not held). See [`World::temp_stat`].
     saved_stats: BTreeMap<u32, Option<i64>>,
@@ -918,6 +933,57 @@ const TEAM_MEMBER: u32 = 0x46312d2e;
 const TEAM_MEMBER_INFO: u32 = 0x28784248;
 /// `Skill`: skills raised with IP (both ways).
 const SKILL: u32 = 0x3e205660;
+/// `MechInfoIIR_t` (`n3InfoItemRemote_t::MapToKey("MechInfoIIR_t")`), see [`World::mech_info`].
+const MECH_INFO: u32 = 0x58574239;
+/// The value `StatHolder_t` keeps for a stat it does not hold (FUN_10009d97 fills its 1200 places with it, FUN_1002e519
+/// passes it over when one set is taken into another).
+const STAT_UNSET: i64 = 1_234_567_890;
+/// The stat holding the number of the mech a character sits in (0x296; FUN_10075646 sets it, `N3Msg_MovementChanged`
+/// sends no jump while it is set).
+const MECH_STAT: u32 = 662;
+
+/// A `MechInfoIIR_t` as its reader FUN_10075557 takes it: after the lead byte a word, and when it is not 0 the mech's
+/// stats (FUN_10009dad: a count and (stat, value) pairs), then an identity (the weapon, `weapon`) and the mech's
+/// number; when it is 0 only the identity, and the number stays 0.
+#[derive(Debug, PartialEq)]
+struct MechInfo {
+    stats: Option<Vec<(u32, i64)>>,
+    weapon: (u32, u32),
+    number: u32,
+}
+
+fn read_mech_info(data: &[u8]) -> Option<MechInfo> {
+    let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()));
+    let has_stats = word(1)? != 0;
+    let mut at = 5;
+    let mut stats = None;
+    if has_stats {
+        let count = word(at)? as usize;
+        at += 4;
+        let mut list = Vec::with_capacity(count.min(data.len() / 8));
+        for _ in 0..count {
+            list.push((word(at)?, word(at + 4)? as i32 as i64));
+            at += 8;
+        }
+        stats = Some(list);
+    }
+    let weapon = (word(at)?, word(at + 4)?);
+    let number = if has_stats { word(at + 8)? } else { 0 };
+    Some(MechInfo { stats, weapon, number })
+}
+
+/// Whether a character in a mech keeps a stat as its own: FUN_10057c60's list, which the stat getter FUN_10059399 and
+/// setter FUN_1005a3b1 ask before they turn to the mech's stats (every other stat is the mech's).
+fn mech_keeps(stat: u32) -> bool {
+    matches!(
+        stat,
+        0xd7 | 0x15d | 0xfb | 0x1c7 | 9 | 0x8c | 0x1d6 | 0x1d7 | 0x1d8 | 0x249 | 0x24a | 0xc4 | 0x21 | 0xb3 | 0x296 | 4 | 0x3c
+            | 0x25 | 0x185 | 0x34 | 0xa9 | 0x28 | 0xb2 | 0x3d | 0x35 | 0x36 | 0x39 | 0x15e | 0xb6 | 0x14d | 0x251 | 0x250 | 0x14e
+            | 0x44 | 0x45 | 0x267 | 0x298 | 0x241 | 0x29b | 0x29a | 0x299 | 0x268 | 0x29d | 0x3b | 0xb5 | 0xb4 | 0x170 | 0x29c
+            | 0x29e | 0x33 | 0xc2 | 0x40 | 6 | 0xd5 | 5 | 0x144 | 0x210 | 0x183 | 0x24b | 0x252 | 0xf8 | 0x237..=0x23d | 0x2a0
+            | 0x7d | 0x7e | 0x9d..=0xa3 | 0x8d | 0xf7 | 0x2a2..=0x2ac | 0x230..=0x236 | 0x240 | 0x2b7..=0x2b9
+    )
+}
 /// `AddTemplate`: an item added to the inventory.
 const ADD_TEMPLATE: u32 = 0x052e2f0c;
 /// `TemplateAction`: an item template named to a place (into the overflow window: the next item to come in).
@@ -2886,11 +2952,122 @@ impl World {
                 if matches!(s, 359 | 360) && self.stats.get(&(s as u32)) != Some(&v) {
                     eprintln!("own stat {s} from the server: {v} (was {:?}, kept {:?})", self.stats.get(&(s as u32)), self.saved_stats.get(&(s as u32)));
                 }
-                if self.stats.insert(s as u32, v) != Some(v) {
+                // (in a mech, the setter FUN_1005a3b1 writes every stat but those the character keeps into the mech's
+                // stats; stat 662 set to 0 drops them first)
+                let (own, s) = (self.own, s as u32);
+                if s == MECH_STAT && v == 0 && self.mechs.remove(&own).is_some() {
+                    eprintln!("mech: left (stat 662 set to 0)");
+                    self.sync_own_mech();
+                }
+                if let Some(mech) = self.mechs.get_mut(&own).filter(|_| !mech_keeps(s)) {
+                    mech.insert(s, v);
+                    self.mech_saved.entry(s).or_insert(self.stats.get(&s).copied());
+                }
+                if self.stats.insert(s, v) != Some(v) {
                     self.stats_changed = true;
                 }
             }
         }
+    }
+
+    /// `MechInfoIIR_t` (0x58574239; reader FUN_10075557, handler FUN_10075646) for a player character (FUN_1005937d asks
+    /// for type 50000): stat 662 (`MECH_STAT`) is set to the mech's number on the character itself (a number of 0 drops
+    /// the mech's stats, the setter FUN_1005a3b1), the mech's stats are taken into those it has (FUN_100590b8, through
+    /// `StatHolder_t` FUN_1002e519, which passes over unset values) or dropped when the message has none, and the body is
+    /// then the mech's `MonsterData` (`mech_body`). Not ported: the weapon the message names, which FUN_10068ad0 puts in
+    /// the right hand, and for one's own mech the action 0x12 it runs (FUN_10042fc9) and the skills window it closes.
+    fn mech_info(&mut self, (kind, id): (u32, u32), info: MechInfo) {
+        if kind != 50000 {
+            return;
+        }
+        let number = info.number as i64;
+        if id == self.own {
+            if self.stats.insert(MECH_STAT, number) != Some(number) {
+                self.stats_changed = true;
+            }
+        } else {
+            self.others_stats.entry(id).or_default().insert(MECH_STAT, number);
+        }
+        if number == 0 {
+            self.mechs.remove(&id);
+        }
+        match info.stats {
+            Some(list) => {
+                let set = self.mechs.entry(id).or_default();
+                set.extend(list.into_iter().filter(|&(_, v)| v != STAT_UNSET));
+            }
+            None => {
+                self.mechs.remove(&id);
+            }
+        }
+        if id == self.own {
+            self.sync_own_mech();
+            self.mech_run |= number != 0;
+        }
+        let mech = self.mechs.get(&id);
+        let shown = |s: u32| mech.and_then(|m| m.get(&s)).copied();
+        eprintln!(
+            "mech: {} {} number {} ({} stats; MonsterData {:?}, Scale {:?}, RunSpeed {:?}, health {:?} of {:?}; weapon {:x}:{:x})",
+            if id == self.own { "own" } else { "character" },
+            id,
+            info.number,
+            mech.map_or(0, BTreeMap::len),
+            shown(359),
+            shown(360),
+            shown(156),
+            shown(27),
+            shown(1),
+            info.weapon.0,
+            info.weapon.1
+        );
+    }
+
+    /// One's own stats after the mech changed: in a mech they show the mech's stats but for those the character keeps
+    /// (one's own values put aside in `mech_saved` the first time), out of one they get their own values back.
+    fn sync_own_mech(&mut self) {
+        let own = self.own;
+        match self.mechs.get(&own) {
+            Some(mech) => {
+                for (&s, &v) in mech.iter().filter(|(s, _)| !mech_keeps(**s)) {
+                    let old = self.stats.insert(s, v);
+                    self.mech_saved.entry(s).or_insert(old);
+                }
+            }
+            None => {
+                for (s, old) in std::mem::take(&mut self.mech_saved) {
+                    match old {
+                        Some(v) => self.stats.insert(s, v),
+                        None => self.stats.remove(&s),
+                    };
+                }
+            }
+        }
+        self.stats_changed = true;
+    }
+
+    /// The body a character in a mech is drawn as: the mech's `MonsterData` (359) at its `Scale` (360, at least 20 as the
+    /// setter keeps it), as FUN_100590b8 takes it through the stat getter and FUN_10052686 sets it; none while the
+    /// mech's `MonsterData` is 0.
+    fn mech_body(&self, id: u32) -> Option<(u32, u32)> {
+        let mech = self.mechs.get(&id)?;
+        let template = mech.get(&359).copied().filter(|&t| t > 0)?;
+        Some((template as u32, mech.get(&360).copied().unwrap_or(100).max(20) as u32))
+    }
+
+    /// The stats one's own movement is worked out from ([`moving_stats`]), with a mech's in their place while one sits in
+    /// one: the getter FUN_10059399 hands `RunSpeed` (0x9c), the greatest health (1) and the health (0x1b) to the mech's
+    /// stats, which have no modifiers to add (mode 3 is the plain value there). A stat the mech does not hold stays the
+    /// character's (the original would read `STAT_UNSET`).
+    fn own_moving_stats(&self) -> BTreeMap<u32, i64> {
+        let mut stats = moving_stats(&self.stats, &self.item_mods);
+        if let Some(mech) = self.mechs.get(&self.own) {
+            for (stat, value) in stats.iter_mut() {
+                if let Some(&v) = mech.get(stat) {
+                    *value = v;
+                }
+            }
+        }
+        stats
     }
 
     fn add(&mut self, frame: &frame::Frame) {
@@ -3277,6 +3454,7 @@ impl World {
                 self.in_play.remove(&id);
                 self.flying.remove(&id);
                 self.crafts.remove(&id);
+                self.mechs.remove(&id);
                 self.others_nanos.remove(&id);
                 self.entities.remove(&id);
                 self.paths.remove(&id);
@@ -3595,6 +3773,13 @@ impl World {
                     self.specials = Some(held);
                     self.specials_changed = true;
                 }
+            }
+        }
+        // `MechInfoIIR_t`: a character gets into a mech or out of it (`mech_info`)
+        if m.kind == MECH_INFO {
+            match read_mech_info(&m.data) {
+                Some(info) => self.mech_info(m.identity, info),
+                None => eprintln!("mech: a MechInfo of {} bytes not read", m.data.len()),
             }
         }
         // `Buff` (`BuffIIR_c`, reader FUN_10072684: a short, and when it is 0 an identity whose instance is the nano
@@ -8334,8 +8519,11 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
         // walk, FUN_10010b3c's fallback of 0xb3, `Template::animation_candidates`)
         // (a body known both ways, from the update's `MonsterData` and from the polymorph program running, is one
         // body, at the update's scale)
-        let craft = world.crafts.get(&id).copied().filter(|c| !world.grid && world.morphs.get(&id).is_none_or(|m| *m == c.0));
-        let creature = if world.grid { Some(GRID_TEMPLATE) } else { world.morphs.get(&id).copied().or(craft.map(|c| c.0)) };
+        // (a character in a mech is drawn as the mech, whose `MonsterData` and `Scale` the stat getter reads in place of its
+        // own, FUN_100590b8: `World::mech_body`)
+        let mech = world.mech_body(id).filter(|_| !world.grid);
+        let craft = mech.or_else(|| world.crafts.get(&id).copied().filter(|c| !world.grid && world.morphs.get(&id).is_none_or(|m| *m == c.0)));
+        let creature = if world.grid { Some(GRID_TEMPLATE) } else if mech.is_some() { craft.map(|c| c.0) } else { world.morphs.get(&id).copied().or(craft.map(|c| c.0)) };
         if let (Some(creature), Some(chars)) = (creature, characters.as_mut()) {
             let moving = if id == world.own { world.own_moving } else { world.shows_moving(id, Duration::from_millis(700)) };
             let speed = world.speeds.get(&id).copied().unwrap_or(0.0);
@@ -12385,15 +12573,21 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
             }
             let walk = keys.forward as i8 - keys.back as i8;
             // The walk/run toggle (`MOVEMENT_TOGGLEWALK`): the mode changes and the server hears the switch (0x18, 0x19).
+            if std::mem::take(&mut state.mech_run) {
+                state.own_walking = false;
+                send(&mut connection, movement::RUN_MODE, heading, position, &mut sent);
+            }
             if keys.walk_toggle != walk_toggle_seen {
-                // (walk and run are among the actions fly mode marks unusable: the key says so and changes nothing)
+                // (walk and run are among the actions fly mode marks unusable: the key says so and changes nothing; in a
+                // mech `N3Msg_MovementChanged` drops the switch to walking, 0x18, so a mech runs)
+                walk_toggle_seen = keys.walk_toggle;
                 if state.own_flying {
                     pending_messages.push(crate::feedback::plain("Feedback_ActionIsNotAvailable"));
-                } else {
+                    send(&mut connection, if state.own_walking { movement::WALK_MODE } else { movement::RUN_MODE }, heading, position, &mut sent);
+                } else if !(state.mechs.contains_key(&own) && !state.own_walking) {
                     state.own_walking = !state.own_walking;
+                    send(&mut connection, if state.own_walking { movement::WALK_MODE } else { movement::RUN_MODE }, heading, position, &mut sent);
                 }
-                walk_toggle_seen = keys.walk_toggle;
-                send(&mut connection, if state.own_walking { movement::WALK_MODE } else { movement::RUN_MODE }, heading, position, &mut sent);
             }
             // (what the pairs' tiles follow: `actions::shown_number`)
             crate::actions::set_toggles(crate::actions::Toggles {
@@ -12443,7 +12637,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
             let flying = state.own_flying;
             // (the speeds the original moves at, from the character's RunSpeed and health; fly mode has its own, forwards,
             // backwards and sideways alike, whatever the walk/run toggle says)
-            let speed_stats = moving_stats(&state.stats, &state.item_mods);
+            let speed_stats = state.own_moving_stats();
             #[allow(non_snake_case)]
             let (SPEED, BACK_SPEED) = if flying {
                 let s = fly_speed(&speed_stats);
@@ -12533,7 +12727,9 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                 eprintln!("flight: height {:.2} at ({:.1}, {:.1}), pitch {:.2}, speed ({:.2}, {:.2}), walk {walk}", position[1], position[0], position[2], keys.pitch, velocity[0], velocity[1]);
             }
             own_pitch.set(elevation);
-            let start_jump = (keys.jump || std::mem::take(&mut autoplay_jump)) && !was_jumping && !airborne && !state.swimming.contains(&own) && !flying;
+            // (in a mech, `N3Msg_MovementChanged` drops the jump, 0xf, while stat 662 is set)
+            let in_mech = state.stats.get(&MECH_STAT).copied().unwrap_or(0) != 0;
+            let start_jump = (keys.jump || std::mem::take(&mut autoplay_jump)) && !was_jumping && !airborne && !state.swimming.contains(&own) && !flying && !in_mech;
             was_jumping = keys.jump;
             // The original's vehicle where the playfield has its collision surfaces (`vehicle.rs`: `Vehicle_t::Run` and
             // `EnsureSurfaceAlignment` against `n3TilemapSurface_t`); the client's own steps elsewhere (a generated dungeon,
@@ -16277,6 +16473,46 @@ mod door_tests {
         assert!(!w.own_stunned());
         say(&mut w, 0x39343c68, "0000000004bc80000401ad");
         assert!(!w.own_stunned() && w.nanos.is_empty());
+    }
+
+    /// `MechInfoIIR_t` puts one's own character into the mech: stat 662 holds its number, the mech's stats take the place of
+    /// the character's (`RunSpeed` and health move it, `MonsterData` and `Scale` are its body) but for those it keeps, a
+    /// `Stat` while in the mech goes into the mech's stats, and 662 set to 0 or a message without stats takes it out.
+    #[test]
+    fn a_mech_moves_and_looks_by_its_own_stats() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let word = |v: u32| format!("{v:08x}");
+        let own = 0x4bc80;
+        let mut w = World { own, ..World::default() };
+        w.stats.extend([(156, 1500), (1, 3000), (27, 3000), (60, 6), (359, 0)]);
+        let on_foot = movement_speeds(&w.own_moving_stats()).0;
+        // (the lead byte, stats follow: RunSpeed 200, health 9000 of 12000, MonsterData 30001 at Scale 120 and one unset;
+        // no weapon; mech 3)
+        let pairs = [(156, 200), (1, 12000), (27, 9000), (359, 30001), (360, 120), (5, STAT_UNSET as u32)];
+        let info = format!("00{}{}{}{}{}{}", word(1), word(pairs.len() as u32), pairs.iter().map(|&(s, v)| word(s) + &word(v)).collect::<String>(), word(0), word(0), word(3));
+        assert_eq!(read_mech_info(&hex(&info)).map(|m| (m.stats.map(|s| s.len()), m.number)), Some((Some(6), 3)));
+        let say = |w: &mut World, kind: u32, data: &str| w.add(&Message { kind, identity: (0xc350, own), data: hex(data) }.frame(1));
+        say(&mut w, MECH_INFO, &info);
+        assert_eq!(w.stats.get(&MECH_STAT), Some(&3));
+        assert_eq!(w.mech_body(own), Some((30001, 120)));
+        assert!(std::mem::take(&mut w.mech_run));
+        let mech = w.own_moving_stats();
+        assert_eq!((mech[&156], mech[&1], mech[&27]), (200, 12000, 9000));
+        assert!(movement_speeds(&mech).0 < on_foot);
+        assert!(!w.mechs[&own].contains_key(&5));
+        // (a health the server tells goes to the mech; the profession, 60, stays the character's)
+        say(&mut w, 0x2b333d6e, &format!("00{}{}{}{}{}", word(2), word(27), word(8000), word(60), word(7)));
+        assert_eq!((w.mechs[&own][&27], w.stats[&27], w.stats[&60], w.stats[&1]), (8000, 8000, 7, 12000));
+        // (out again: 662 set to 0)
+        say(&mut w, 0x2b333d6e, &format!("00{}{}{}", word(1), word(MECH_STAT), word(0)));
+        assert_eq!((w.mech_body(own), w.mechs.contains_key(&own), w.own_moving_stats()[&156]), (None, false, 1500));
+        assert_eq!((w.stats[&27], w.stats[&1], w.stats[&359], w.stats.get(&360), w.stats[&60]), (3000, 3000, 0, None, 7));
+        // (and by a message without stats: the lead byte, 0, the weapon's identity)
+        say(&mut w, MECH_INFO, &info);
+        assert!(w.mechs.contains_key(&own));
+        say(&mut w, MECH_INFO, &format!("00{}{}{}", word(0), word(0), word(0)));
+        assert_eq!((w.mechs.contains_key(&own), w.stats.get(&MECH_STAT)), (false, Some(&0)));
+        assert!(!mech_keeps(156) && mech_keeps(60) && mech_keeps(MECH_STAT) && mech_keeps(0x9e));
     }
 
     /// A spell list's stun on one's own character holds it still until the list ends it (state flags 2 and 4 of stat 224); a

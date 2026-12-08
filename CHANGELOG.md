@@ -39,6 +39,15 @@ you dragged it onto the bank's window, one at a time. When the bank is full, the
 the inventory. Items you take out of the bank stay with you, and bags are never deposited. The rules are kept for each
 character.
 
+### Riding an ordered mech
+
+When an ordered mech arrives, you now get into it as in the original. The client takes the mech's own stats from the
+server: it moves at the mech's speed, it is drawn as the mech, and the health and stats the server tells while you sit in
+it are the mech's. Getting in switches you to running, jumping and switching to walking do nothing in a mech, and
+ordering closes the vehicles window, as in the original: open it again to find "Leave vehicle". Before, the client ignored
+the mech entirely. You kept running at your own speed while the server moved the slower mech, so it pulled you back over
+and over, and ordering a second mech failed with "You must have your normal form".
+
 ### Ordering a vehicle no longer pulls you back over and over
 
 Ordering a vehicle stuns your character for 17 seconds, and the client now holds it still meanwhile, as the original does. The
