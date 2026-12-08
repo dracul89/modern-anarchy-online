@@ -48,6 +48,7 @@ mod factions;
 mod damage;
 mod extras;
 mod bagrules;
+mod bankrules;
 mod itemfind;
 mod itemindex;
 mod craftguide;
@@ -2112,6 +2113,15 @@ fn run(args: &[String]) -> Result<(), String> {
                         let mut tools = extras::Extras::default();
                         tools.bag_rules.open = true;
                         tools.bag_rules.preview = Some(bagrules::sample());
+                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                    }
+                    // MAO_UI_PREVIEW=bankrules: the same window at its bank page, two rules, the bank open.
+                    if preview.as_deref() == Some("bankrules") {
+                        let mut tools = extras::Extras::default();
+                        tools.bag_rules.open = true;
+                        tools.bag_rules.page = bagrules::Page::Bank;
+                        tools.bag_rules.preview = Some(bagrules::sample());
+                        tools.bag_rules.preview_bank = Some(bankrules::sample());
                         *hud.extras_preview.lock().unwrap() = Some(tools);
                     }
                     // MAO_UI_PREVIEW=find (MAO_FIND=<text>): the item finder over two sample characters.

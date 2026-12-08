@@ -25,6 +25,9 @@
 //! (`InventoryUpdate` with handle 0x68). Items the player moves by hand (out of a bag, out of the bank, taken off) are not
 //! new and stay where they were put. An item that joins a stack already in the inventory has no place of its own and
 //! stays. "Sort now" puts every inventory item that a rule matches into its bag.
+//!
+//! The window has a second page for the bank rules (`bankrules.rs`), made the same way; while the bank is open they are
+//! asked before these.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -156,7 +159,7 @@ impl Rules {
     /// The file's text: `on 1`, a `bag <type> <instance> <name>` line for each bag named, a `rule <type> <instance> <how>
     /// <what>` line for each rule in its order (`how` is `name`, `names`, names apart by `;`, or `kind`).
     pub fn to_text(&self) -> String {
-        let mut text = String::from("# This client's bag rules (bagrules.rs): new items that match a rule go into its bag.\n");
+        let mut text = String::from("# This client's item rules (bagrules.rs, bankrules.rs): items that match a rule go into its bag or the bank.\n");
         text += &format!("on {}\n", u8::from(self.on));
         let used: std::collections::BTreeSet<(u32, u32)> = self.rules.iter().map(|r| r.bag).collect();
         for (bag, name) in self.labels.iter().filter(|(b, _)| used.contains(b)) {
@@ -302,38 +305,51 @@ pub fn step(rules: &Rules, facts: &Facts, place: u32, bags: &[Bag], on_the_way: 
     }
 }
 
-/// The rules as the character has them (both the interface and the game loop read them), and the character they are of.
-static RULES: Mutex<Option<(Option<u32>, Rules)>> = Mutex::new(None);
+/// Rules as the character has them (both the interface and the game loop read them), and the character they are of: the
+/// bag rules' here, the bank rules' in `bankrules.rs`.
+pub type Kept = Mutex<Option<(Option<u32>, Rules)>>;
 
-/// The character's rules: read from its file the first time they are asked for that character.
-pub fn current() -> Rules {
+static RULES: Kept = Mutex::new(None);
+
+/// The character's rules of `file`: read from it the first time they are asked for that character.
+pub fn kept_rules(kept: &Kept, file: &str) -> Rules {
     let character = crate::charprefs::character();
-    let mut kept = RULES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut kept = kept.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, rules)) = kept.as_ref().filter(|(of, _)| *of == character) {
         return rules.clone();
     }
     let rules = if crate::charprefs::detached() || character.is_none() {
         Rules::default()
     } else {
-        std::fs::read_to_string(crate::charprefs::file(FILE)).map(|t| Rules::from_text(&t)).unwrap_or_default()
+        std::fs::read_to_string(crate::charprefs::file(file)).map(|t| Rules::from_text(&t)).unwrap_or_default()
     };
     *kept = Some((character, rules.clone()));
     rules
 }
 
-/// The rules changed in the window: kept, and written to the character's file.
-pub fn set(rules: Rules) {
+/// Rules changed in the window: kept, and written to the character's `file`.
+pub fn keep_rules(kept: &Kept, file: &str, rules: Rules) {
     let character = crate::charprefs::character();
     if !crate::charprefs::detached() && character.is_some() {
-        let path = crate::charprefs::file(FILE);
+        let path = crate::charprefs::file(file);
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         if let Err(e) = std::fs::write(&path, rules.to_text()) {
-            eprintln!("bag rules: could not write {}: {e}", path.display());
+            eprintln!("item rules: could not write {}: {e}", path.display());
         }
     }
-    *RULES.lock().unwrap_or_else(|e| e.into_inner()) = Some((character, rules));
+    *kept.lock().unwrap_or_else(|e| e.into_inner()) = Some((character, rules));
+}
+
+/// The character's bag rules.
+pub fn current() -> Rules {
+    kept_rules(&RULES, FILE)
+}
+
+/// The bag rules changed in the window: kept, and written to the character's file.
+pub fn set(rules: Rules) {
+    keep_rules(&RULES, FILE, rules);
 }
 
 static SORT: AtomicBool = AtomicBool::new(false);
@@ -391,10 +407,20 @@ pub fn sample() -> (Rules, Vec<BagView>) {
 /// The kinds of rule the window offers, in its list: a part of the name, a list of names, then the kinds.
 const HOW: [&str; 7] = ["Name contains", "Names (one a line)", "Weapons", "Armor", "Implants and spirits", "Nano crystals", "Tradeskill materials"];
 
-/// The window (`/bagrules`, the inventory window's menu).
+/// The window's pages: the bag rules and the bank rules (`bankrules.rs`), made the same way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Bags,
+    Bank,
+}
+
+/// The window (`/bagrules` and the inventory window's menu at its bag page, `/bankrules` and the bank window's menu at its
+/// bank page).
 #[derive(Default)]
 pub struct RulesWindow {
     pub open: bool,
+    pub page: Page,
     /// The rule being made: how (an index of `HOW`), its text, its bag.
     how: usize,
     text: String,
@@ -403,126 +429,180 @@ pub struct RulesWindow {
     chosen: Option<usize>,
     /// A picture's rules and bags, instead of the character's.
     pub preview: Option<(Rules, Vec<BagView>)>,
+    /// A picture's bank rules and bank (`MAO_UI_PREVIEW=bankrules`).
+    pub preview_bank: Option<(Rules, Option<usize>)>,
 }
 
 impl RulesWindow {
     pub fn show(&mut self, ctx: &egui::Context, palette: &Palette) {
         if OPEN.swap(false, Ordering::Relaxed) {
             self.open = true;
+            self.set_page(Page::Bags);
+        }
+        if crate::bankrules::take_open() {
+            self.open = true;
+            self.set_page(Page::Bank);
         }
         if !self.open {
             return;
         }
         let text_colour = egui::Color32::from_rgb(palette.text[0], palette.text[1], palette.text[2]);
         let accent = egui::Color32::from_rgb(palette.accent[0], palette.accent[1], palette.accent[2]);
-        let (mut rules, bags) = match &self.preview {
-            Some((r, b)) => (r.clone(), b.clone()),
-            None => (current(), bags()),
+        let bank_page = self.page == Page::Bank;
+        let (mut rules, bags) = match (&self.preview, bank_page) {
+            (Some((r, b)), false) => (r.clone(), b.clone()),
+            (None, false) => (current(), bags()),
+            (_, true) => (self.preview_bank.as_ref().map_or_else(crate::bankrules::current, |(r, _)| r.clone()), self.preview.as_ref().map_or_else(bags, |(_, b)| b.clone())),
         };
+        let bank = self.preview_bank.as_ref().map_or_else(crate::bankrules::bank, |(_, b)| *b);
         let before = rules.clone();
         let mut is_open = self.open;
-        let mut sort = false;
-        crate::chrome::window(ctx, palette, "Bag rules", "Bag rules", &mut is_open, |w| w.resizable(true).default_size(egui::vec2(460.0, 380.0)).min_size(egui::vec2(340.0, 240.0)).default_pos(crate::layout::pos("Bag rules", egui::pos2(160.0, 140.0))), |ui| {
-            crate::chrome::checkbox(ui, palette, &mut rules.on, "Put new items into their bags").on_hover_text("Loot, purchases, rewards and items handed over that match a rule go into its bag as they come.");
-            ui.label(egui::RichText::new("The first rule that matches an item decides. A full or missing bag is said in the chat, and the item stays in the inventory.").small().color(text_colour));
-            ui.separator();
-            let name_of = |bag: (u32, u32)| bags.iter().find(|b| b.identity == bag).map(|b| b.name.clone());
-            let room = (ui.available_height() - 170.0).max(60.0);
-            let count = rules.rules.len();
-            if self.chosen.is_some_and(|i| i >= count) {
-                self.chosen = None;
-            }
-            crate::chrome::scroll(ui, palette, egui::ScrollArea::vertical().id_salt("bag-rules").max_height(room).auto_shrink([false, true]), |ui| {
-                if rules.rules.is_empty() {
-                    ui.label(egui::RichText::new("No rules yet: make one below.").color(text_colour));
-                }
-                // (a rule is chosen by a click, for the buttons under the list)
-                for (i, rule) in rules.rules.iter().enumerate() {
-                    let (bag, colour) = match name_of(rule.bag) {
-                        Some(name) => (name, accent),
-                        None => (format!("{} (not carried)", rules.label(rule.bag)), egui::Color32::from_rgb(220, 120, 100)),
+        let (mut sort, mut deposit) = (false, false);
+        let mut page = self.page;
+        crate::chrome::window(ctx, palette, "Bag rules", "Bag and bank rules", &mut is_open, |w| w.resizable(true).default_size(egui::vec2(460.0, 400.0)).min_size(egui::vec2(340.0, 260.0)).default_pos(crate::layout::pos("Bag rules", egui::pos2(160.0, 140.0))), |ui| {
+            let mut tab = usize::from(page == Page::Bank);
+            crate::chrome::tab_view(ui, palette, &["Bags", "Bank"], &mut tab, |ui, _| {
+                if bank_page {
+                    crate::chrome::checkbox(ui, palette, &mut rules.on, "Put items into the bank while it is open").on_hover_text("While the bank is open, new items (loot, purchases, rewards) that match a rule go into it before any bag rule is asked.");
+                    let state = match bank {
+                        Some(held) => format!("The bank is open: {held}/{} places taken.", crate::bankrules::bank_places()),
+                        None => "The bank is not open: these rules wait for it.".to_string(),
                     };
-                    let line = egui::RichText::new(format!("{}. {} into {bag}", i + 1, rule.what.describe())).color(colour);
-                    if ui.add(egui::Button::selectable(self.chosen == Some(i), line).wrap_mode(egui::TextWrapMode::Wrap)).clicked() {
-                        self.chosen = if self.chosen == Some(i) { None } else { Some(i) };
-                    }
+                    ui.label(egui::RichText::new(format!("{state} A full bank is said in the chat, and the item stays in the inventory.")).small().color(text_colour));
+                } else {
+                    crate::chrome::checkbox(ui, palette, &mut rules.on, "Put new items into their bags").on_hover_text("Loot, purchases, rewards and items handed over that match a rule go into its bag as they come.");
+                    ui.label(egui::RichText::new("The first rule that matches an item decides. A full or missing bag is said in the chat, and the item stays in the inventory.").small().color(text_colour));
                 }
-            });
-            ui.horizontal(|ui| {
-                let chosen = self.chosen;
-                if crate::chrome::button(ui, palette, "Up", chosen.is_some_and(|i| i > 0)).clicked()
-                    && let Some(i) = chosen
-                {
-                    rules.rules.swap(i, i - 1);
-                    self.chosen = Some(i - 1);
-                }
-                if crate::chrome::button(ui, palette, "Down", chosen.is_some_and(|i| i + 1 < count)).clicked()
-                    && let Some(i) = chosen
-                {
-                    rules.rules.swap(i, i + 1);
-                    self.chosen = Some(i + 1);
-                }
-                if crate::chrome::button(ui, palette, "Delete", chosen.is_some()).clicked()
-                    && let Some(i) = chosen
-                {
-                    rules.rules.remove(i);
+                ui.separator();
+                let name_of = |bag: (u32, u32)| bags.iter().find(|b| b.identity == bag).map(|b| b.name.clone());
+                let room = (ui.available_height() - 170.0).max(60.0);
+                let count = rules.rules.len();
+                if self.chosen.is_some_and(|i| i >= count) {
                     self.chosen = None;
                 }
-            });
-            ui.separator();
-            // (a new rule: how, its text when it has one, the bag)
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("bag-rule-how").selected_text(HOW[self.how.min(HOW.len() - 1)]).width(150.0).show_ui(ui, |ui| {
-                    for (i, how) in HOW.iter().enumerate() {
-                        ui.selectable_value(&mut self.how, i, *how);
+                crate::chrome::scroll(ui, palette, egui::ScrollArea::vertical().id_salt(if bank_page { "bank-rules" } else { "bag-rules" }).max_height(room).auto_shrink([false, true]), |ui| {
+                    if rules.rules.is_empty() {
+                        ui.label(egui::RichText::new("No rules yet: make one below.").color(text_colour));
+                    }
+                    // (a rule is chosen by a click, for the buttons under the list)
+                    for (i, rule) in rules.rules.iter().enumerate() {
+                        let (bag, colour) = match name_of(rule.bag) {
+                            _ if bank_page => ("the bank".to_string(), accent),
+                            Some(name) => (name, accent),
+                            None => (format!("{} (not carried)", rules.label(rule.bag)), egui::Color32::from_rgb(220, 120, 100)),
+                        };
+                        let line = egui::RichText::new(format!("{}. {} into {bag}", i + 1, rule.what.describe())).color(colour);
+                        if ui.add(egui::Button::selectable(self.chosen == Some(i), line).wrap_mode(egui::TextWrapMode::Wrap)).clicked() {
+                            self.chosen = if self.chosen == Some(i) { None } else { Some(i) };
+                        }
                     }
                 });
-                ui.label(egui::RichText::new("into").color(text_colour));
-                if self.bag.is_none_or(|b| !bags.iter().any(|v| v.identity == b)) {
-                    self.bag = bags.first().map(|b| b.identity);
+                ui.horizontal(|ui| {
+                    let chosen = self.chosen;
+                    if crate::chrome::button(ui, palette, "Up", chosen.is_some_and(|i| i > 0)).clicked()
+                        && let Some(i) = chosen
+                    {
+                        rules.rules.swap(i, i - 1);
+                        self.chosen = Some(i - 1);
+                    }
+                    if crate::chrome::button(ui, palette, "Down", chosen.is_some_and(|i| i + 1 < count)).clicked()
+                        && let Some(i) = chosen
+                    {
+                        rules.rules.swap(i, i + 1);
+                        self.chosen = Some(i + 1);
+                    }
+                    if crate::chrome::button(ui, palette, "Delete", chosen.is_some()).clicked()
+                        && let Some(i) = chosen
+                    {
+                        rules.rules.remove(i);
+                        self.chosen = None;
+                    }
+                });
+                ui.separator();
+                // (a new rule: how, its text when it has one, the bag or the bank)
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("bag-rule-how").selected_text(HOW[self.how.min(HOW.len() - 1)]).width(150.0).show_ui(ui, |ui| {
+                        for (i, how) in HOW.iter().enumerate() {
+                            ui.selectable_value(&mut self.how, i, *how);
+                        }
+                    });
+                    if bank_page {
+                        ui.label(egui::RichText::new("into the bank").color(text_colour));
+                        return;
+                    }
+                    ui.label(egui::RichText::new("into").color(text_colour));
+                    if self.bag.is_none_or(|b| !bags.iter().any(|v| v.identity == b)) {
+                        self.bag = bags.first().map(|b| b.identity);
+                    }
+                    let shown = self.bag.and_then(name_of).unwrap_or_else(|| "no bag carried".to_string());
+                    egui::ComboBox::from_id_salt("bag-rule-bag").selected_text(shown).width(160.0).show_ui(ui, |ui| {
+                        for bag in &bags {
+                            let held = bag.held.map_or_else(|| "not looked into".to_string(), |n| format!("{n}/{BAG_PLACES}"));
+                            ui.selectable_value(&mut self.bag, Some(bag.identity), format!("{} ({held})", bag.name));
+                        }
+                    });
+                });
+                let wanted = match self.how {
+                    0 => Some(Match::Name(self.text.trim().to_string())).filter(|_| !self.text.trim().is_empty()),
+                    1 => Some(split_names(&self.text)).filter(|n| !n.is_empty()).map(Match::Names),
+                    k => Kind::ALL.get(k - 2).map(|k| Match::Kind(*k)),
+                };
+                if self.how <= 1 {
+                    let edit = if self.how == 0 { egui::TextEdit::singleline(&mut self.text).hint_text("part of a name, e.g. notum") } else { egui::TextEdit::multiline(&mut self.text).desired_rows(3).hint_text("Scrap of Notum\nPure Notum") };
+                    crate::chrome::text_edit(ui, palette, edit.desired_width(ui.available_width() - 8.0));
                 }
-                let shown = self.bag.and_then(name_of).unwrap_or_else(|| "no bag carried".to_string());
-                egui::ComboBox::from_id_salt("bag-rule-bag").selected_text(shown).width(160.0).show_ui(ui, |ui| {
-                    for bag in &bags {
-                        let held = bag.held.map_or_else(|| "not looked into".to_string(), |n| format!("{n}/{BAG_PLACES}"));
-                        ui.selectable_value(&mut self.bag, Some(bag.identity), format!("{} ({held})", bag.name));
+                let target = if bank_page { Some(crate::bankrules::BANK_TARGET) } else { self.bag };
+                ui.horizontal(|ui| {
+                    if crate::chrome::button(ui, palette, "Add rule", wanted.is_some() && target.is_some()).clicked()
+                        && let (Some(what), Some(bag)) = (wanted.clone(), target)
+                    {
+                        if let Some(name) = name_of(bag).filter(|_| !bank_page) {
+                            rules.labels.insert(bag, name);
+                        }
+                        rules.rules.push(Rule { bag, what });
+                        self.text.clear();
+                    }
+                    if bank_page {
+                        let can = !rules.rules.is_empty() && bank.is_some();
+                        if crate::chrome::button(ui, palette, "Deposit now", can).on_hover_text("Puts the items already in the inventory that a rule matches into the open bank, one after the other.").clicked() {
+                            deposit = true;
+                        }
+                    } else {
+                        let can_sort = !rules.rules.is_empty() && !bags.is_empty();
+                        if crate::chrome::button(ui, palette, "Sort now", can_sort).on_hover_text("Puts the items already in the inventory that a rule matches into their bags, one after the other.").clicked() {
+                            sort = true;
+                        }
                     }
                 });
             });
-            let wanted = match self.how {
-                0 => Some(Match::Name(self.text.trim().to_string())).filter(|_| !self.text.trim().is_empty()),
-                1 => Some(split_names(&self.text)).filter(|n| !n.is_empty()).map(Match::Names),
-                k => Kind::ALL.get(k - 2).map(|k| Match::Kind(*k)),
-            };
-            if self.how <= 1 {
-                let edit = if self.how == 0 { egui::TextEdit::singleline(&mut self.text).hint_text("part of a name, e.g. notum") } else { egui::TextEdit::multiline(&mut self.text).desired_rows(3).hint_text("Scrap of Notum\nPure Notum") };
-                crate::chrome::text_edit(ui, palette, edit.desired_width(ui.available_width() - 8.0));
-            }
-            ui.horizontal(|ui| {
-                if crate::chrome::button(ui, palette, "Add rule", wanted.is_some() && self.bag.is_some()).clicked()
-                    && let (Some(what), Some(bag)) = (wanted.clone(), self.bag)
-                {
-                    if let Some(name) = name_of(bag) {
-                        rules.labels.insert(bag, name);
-                    }
-                    rules.rules.push(Rule { bag, what });
-                    self.text.clear();
-                }
-                let can_sort = !rules.rules.is_empty() && !bags.is_empty();
-                if crate::chrome::button(ui, palette, "Sort now", can_sort).on_hover_text("Puts the items already in the inventory that a rule matches into their bags, one after the other.").clicked() {
-                    sort = true;
-                }
-            });
+            page = if tab == 1 { Page::Bank } else { Page::Bags };
         });
         self.open = is_open;
         if rules != before {
-            match &mut self.preview {
-                Some((kept, _)) => *kept = rules,
-                None => set(rules),
+            match (bank_page, &mut self.preview, &mut self.preview_bank) {
+                (false, Some((kept, _)), _) => *kept = rules,
+                (false, None, _) => set(rules),
+                (true, _, Some((kept, _))) => *kept = rules,
+                (true, _, None) => crate::bankrules::set(rules),
             }
         }
-        if sort && self.preview.is_none() {
+        if page != self.page {
+            self.set_page(page);
+        }
+        let previewing = self.preview.is_some() || self.preview_bank.is_some();
+        if sort && !previewing {
             ask_sort();
+        }
+        if deposit && !previewing {
+            crate::bankrules::ask_deposit();
+        }
+    }
+
+    /// Another page: the rule chosen in the list is of the other one.
+    pub fn set_page(&mut self, page: Page) {
+        if page != self.page {
+            self.page = page;
+            self.chosen = None;
         }
     }
 }
