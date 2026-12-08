@@ -853,80 +853,36 @@ impl Dialog {
                     ui.radio_value(&mut self.settings.shadows, value, name);
                 }
             });
-            ui.horizontal(|ui| {
-                ui.label("Water");
-                ui.radio_value(&mut self.settings.modern_water, true, "Modern").on_hover_text("This client's own water: what lies under it seen through it, the world mirrored in it, the sun's glint off the waves, foam at the shore.");
-                ui.radio_value(&mut self.settings.modern_water, false, "Original").on_hover_text("The water as the original game drew it.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Smoke and steam");
-                ui.radio_value(&mut self.settings.modern_smoke, true, "Modern").on_hover_text("Soft, lit puffs that fade where they meet the ground.");
-                ui.radio_value(&mut self.settings.modern_smoke, false, "Original").on_hover_text("The original game's sprites.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Lamps");
-                ui.radio_value(&mut self.settings.modern_lighting, true, "Modern").on_hover_text("Every lamp, lantern and fire lights what is round it, in its own colour, fading softly; outdoors more as night falls.");
-                ui.radio_value(&mut self.settings.modern_lighting, false, "Original").on_hover_text("The original game's light only: the sun, the area's ambient and the rooms' baked light.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Under water");
-                ui.radio_value(&mut self.settings.modern_underwater, true, "Modern").on_hover_text("The water takes the colours away with the distance, red first, and glows in its own colour; the sunlight comes down in rippling caustics and shafts, dimmer the deeper; the surface above shows the sky in a circle, as from under real water.");
-                ui.radio_value(&mut self.settings.modern_underwater, false, "Original").on_hover_text("The original game's look: a fog in the water's colour.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Lightning");
-                ui.radio_value(&mut self.settings.modern_lightning, true, "Modern").on_hover_text("A strike lights the ground, the buildings and the clouds round it for a moment, as real lightning does.");
-                ui.radio_value(&mut self.settings.modern_lightning, false, "Original").on_hover_text("The original game's lightning: the bolts and the flashes in the clouds only.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Storms");
-                ui.radio_value(&mut self.settings.modern_storms, true, "Modern").on_hover_text("Rain, snow, sand storms and fallout as real storms look: dense rain lit by the sky, wet ground with puddles and splashes, a haze that swallows the distance, dust and sand blowing past and over the ground, the sun dimmed.");
-                ui.radio_value(&mut self.settings.modern_storms, false, "Original").on_hover_text("The original game's storms: its lines of rain and dust and its tints over the screen.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Wind");
-                ui.radio_value(&mut self.settings.modern_wind, true, "Modern").on_hover_text("Trees, bushes and grass sway in the wind: they lean with it, swing in its gusts, and their leaves flutter; a calm day barely stirs them, a storm bends them.");
-                ui.radio_value(&mut self.settings.modern_wind, false, "Original").on_hover_text("The original game's plants: they stand still whatever the weather.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Bloom and exposure");
-                ui.radio_value(&mut self.settings.modern_bloom, true, "Modern").on_hover_text("Light brighter than white glows softly round itself (the sun on the water, lamps, fires, lightning) and fades to white instead of clipping; the eye adapts as you go from a bright place into a dark one and back, a part of the way, as eyes do.");
-                ui.radio_value(&mut self.settings.modern_bloom, false, "Original").on_hover_text("The original game's picture: bright light clipped at white, no adaptation.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Effect lights");
-                ui.radio_value(&mut self.settings.modern_effect_lights, true, "Modern").on_hover_text("Glowing effects light what is round them: a nano program's glow on the caster and the ground, fires and sparks on the walls, flickering as they do.");
-                ui.radio_value(&mut self.settings.modern_effect_lights, false, "Original").on_hover_text("The original game's effects: they glow but light nothing round them.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Confetti parades");
-                ui.radio_value(&mut self.settings.modern_confetti, true, "Modern").on_hover_text("On New Year's Day and the game's anniversary (27 June), confetti and ticker tape fall over the cities' streets for the first minutes of every hour.");
-                ui.radio_value(&mut self.settings.modern_confetti, false, "Original").on_hover_text("The original game's streets: nothing of the kind falls. (/fxscript confetti still shows it.)");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Ambient occlusion");
-                ui.radio_value(&mut self.settings.modern_ao, true, "Modern").on_hover_text("Corners, creases, doorways and the ground under people and things are shaded by how much of the scene closes round them, so they sit in the world instead of floating on it. Costs a little speed.");
-                ui.radio_value(&mut self.settings.modern_ao, false, "Original").on_hover_text("The original game's picture: the light alone, no shading in corners or under things.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Ambient particles");
-                ui.radio_value(&mut self.settings.modern_ambient, true, "Modern").on_hover_text("Life in the air: fireflies blinking among the bushes and trees at night, pollen and seeds drifting in the sun by day, leaves now and then falling from the trees, and dust hanging in the air indoors. None of it in rain or snow.");
-                ui.radio_value(&mut self.settings.modern_ambient, false, "Original").on_hover_text("The original game's air: nothing drifting in it.");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Lava, toxic and ice");
-                ui.radio_value(&mut self.settings.modern_liquids, true, "Modern").on_hover_text("Lava as molten rock: a dark cracked crust drifting on a glowing flow that lights the rocks round it, by night as by day. Toxic pools as a thick sludge that bubbles, with an oily sheen. Ice glossy, mirroring the sky and glittering in the sun.");
-                ui.radio_value(&mut self.settings.modern_liquids, false, "Original").on_hover_text("The original game's lava and toxic liquid, flat textured sheets, and its ice like any other ground.");
-                ui.label("Breath in the cold");
-                ui.radio_value(&mut self.settings.modern_breath, true, "Modern").on_hover_text("In the cold, among Penumbra's snow and ice or where snow is falling, the characters' breath shows as small puffs of vapour, quicker when they run.");
-                ui.radio_value(&mut self.settings.modern_breath, false, "Original").on_hover_text("The original game's characters: no breath to be seen.");
-                ui.label("Mist and light shafts");
-                ui.radio_value(&mut self.settings.modern_fog, true, "Modern").on_hover_text("A thin mist lies in the low ground, thicker in the mornings, evenings and rain; where the sun reaches it, it glows, and the shadows of trees and buildings cut dark shafts through it. Costs some speed.");
-                ui.radio_value(&mut self.settings.modern_fog, false, "Original").on_hover_text("The original game's air: the distance fog alone, no mist and no shafts of light.");
-                ui.label("Footprints and splashes");
-                ui.radio_value(&mut self.settings.modern_footprints, true, "Modern").on_hover_text("Footprints left behind on the open ground, darker in the rain and the snow and fading after a while, and splashes and spreading rings where the characters wade through water.");
-                ui.radio_value(&mut self.settings.modern_footprints, false, "Original").on_hover_text("The original game's ground and water: no marks of anyone walking.");
-            });
+            // (the modern looks, one a row: a label, then Modern and Original, in columns)
+            {
+                let s = &mut self.settings;
+                let looks: [(&str, &mut bool, &str, &str); 16] = [
+                    ("Water", &mut s.modern_water, "This client's own water: what lies under it seen through it, the world mirrored in it, the sun's glint off the waves, foam at the shore.", "The water as the original game drew it."),
+                    ("Smoke and steam", &mut s.modern_smoke, "Soft, lit puffs that fade where they meet the ground.", "The original game's sprites."),
+                    ("Lamps", &mut s.modern_lighting, "Every lamp, lantern and fire lights what is round it, in its own colour, fading softly; outdoors more as night falls.", "The original game's light only: the sun, the area's ambient and the rooms' baked light."),
+                    ("Under water", &mut s.modern_underwater, "The water takes the colours away with the distance, red first, and glows in its own colour; the sunlight comes down in rippling caustics and shafts, dimmer the deeper; the surface above shows the sky in a circle, as from under real water.", "The original game's look: a fog in the water's colour."),
+                    ("Lightning", &mut s.modern_lightning, "A strike lights the ground, the buildings and the clouds round it for a moment, as real lightning does.", "The original game's lightning: the bolts and the flashes in the clouds only."),
+                    ("Storms", &mut s.modern_storms, "Rain, snow, sand storms and fallout as real storms look: dense rain lit by the sky, wet ground with puddles and splashes, a haze that swallows the distance, dust and sand blowing past and over the ground, the sun dimmed.", "The original game's storms: its lines of rain and dust and its tints over the screen."),
+                    ("Wind", &mut s.modern_wind, "Trees, bushes and grass sway in the wind: they lean with it, swing in its gusts, and their leaves flutter; a calm day barely stirs them, a storm bends them.", "The original game's plants: they stand still whatever the weather."),
+                    ("Bloom and exposure", &mut s.modern_bloom, "Light brighter than white glows softly round itself (the sun on the water, lamps, fires, lightning) and fades to white instead of clipping; the eye adapts as you go from a bright place into a dark one and back, a part of the way, as eyes do.", "The original game's picture: bright light clipped at white, no adaptation."),
+                    ("Effect lights", &mut s.modern_effect_lights, "Glowing effects light what is round them: a nano program's glow on the caster and the ground, fires and sparks on the walls, flickering as they do.", "The original game's effects: they glow but light nothing round them."),
+                    ("Confetti parades", &mut s.modern_confetti, "On New Year's Day and the game's anniversary (27 June), confetti and ticker tape fall over the cities' streets for the first minutes of every hour.", "The original game's streets: nothing of the kind falls. (/fxscript confetti still shows it.)"),
+                    ("Ambient occlusion", &mut s.modern_ao, "Corners, creases, doorways and the ground under people and things are shaded by how much of the scene closes round them, so they sit in the world instead of floating on it. Costs a little speed.", "The original game's picture: the light alone, no shading in corners or under things."),
+                    ("Ambient particles", &mut s.modern_ambient, "Life in the air: fireflies blinking among the bushes and trees at night, pollen and seeds drifting in the sun by day, leaves now and then falling from the trees, and dust hanging in the air indoors. None of it in rain or snow.", "The original game's air: nothing drifting in it."),
+                    ("Lava, toxic and ice", &mut s.modern_liquids, "Lava as molten rock: a dark cracked crust drifting on a glowing flow that lights the rocks round it, by night as by day. Toxic pools as a thick sludge that bubbles, with an oily sheen. Ice glossy, mirroring the sky and glittering in the sun.", "The original game's lava and toxic liquid, flat textured sheets, and its ice like any other ground."),
+                    ("Breath in the cold", &mut s.modern_breath, "In the cold, among Penumbra's snow and ice or where snow is falling, the characters' breath shows as small puffs of vapour, quicker when they run.", "The original game's characters: no breath to be seen."),
+                    ("Mist and light shafts", &mut s.modern_fog, "A thin mist lies in the low ground, thicker in the mornings, evenings and rain; where the sun reaches it, it glows, and the shadows of trees and buildings cut dark shafts through it. Costs some speed.", "The original game's air: the distance fog alone, no mist and no shafts of light."),
+                    ("Footprints and splashes", &mut s.modern_footprints, "Footprints left behind on the open ground, darker in the rain and the snow and fading after a while, and splashes and spreading rings where the characters wade through water.", "The original game's ground and water: no marks of anyone walking."),
+                ];
+                egui::Grid::new("launcher-looks").num_columns(3).spacing([12.0, 4.0]).show(ui, |ui| {
+                    for (label, value, modern, original) in looks {
+                        ui.label(label);
+                        ui.radio_value(value, true, "Modern").on_hover_text(modern);
+                        ui.radio_value(value, false, "Original").on_hover_text(original);
+                        ui.end_row();
+                    }
+                });
+            }
             ui.add(egui::Slider::new(&mut self.settings.lightning_flash, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text("Lightning flashes")).on_hover_text("How strong the lightning's flashes are, in the world and in the clouds. At 0% the bolts still show, with no flash.");
             ui.checkbox(&mut self.settings.soft_flashes, "Soft lightning flashes").on_hover_text("Each strike's light rises and falls once, softly, instead of flickering.");
             ui.checkbox(&mut self.settings.lightning_shake, "Lightning shakes the view").on_hover_text("A strike near the character jolts the view, as in the original game.");

@@ -48,6 +48,12 @@ ordering closes the vehicles window, as in the original: open it again to find "
 the mech entirely. You kept running at your own speed while the server moved the slower mech, so it pulled you back over
 and over, and ordering a second mech failed with "You must have your normal form".
 
+### The launcher's Visual settings fit their window again
+
+In 0.1.21 the launcher's settings window ran off its left side on the Visual page, with its groups cut off: four of the
+new looks (lava and ice, breath in the cold, mist and light shafts, footprints) had all been put on one line. Every look
+now has its own row, with its Modern and Original choices lined up in columns.
+
 ### Shop floors without pale wedges
 
 Shops, missions and other places built from rooms are now lit by their own lights, as in the original: the point lights each
