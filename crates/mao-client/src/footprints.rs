@@ -52,6 +52,13 @@ const WADING: f32 = 1.1;
 /// the surface); deeper is under the water. A stroke's ring spreads this much wider than a wading stride's.
 const SWIMMING: f32 = 2.6;
 const STROKE_SPREAD: f32 = 1.5;
+/// A swimmer as the game holds one: Vehicle.dll's `Vehicle_t::EnsureSurfaceAlignment` (net.rs, `SWIM_DEPTH`) keeps a
+/// swimmer's place at the surface less 0.01 wherever the water is deeper than 1.19 to the ground, so the place is not the
+/// feet under the water but the surface. A body within this of a surface over water that deep swims. (Until 2026-12-08 only
+/// the feet under the water counted, which never happens: a swimmer at the surface was taken for one ankle-deep, too
+/// shallow to splash, and left no wake.)
+const AT_SURFACE: f32 = 0.2;
+const SWIM_DEPTH: f32 = 1.19;
 /// A jump in a frame longer than this is a teleport, not a walk (metres).
 const JUMP: f32 = 4.0;
 /// A ring's life (seconds) and how far it spreads (metres, for a body 1.8 m high); standing in the water, one this often.
@@ -284,7 +291,10 @@ impl Footprints {
     /// A foot coming down at `p` going along `along`: a splash in the water, a print on the open ground, else nothing.
     #[allow(clippy::too_many_arguments)]
     fn mark(&mut self, p: Vec3, along: Vec2, left: bool, idle: bool, scale: f32, speed: f32, input: &Input) {
-        if let Some(surface) = (input.water)(p.to_array()).filter(|s| *s - p.z >= WADING * scale && *s - p.z < SWIMMING * scale) {
+        // (swimming: at the surface over deep water, or the feet below wading depth with the head still up)
+        let at_surface = (input.water)([p.x, p.y, p.z - AT_SURFACE]).filter(|s| (*s - p.z).abs() <= AT_SURFACE && (input.ground)(p.x, p.y).is_none_or(|g| *s - g > SWIM_DEPTH));
+        let deep = || (input.water)(p.to_array()).filter(|s| *s - p.z >= WADING * scale && *s - p.z < SWIMMING * scale);
+        if let Some(surface) = at_surface.or_else(deep) {
             let at = Vec3::new(p.x, p.y, surface + 0.02);
             if idle {
                 self.rings.push(Ring { at, age: 0.0, spread: RING_SPREAD * scale, strength: 0.45 });
@@ -549,6 +559,40 @@ mod tests {
             most = most.max(f.counts().2);
         }
         assert!(most >= 4, "{most}");
+    }
+
+    /// A swimmer as the game holds one, its place at the surface less 0.01 over deep water (the bed 3.4 m down), leaves a
+    /// wake of stroke rings; a wader standing on a shallow bed with the water at its ankles splashes as a wader.
+    #[test]
+    fn a_swimmer_at_the_surface_leaves_a_wake() {
+        fn deep_bed(_: f32, _: f32) -> Option<f32> {
+            Some(7.0)
+        }
+        let mut f = Footprints::default();
+        let mut i = input(&deep_bed, &pond);
+        i.eye = Vec3::new(103.0, 40.0, 12.0);
+        let mut x = 101.0;
+        while x < 106.0 {
+            x += 1.5 / 60.0;
+            f.step(&[Foot { who: 7, at: [x, 50.0, 10.39], height: 1.8 }], &i, 1.0 / 60.0);
+        }
+        let (prints, rings, _) = f.counts();
+        assert_eq!(prints, 0);
+        assert!(rings >= 3, "{rings}");
+        assert!(f.rings.iter().all(|r| (r.at.z - 10.42).abs() < 1.0e-4 && r.spread > RING_SPREAD));
+        fn shallow_bed(_: f32, _: f32) -> Option<f32> {
+            Some(10.3)
+        }
+        let mut wade = Footprints::default();
+        let mut i = input(&shallow_bed, &pond);
+        i.eye = Vec3::new(103.0, 40.0, 12.0);
+        let mut x = 101.0;
+        while x < 106.0 {
+            x += 1.5 / 60.0;
+            wade.step(&[Foot { who: 7, at: [x, 50.0, 10.3], height: 1.8 }], &i, 1.0 / 60.0);
+        }
+        assert!(wade.counts().1 >= 1);
+        assert!(wade.rings.iter().all(|r| (r.spread - RING_SPREAD).abs() < 1.0e-4), "a wader's rings are a wader's");
     }
 
     /// In a snowy place prints are left on what the feet stand on (the snow's meshes over the heightmap), flat at the

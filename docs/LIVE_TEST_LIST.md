@@ -2029,7 +2029,7 @@ Penumbra's snow was not pictured (its ground is meshes the offline picture canno
 - [ ] On roads, floors, bridges and roofs of the cities (Rubi-Ka): no prints
 - [ ] In Penumbra's snow: blue-grey prints, on the snow banks too, lying on the snow where it slopes
 - [ ] Wading in a river or a canal: rings spreading and drops thrown up at each step, more when running; standing in
-  the water, a slow ring now and then; swimming (deep water): none
+  the water, a slow ring now and then; swimming (deep water): a wake of wider rings (fixed 2026-12-08: there were none)
 - [ ] Teleporting or zoning: no line of prints across the map
 - [ ] Swimming in deep water: a ring spreads on the surface at each stroke, a wake behind; a little spray when swimming
   fast; treading water, a slow ring now and then; nothing while under the surface
