@@ -6,6 +6,13 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Swimming leaves a wake
+
+Swimming was meant to leave a ring on the water at each stroke, and a little spray at speed, but in the game it left
+nothing. A swimmer is held at the water's surface, and the rings took a body at the surface for someone standing
+ankle-deep, too shallow to splash. A swimmer over deep water now draws a wake of rings behind them, yours and
+everyone else's.
+
 ### The NCU window shows every running nano's picture
 
 The Lost Eden procs, as the Enforcer's Ignore Pain, Violation Buffer and Inspire Rage, showed as dark, empty squares in
