@@ -739,9 +739,10 @@ impl ItemWindows {
                 use crate::gui::popup::Entry;
                 let text = |name: &str, own: &str| crate::gui::xml::ldb_named(10000, name, own);
                 let (arrange_keys, arrange) = crate::loot::arrange_menu(arranged, crate::loot::Arrange::Own);
-                // (this client's own entry, "Find", after the view's and before the frame's: `itemfind.rs`)
-                self.inv_menu = Some(vec![vec!["list".to_string()], arrange_keys, vec!["find".to_string()], vec!["close".to_string()]]);
-                self.inv_popup = Some(crate::chrome::menu_of(ctx, at, vec![Entry::marked(text("ListMode", "As a list"), true, in_list), Entry::submenu(text("AutoArrange", "Order"), !in_list, arrange), Entry::marked("Find".to_string(), true, self.inv_find.open), Entry::text(crate::chrome::close_entry(), true)]));
+                // (this client's own entries, "Find" and "Bag rules", after the view's and before the frame's: `itemfind.rs`,
+                // `bagrules.rs`)
+                self.inv_menu = Some(vec![vec!["list".to_string()], arrange_keys, vec!["find".to_string()], vec!["bagrules".to_string()], vec!["close".to_string()]]);
+                self.inv_popup = Some(crate::chrome::menu_of(ctx, at, vec![Entry::marked(text("ListMode", "As a list"), true, in_list), Entry::submenu(text("AutoArrange", "Order"), !in_list, arrange), Entry::marked("Find".to_string(), true, self.inv_find.open), Entry::text("Bag rules".to_string(), true), Entry::text(crate::chrome::close_entry(), true)]));
             }
             if let Some(crate::chrome::Picked::Entry(path)) = crate::chrome::menu_path(ctx, palette, "inventory-menu", &mut self.inv_popup)
                 && let Some(keys) = self.inv_menu.take()
@@ -752,6 +753,8 @@ impl ItemWindows {
                     crate::layout::set_tab("InventoryList", usize::from(!in_list));
                 } else if chosen == "find" {
                     self.inv_find.toggle();
+                } else if chosen == "bagrules" {
+                    crate::bagrules::ask_open();
                 } else if chosen == "close" {
                     crate::chrome::close_next("Inventory");
                 } else if let Some(new) = crate::loot::arrange_choice(chosen, arranged) {

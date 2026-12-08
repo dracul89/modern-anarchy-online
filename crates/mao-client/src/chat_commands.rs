@@ -81,6 +81,7 @@ pub const IMPLEMENTED: &[(&str, &str)] = &[
     ("crafting [text]", "the tradeskill guide: what the game's items and books say about making things"),
     ("find <part of a name>", "where a thing is, on any of your characters this client has played"),
     ("implants", "the implant designer and twinking guide: clusters for each place, what the set adds and asks, the order to put it in (also /twink)"),
+    ("bagrules", "the bag rules: which bags new items (loot, purchases, rewards) go into, and Sort now"),
     ("search [text]", "the search bar: windows, items, nano programs, settings, commands, friends and places by a few letters (also its key, Ctrl+K)"),
     ("help", "this list"),
     ("version", "asks the server for its version"),
@@ -285,7 +286,7 @@ pub fn suggest_with(input: &str, scripts: &[String]) -> Vec<String> {
 /// The command with this name (any case), as the original writes it.
 /// Commands of this client's own, beyond the original's list.
 /// `/pet` is Gamecode's own (FUN_100542ad), not in the input line's list, but the control center's Pets menu runs it.
-pub const EXTRA: &[&str] = &["befriend", "pet", "perf", "damage", "dps", "find", "messagebox", "perks", "perk", "crafting", "craft", "tracker", "search", "implants", "twink"];
+pub const EXTRA: &[&str] = &["befriend", "pet", "perf", "damage", "dps", "find", "messagebox", "perks", "perk", "crafting", "craft", "tracker", "search", "implants", "twink", "bagrules"];
 
 /// `/pet`'s commands that take no argument and their `PetCommand` numbers (Gamecode FUN_100542ad's first table).
 pub const PET_COMMANDS: &[(&str, u32)] = &[
@@ -554,6 +555,7 @@ pub fn parse(line: &str) -> Parsed {
         // (`/find <part of a name>`: the item finder with that to look for; alone, the window)
         "find" => Parsed::Window { name: format!("find {text}").trim().to_string(), open: true },
         "implants" | "twink" => Parsed::Window { name: "implants".to_string(), open: true },
+        "bagrules" => Parsed::Window { name: "bagrules".to_string(), open: true },
         // (`/search [text]`: the search bar, with that typed)
         "search" => Parsed::Window { name: format!("search {text}").trim().to_string(), open: true },
         "pet" => match pet_line(text) {
@@ -892,6 +894,7 @@ mod tests {
         assert_eq!(parse("/tracker"), Parsed::Window { name: "tracker".into(), open: true });
         assert_eq!(parse("/find Treatment Kit"), Parsed::Window { name: "find Treatment Kit".into(), open: true });
         assert_eq!(parse("/find"), Parsed::Window { name: "find".into(), open: true });
+        assert_eq!(parse("/bagrules"), Parsed::Window { name: "bagrules".into(), open: true });
         assert_eq!((parse("/implants"), parse("/twink")), (Parsed::Window { name: "implants".into(), open: true }, Parsed::Window { name: "implants".into(), open: true }));
         assert_eq!((parse("/search"), parse("/search planet map")), (Parsed::Window { name: "search".into(), open: true }, Parsed::Window { name: "search planet map".into(), open: true }));
         assert_eq!(parse("/crafting nano crystal"), Parsed::Window { name: "crafting nano crystal".into(), open: true });

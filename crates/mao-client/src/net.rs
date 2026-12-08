@@ -583,6 +583,10 @@ struct World {
     /// free places ([`World::hold_place`]).
     places_held: Vec<Instant>,
     worn: Vec<inventory::Entry>,
+    /// The backpack places of items that came new (given by the server, taken from a corpse or a chest, out of the
+    /// overflow, or new in a full list of the inventory), for the bag rules (`bagrules.rs`) to put away. Not the items the
+    /// player moved by hand: out of a bag, out of the bank, taken off.
+    arrivals: Vec<u32>,
     mods_dirty: bool,
     /// The identity type each entity was first heard of with (what a use message names it by).
     types: BTreeMap<u32, u32>,
@@ -4267,6 +4271,13 @@ impl World {
                     let handle = p.value.get("Handle").and_then(mao_net::schema::Value::as_int).unwrap_or(0) as u32;
                     if identity.1 == self.own && handle == 0x68 {
                         eprintln!("items: the server's list of the character's own items, {} of them", entries.len());
+                        // (an item of the backpack that was nowhere in the list before is a new one: a claimed reward. The
+                        // first list, with nothing known yet, has none)
+                        if !self.worn.is_empty() {
+                            let old = &self.worn;
+                            let fresh = entries.iter().filter(|e| e.slot >= inventory::BACKPACK_FIRST && !e.is_bag() && !old.iter().any(|o| (o.low_id, o.high_id, o.quality) == (e.low_id, e.high_id, e.quality)));
+                            self.arrivals.extend(fresh.map(|e| e.slot));
+                        }
                         self.moves_asked.clear();
                         self.worn = entries.clone();
                         self.inventory = Some(entries);
@@ -4447,7 +4458,8 @@ impl World {
                 let int = |f: &str| p.value.get(f).and_then(mao_net::schema::Value::as_int).unwrap_or(0) as u32;
                 if m.kind == ADD_TEMPLATE {
                     let entry = inventory::Entry { slot: 0, flags: 0, count: int("Count").max(1) as u16, container: (0, 0), low_id: int("LowId"), high_id: int("HighId"), quality: int("Quality"), extra: 0 };
-                    self.add_to_backpack(entry);
+                    let place = self.add_to_backpack(entry);
+                    self.arrivals.extend(place);
                 } else {
                     let placement = p.value.get("Placement").and_then(|v| v.get("Type")).and_then(mao_net::schema::Value::as_int).unwrap_or(0);
                     let place = p.value.get("Placement").and_then(|v| v.get("Instance")).and_then(mao_net::schema::Value::as_int).unwrap_or(0) as u32;
@@ -4536,7 +4548,8 @@ impl World {
                         if !self.places_held.is_empty() {
                             self.places_held.remove(0);
                         }
-                        self.add_to_backpack(entry);
+                        let place = self.add_to_backpack(entry);
+                        self.arrivals.extend(place);
                         self.overflow_changed();
                     }
                 }
@@ -4596,7 +4609,11 @@ impl World {
                                 eprintln!("combat: took item {} (place {place}) from the container", entry.low_id);
                             }
                             entry.slot = 0;
-                            self.take_in(entry);
+                            // (new for the bag rules, unless the player took it out of the bank)
+                            let place = self.take_in(entry);
+                            if bank_item.is_none() {
+                                self.arrivals.extend(place);
+                            }
                             self.loot_changed = true;
                         }
                     }
@@ -5671,7 +5688,7 @@ impl World {
     /// the backpack's first free place; and with none it is not taken in at all. The last cannot happen while the
     /// client's list is the server's (the server had room, or it would not have moved the item): it is said in the log
     /// with the list, to find the entry that is one too many (the user's loot of 2026-11-15 went missing this way).
-    fn take_in(&mut self, entry: inventory::Entry) {
+    fn take_in(&mut self, entry: inventory::Entry) -> Option<u32> {
         // (the answer to a take: the place it held is the item's now, or not needed when it joined a stack)
         if !self.places_held.is_empty() {
             self.places_held.remove(0);
@@ -5686,14 +5703,14 @@ impl World {
             if let Some(stack) = stack.filter(|s| s.count as u32 + entry.count as u32 <= 50000) {
                 stack.count += entry.count;
                 self.inventory = Some(self.worn.clone());
-                return;
+                return None;
             }
         }
         let room = (inventory::BACKPACK_FIRST..inventory::BACKPACK_FIRST + crate::gear::PACK_SLOTS).any(|s| !self.worn.iter().any(|e| e.slot == s));
         if !room {
             eprintln!("items: no free place for item {} (QL {}) the server moved in; the backpack as the client has it: {:?}", entry.low_id, entry.quality, self.worn.iter().filter(|e| e.slot >= inventory::BACKPACK_FIRST).map(|e| (e.slot, e.low_id, e.quality, e.count)).collect::<Vec<_>>());
         }
-        self.add_to_backpack(entry);
+        self.add_to_backpack(entry)
     }
 
     /// The stats the client keeps of the weapons in hand, which the server never sends: EquippedWeapons (274) and, for
@@ -6247,15 +6264,16 @@ impl World {
     }
 
     /// What using `(kind, id)` uses: a dead body's corpse, else itself.
-    /// An item into the first free place of the backpack (aosharp's `AddToNextAvailableSlot`).
-    fn add_to_backpack(&mut self, mut entry: inventory::Entry) {
-        let Some(free) = (inventory::BACKPACK_FIRST..inventory::BACKPACK_FIRST + crate::gear::PACK_SLOTS).find(|s| !self.worn.iter().any(|e| e.slot == *s)) else { return };
+    /// An item into the first free place of the backpack (aosharp's `AddToNextAvailableSlot`): the place it took.
+    fn add_to_backpack(&mut self, mut entry: inventory::Entry) -> Option<u32> {
+        let free = (inventory::BACKPACK_FIRST..inventory::BACKPACK_FIRST + crate::gear::PACK_SLOTS).find(|s| !self.worn.iter().any(|e| e.slot == *s))?;
         if std::env::var_os("MAO_COMBAT_LOG").is_some() {
             eprintln!("item {} (QL {}) into the backpack at {free:#x}", entry.low_id, entry.quality);
         }
         entry.slot = free;
         self.worn.push(entry);
         self.inventory = Some(self.worn.clone());
+        Some(free)
     }
 
     /// A character died of `reason`, as a message of the hit that killed it says, or the server's `CharacterAction`
@@ -9717,6 +9735,16 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
         // (the bags still to be looked into for it, by inventory place, and when the last was used)
         let mut index_scan: std::collections::VecDeque<(u32, (u32, u32))> = std::collections::VecDeque::new();
         let mut index_scanned = Instant::now();
+        // The bag rules (`bagrules.rs`): the new items still to be put away (inventory place, templates and quality, since
+        // when), the moves into a bag sent and not yet answered, the bags being looked into for it, what was said this round,
+        // the facts read of each template, and the bags the window was last told of.
+        let mut bag_queue: std::collections::VecDeque<(u32, (u32, u32, u32), Instant)> = std::collections::VecDeque::new();
+        let mut bag_moves: Vec<(u32, (u32, u32), Instant)> = Vec::new();
+        let mut bag_opening: BTreeMap<(u32, u32), Instant> = BTreeMap::new();
+        let mut bag_said: std::collections::BTreeSet<((u32, u32), u8)> = std::collections::BTreeSet::new();
+        let mut bag_facts: std::collections::HashMap<u32, Option<crate::bagrules::Facts>> = std::collections::HashMap::new();
+        let (mut bag_tick, mut bags_told_at) = (Instant::now(), Instant::now() - Duration::from_secs(5));
+        let mut bags_told: Vec<crate::bagrules::BagView> = Vec::new();
         let mut aggdef_seen = 0u8;
         let mut market_seen = 0u8;
         // (an attack sent and not yet answered: FUN_1006817d's +0x79)
@@ -11242,6 +11270,126 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     state.silent_bags.insert(identity);
                     uses += 1;
                     let _ = connection.send(&n3::use_object(own, uses, (0x68, place)));
+                }
+            }
+            // The bag rules (`bagrules.rs`, this client's own): a new item a rule names goes into its bag by the message the
+            // bag's window sends when an item is let go over it (`ClientContainerAddItem`, `N3Msg_ContainerAddItem`), one
+            // every quarter of a second. A bag not looked into since the last zoning is used quietly first (as the item
+            // finder's scan: the original sends the move only for a container whose list it holds); a full or a missing
+            // bag is said once a round, and the item stays where it is.
+            {
+                let rules = crate::bagrules::current();
+                let arrivals = std::mem::take(&mut state.arrivals);
+                if rules.on && !rules.rules.is_empty() {
+                    for place in arrivals {
+                        if let Some(e) = state.worn.iter().find(|e| e.slot == place && !e.is_bag())
+                            && !bag_queue.iter().any(|q| q.0 == place)
+                        {
+                            bag_queue.push_back((place, (e.low_id, e.high_id, e.quality), Instant::now()));
+                        }
+                    }
+                }
+                if crate::bagrules::take_sort() {
+                    bag_said.clear();
+                    for e in state.worn.iter().filter(|e| e.slot >= inventory::BACKPACK_FIRST && !e.is_bag()) {
+                        if !bag_queue.iter().any(|q| q.0 == e.slot) {
+                            bag_queue.push_back((e.slot, (e.low_id, e.high_id, e.quality), Instant::now()));
+                        }
+                    }
+                }
+                // (a move is answered when the item has left its place; one with no answer in five seconds is given up)
+                bag_moves.retain(|(place, _, at)| at.elapsed() < Duration::from_secs(5) && state.worn.iter().any(|e| e.slot == *place));
+                // (a bag being looked into is done when its list came; one that never answers is tried again after a minute)
+                bag_opening.retain(|bag, at| !state.bags.contains_key(bag) && at.elapsed() < Duration::from_secs(60));
+                if bag_tick.elapsed() >= Duration::from_millis(250)
+                    && let Some(&(place, template, since)) = bag_queue.front()
+                {
+                    bag_tick = Instant::now();
+                    let entry = state.worn.iter().find(|e| e.slot == place && (e.low_id, e.high_id, e.quality) == template && !e.is_bag()).cloned();
+                    // (not the item in hand, nor one a move of the player's is on its way for)
+                    let busy = crate::gear::held() == Some(place) || bag_moves.iter().any(|m| m.0 == place) || state.moves_asked.iter().any(|m| m.0 == place || m.1 == place);
+                    match entry {
+                        None => {
+                            bag_queue.pop_front();
+                        }
+                        Some(_) if busy => {
+                            let item = bag_queue.pop_front();
+                            if since.elapsed() < Duration::from_secs(30) {
+                                bag_queue.extend(item);
+                            }
+                        }
+                        Some(e) => {
+                            let facts = bag_facts.entry(e.low_id).or_insert_with(|| ITEM_DB.get().and_then(|db| db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: e.low_id }).ok().flatten()).and_then(|d| crate::bagrules::Facts::of_template(&d))).clone();
+                            let bags: Vec<crate::bagrules::Bag> = state.worn.iter().filter(|b| b.is_bag() && b.slot >= inventory::BACKPACK_FIRST).map(|b| crate::bagrules::Bag { identity: b.container, place: b.slot, held: state.bags.get(&b.container).map(|l| l.entries.len()) }).collect();
+                            let mut on_the_way: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+                            for m in &bag_moves {
+                                *on_the_way.entry(m.1).or_default() += 1;
+                            }
+                            let step = facts.as_ref().map_or(crate::bagrules::Step::Stay, |f| crate::bagrules::step(&rules, f, place, &bags, &on_the_way));
+                            let item_name = facts.as_ref().map_or_else(|| format!("item #{}", e.low_id), |f| f.name.clone());
+                            let bag_name = |bag: (u32, u32)| crate::loot::bag_name(bag).or_else(|| state.worn.iter().find(|b| b.container == bag).and_then(|b| template_name(b.low_id))).unwrap_or_else(|| rules.label(bag));
+                            let mut say = |bag: (u32, u32), why: u8, text: String| {
+                                if bag_said.insert((bag, why)) {
+                                    state.game_lines.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, text));
+                                }
+                            };
+                            match step {
+                                crate::bagrules::Step::Stay => {
+                                    bag_queue.pop_front();
+                                }
+                                crate::bagrules::Step::Move { place, bag } => {
+                                    if crate::gear::traced() {
+                                        eprintln!("bag rules: {item_name} (place {place:#x}) into {}", bag_name(bag));
+                                    }
+                                    let _ = connection.send(&n3::container_add_item(own, bag, (0x68, place)));
+                                    bag_moves.push((place, bag, Instant::now()));
+                                    bag_queue.pop_front();
+                                }
+                                crate::bagrules::Step::Open { place: bag_place, bag } => match bag_opening.get(&bag) {
+                                    None => {
+                                        state.silent_bags.insert(bag);
+                                        uses += 1;
+                                        let _ = connection.send(&n3::use_object(own, uses, (0x68, bag_place)));
+                                        bag_opening.insert(bag, Instant::now());
+                                    }
+                                    Some(at) if at.elapsed() > Duration::from_secs(5) => {
+                                        let text = format!("Bag rules: {} could not be looked into; {item_name} stays in the inventory.", bag_name(bag));
+                                        say(bag, 2, text);
+                                        bag_queue.pop_front();
+                                    }
+                                    // (waiting for the bag's list)
+                                    Some(_) => {}
+                                },
+                                crate::bagrules::Step::Full { bag } => {
+                                    let text = format!("Bag rules: {} is full; {item_name} stays in the inventory.", bag_name(bag));
+                                    say(bag, 0, text);
+                                    bag_queue.pop_front();
+                                }
+                                crate::bagrules::Step::Missing { bag } => {
+                                    let text = format!("Bag rules: {} is not in the inventory; {item_name} stays there.", rules.label(bag));
+                                    say(bag, 1, text);
+                                    bag_queue.pop_front();
+                                }
+                            }
+                        }
+                    }
+                }
+                if bag_queue.is_empty() && bag_moves.is_empty() {
+                    bag_said.clear();
+                }
+                // (the window's list of bags: names and what is known to be in them)
+                if bags_told_at.elapsed() >= Duration::from_secs(1) {
+                    bags_told_at = Instant::now();
+                    let now: Vec<crate::bagrules::BagView> = state
+                        .worn
+                        .iter()
+                        .filter(|b| b.is_bag() && b.slot >= inventory::BACKPACK_FIRST)
+                        .map(|b| crate::bagrules::BagView { identity: b.container, name: crate::loot::bag_name(b.container).or_else(|| template_name(b.low_id)).unwrap_or_else(|| format!("Bag at place {}", b.slot)), held: state.bags.get(&b.container).map(|l| l.entries.len()) })
+                        .collect();
+                    if now != bags_told {
+                        crate::bagrules::set_bags(now.clone());
+                        bags_told = now;
+                    }
                 }
             }
             // The item index: what the character carries is written down when it has changed (looked at every few
@@ -15413,6 +15561,11 @@ mod door_tests {
         assert_eq!(w.bags[&bag].entries.iter().map(|e| e.low_id).collect::<Vec<_>>(), [200]);
         assert_eq!(w.worn.last().map(|e| (e.slot, e.low_id)), Some((inventory::BACKPACK_FIRST + 1, 300)));
         assert!(w.bags_changed && w.loots.first().is_some_and(|l| l.entries.len() == 1));
+        // (an item taken out of one's own bag is not new for the bag rules; one taken from a corpse is)
+        assert!(w.arrivals.is_empty());
+        w.add(&Message { kind: CONTAINER_ADD_ITEM, identity: (0xc350, own), data: hex("000000006b007000000000c3507b1a00210000006f") }.frame(1));
+        assert_eq!(w.worn.last().map(|e| (e.slot, e.low_id)), Some((inventory::BACKPACK_FIRST + 2, 400)));
+        assert_eq!(w.arrivals, [inventory::BACKPACK_FIRST + 2]);
     }
 
     /// The raid's answers for one's own character are said in the chat: the raid made (type 0) and the lock list
@@ -15905,6 +16058,8 @@ mod door_tests {
         w.add(&Message { kind: ADD_TEMPLATE, identity: (0xc350, own), data: hex("000001fe3f0001fe3f0000000100000001") }.frame(1));
         assert_eq!(w.worn.last().map(|e| (e.slot, e.low_id, e.count)), Some((inventory::BACKPACK_FIRST + 2, 0x1fe3f, 1)));
         assert!(w.inventory.is_some());
+        // (both are new for the bag rules, by the places they took)
+        assert_eq!(w.arrivals, [inventory::BACKPACK_FIRST + 1, inventory::BACKPACK_FIRST + 2]);
         // (a worn armour piece at place 0x11 goes from quality 2 to 3 at a level, as the capture's ItemReplaced says)
         w.worn.push(inventory::Entry { slot: 0x11, flags: 0, count: 1, container: (0, 0), low_id: 0x4a09b, high_id: 0x4a09c, quality: 2, extra: 0 });
         w.add(&Message { kind: 0x3a223b50, identity: (0xc350, own), data: hex("00000000110004a09b0004a09c00000003000000000004a09b0004a09c0000000300000000") }.frame(1));

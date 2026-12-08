@@ -2160,3 +2160,14 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] The way out (the door you came in by) still takes you back to Inferno
 - [ ] A Shadowlands mission and a Rubi-Ka mission: their doors open as before
 - [ ] A shop and the org headquarters: their doors open as before (they keep their table's numbers)
+
+## Bag rules (2026-12-06)
+
+- [ ] **1** `/bagrules`, then "Bag rules" in the inventory's "i" menu: the window opens; the bag list shows the bags carried with "not looked into" or their count
+- [ ] **1** A rule "Name contains <part of a loot name>" into a bag that was not opened since login; kill and loot a creature with such an item: the bag is used quietly (no window), then the item goes into it (`MAO_ITEM_TRACE=1`: `bag rules: ... into ...`), and the server keeps it there after a relog
+- [ ] **1** A kind rule (nano crystals or tradeskill materials) and a shop purchase or a mission reward of that kind: the item lands in the bag
+- [ ] **1** Take an item out of that bag by hand: it stays in the inventory (not put back)
+- [ ] **1** A full bag (21 items): a matching loot item stays in the inventory and the chat says "Bag rules: <bag> is full; ..." once
+- [ ] **1** Put the rule's bag into the bank, then loot a matching item: the chat says the bag is not in the inventory; the window shows the rule in red
+- [ ] **1** Sort now with several matching items in the inventory: they go into their bags one after another; zone and do it again (the bags are looked into again first)
+- [ ] **1** Relog: the rules are still there (per character: another character has its own)
