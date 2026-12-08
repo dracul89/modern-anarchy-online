@@ -6,6 +6,13 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Morphed characters and creatures swim
+
+A character turned into a creature (a wolf, a sabretooth) walked and ran on the water's surface when it swam,
+and so did creatures in deep water. They now play their own swimming animation, and their treading-water one when they
+stop, as the original does. A body that has neither goes on with what it was doing as it came into the water, as in the
+original.
+
 ### Swimming leaves a wake
 
 Swimming was meant to leave a ring on the water at each stroke, and a little spray at speed, but in the game it left

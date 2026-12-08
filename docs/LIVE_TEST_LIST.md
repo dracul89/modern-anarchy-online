@@ -2031,6 +2031,8 @@ Penumbra's snow was not pictured (its ground is meshes the offline picture canno
 - [ ] Wading in a river or a canal: rings spreading and drops thrown up at each step, more when running; standing in
   the water, a slow ring now and then; swimming (deep water): a wake of wider rings (fixed 2026-12-08: there were none)
 - [ ] Teleporting or zoning: no line of prints across the map
+- [ ] Polymorphed (Calia's Form: Wolf, Sabretooth and the like) in deep water: the creature swims (its own swim
+  animation), and treads water when standing, instead of walking on the surface (fixed 2026-12-08)
 - [ ] Swimming in deep water: a ring spreads on the surface at each stroke, a wake behind; a little spray when swimming
   fast; treading water, a slow ring now and then; nothing while under the surface
 - [ ] Footprints and splashes: Original (settings, launcher, `/setoption footprints original`): none

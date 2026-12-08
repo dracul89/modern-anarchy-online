@@ -7460,7 +7460,7 @@ impl Characters {
         let (anim, length) = anim_entry.as_ref()?;
         // (the original's calibration file says how fast each movement animation of a creature plays)
         let rate = rate * crate::effects::calibration(record.mesh.unwrap_or(0), anim_id);
-        let hold = started && action == mao_formats::appearance::Action::Idle && matches!(key, 100 | 101);
+        let hold = started && matches!(action, mao_formats::appearance::Action::Idle | mao_formats::appearance::Action::IdleSwim) && matches!(key, 100 | 101);
         if !self.anims_by_id.contains_key(&anim_id) {
             self.anims_by_id.insert(anim_id, (Arc::new(anim.clone()), *length));
         }
@@ -8351,13 +8351,15 @@ impl ListFigure {
 /// `creature <game> <npc template> <out.png>`: a creature as the world draws it (what a polymorph turns a character into).
 pub(crate) fn creature_preview(db: Arc<ResourceDatabase>, template: u32, out: &str) -> Result<(), String> {
     let mut chars = Characters::new(db.clone())?;
-    // (`MAO_ACTION=left|right|walk|run|hover` shows another animation; `hover` is a flying craft's, a worn Yalmaha's template)
+    // (`MAO_ACTION=left|right|walk|run|hover|swim|idle-swim` shows another animation; `hover` is a flying craft's, a worn Yalmaha's template)
     let action = match std::env::var("MAO_ACTION").unwrap_or_default().as_str() {
         "left" => mao_formats::appearance::Action::StrafeLeft,
         "right" => mao_formats::appearance::Action::StrafeRight,
         "walk" => mao_formats::appearance::Action::Walk,
         "run" => mao_formats::appearance::Action::Run,
         "hover" => mao_formats::appearance::Action::Hover,
+        "swim" => mao_formats::appearance::Action::Swim,
+        "idle-swim" => mao_formats::appearance::Action::IdleSwim,
         _ => mao_formats::appearance::Action::Idle,
     };
     // (`MAO_CREATURE_GEAR=<position>:<mesh>:<texture>,...` in hex: the worn meshes of an update, as `shown_meshes` gives them)
@@ -8483,7 +8485,9 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
         if let (Some(info), Some(chars)) = (world.infos.get(&id).filter(|i| i.template.is_some() && !world.grid), characters.as_mut()) {
             let moving = world.shows_moving(id, Duration::from_millis(900));
             // (one the server sent running runs: its own run where its template has one)
+            // (a creature in deep water swims, as the original's FUN_1006c370 plays 0x85 or 0xc3 whatever the body)
             let action = match (moving, world.path_runs.contains(&id)) {
+                _ if world.swimming.contains(&id) => if moving { mao_formats::appearance::Action::Swim } else { mao_formats::appearance::Action::IdleSwim },
                 (true, true) => mao_formats::appearance::Action::Run,
                 (true, false) => mao_formats::appearance::Action::Walk,
                 (false, _) => mao_formats::appearance::Action::Idle,
@@ -8530,6 +8534,9 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             use mao_formats::appearance::Action;
             let action = match world.strafing.get(&id).copied().unwrap_or(0) {
                 _ if craft.is_some() && world.flies(id) => Action::Hover,
+                // (a polymorphed swimmer plays its creature's `swim` (0x85) or `idle-swim` (0xc3), FUN_1006c370; until
+                // 2026-12-08 it walked and ran on the water's surface)
+                _ if world.swimming.contains(&id) => if moving { Action::Swim } else { Action::IdleSwim },
                 _ if !moving => Action::Idle,
                 -1 => Action::StrafeLeft,
                 1 => Action::StrafeRight,
