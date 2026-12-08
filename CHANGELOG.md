@@ -6,10 +6,16 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+## 0.1.23 (2026-12-08)
+
+A healer window for doctors and anyone else who heals, morphed characters and creatures that swim, swimmers that
+leave a wake, the NCU window's pictures as the original shows them, an aggression slider that sends at once, and shop
+and mission floors that no longer flicker.
+
 ### A healer window
 
-`/healer`, or "Healer" in the Team menu under "Raid", opens a window for doctors and anyone else who heals: every member of the team, and of each team of a raid,
-as a health bar with how much health they are missing, the most hurt easy to spot (or sorted first). A click on a
+`/healer`, or "Healer" in the Team menu under "Raid", opens a window for doctors and anyone else who heals: every
+member of the team, and of each team of a raid, as a health bar with how much health they are missing, the most hurt easy to spot (or sorted first). A click on a
 member targets them and casts your heal at them; a right click casts a second heal (Complete Healing, when you have
 it); a button casts your team heal. Each button takes the strongest heal you have unless you pick another, and the
 picks are kept for each character. Members who are not in the zone, or are out of your heal's range, are greyed out.
