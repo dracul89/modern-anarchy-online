@@ -6,6 +6,13 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Shop and mission floors no longer flicker
+
+The floors of shops, the clan and omni markets and mission dungeons showed pale and dark wedges that jumped about as
+you moved or turned the camera. Every room was given two floors in the same place: its pieces' own floor, lit by the
+room's light map as the original lights it, and a second flat floor the original never draws. The two fought over
+which one shows. The second floor is gone, so a room's floor is one even surface again, lit as the original lights it.
+
 ## 0.1.22 (2026-12-07)
 
 Bag and bank rules that put your new items away by themselves, riding an ordered mech as the original does, AMD FSR 3

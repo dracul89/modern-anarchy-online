@@ -715,18 +715,10 @@ fn odd(n: i64) -> i64 {
     ((n - 1) & !1) + 1
 }
 
-/// A room's cells as a surface (its floor on the tile-map's height samples) with the pieces that wall it, in the viewer's Z-up
-/// world (x, the server's z, height). `material` is given to the parts; `pieces` holds the loaded pieces by instance.
+/// A room's pieces (its floors, walls, corners, doorways and ceilings, laid on the tile-map's height samples), in the viewer's
+/// Z-up world (x, the server's z, height). `material` is given to the parts; `pieces` holds the loaded pieces by instance.
 pub fn room_parts(grid: &Grid, room: &Room, material: &Material, pieces: &HashMap<u16, Piece>) -> Vec<Part> {
-    let [x0, y0, x1, y1] = room.rect.map(|v| v as i64);
-    let (w, h) = (x1 - x0, y1 - y0);
-    let cell = grid.scale;
-    let surface = grid.surface();
-    // The centre of a cell in the room's own frame (before its turn).
-    let centre = |cx: i64, cy: i64| (((cx - x0) as f32 - odd(w) as f32 / 2.0) * cell, ((cy - y0) as f32 - odd(h) as f32 / 2.0) * cell);
     let (cx0, cz0) = (room.position[0], room.position[2]);
-    let base = grid.floor_base(room);
-    let floor = room.position[1] + base;
     // A point of the room's frame (Y-up, relative to the centre) in the world.
     let world = |dx: f32, y: f32, dz: f32| {
         let (dx, dz) = room.turn_xz(dx, dz);
@@ -754,27 +746,11 @@ pub fn room_parts(grid: &Grid, room: &Room, material: &Material, pieces: &HashMa
         part.vertices.extend_from_slice(vertices);
         part.indices.extend(indices.iter().map(|&i| base + i));
     };
-    // The floor: a quad per cell on the four corners' samples (the one before the cell at its near corner). The original
-    // draws it apart from the room's pieces (from the height map, not light-mapped), so it stays outside the coloured stream.
-    for cy in y0..y1 {
-        for cx in x0..x1 {
-            let Some((place, _)) = grid.at(cx, cy) else { continue };
-            if place == 0 {
-                continue;
-            }
-            let (mx, mz) = centre(cx, cy);
-            let half = cell / 2.0;
-            let corners = [(mx - half, mz - half, surface.floor(cx - 1, cy - 1)), (mx + half, mz - half, surface.floor(cx, cy - 1)), (mx + half, mz + half, surface.floor(cx, cy)), (mx - half, mz + half, surface.floor(cx - 1, cy))];
-            let p: Vec<[f32; 3]> = corners.iter().map(|&(x, z, y)| world(x, floor + y, z)).collect();
-            let (d1, d2) = ([p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]], [p[3][0] - p[1][0], p[3][1] - p[1][1], p[3][2] - p[1][2]]);
-            let n = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
-            let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-6);
-            let normal = if n[2] < 0.0 { [-n[0] / len, -n[1] / len, -n[2] / len] } else { [n[0] / len, n[1] / len, n[2] / len] };
-            let uv = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
-            let vertices: Vec<Vertex> = (0..4).map(|k| Vertex { position: p[k], normal, uv: uv[k], colour: Vertex::UNBAKED }).collect();
-            push(grid.tile(cx, cy).first().and_then(|&v| grid.texture(v)), &vertices, &[0, 1, 2, 0, 2, 3]);
-        }
-    }
+    // (no floor of its own: the original draws a room's floor only as its pieces' first tiles, in the light-mapped stream
+    // below. Its ground renderer, which draws the height map, is made only for a ground tile map, `n3Camera_t::
+    // GetGroundRenderer` 0x100202ba testing `n3Tilemap_t::IsGround` (type 0); a room's map is a dungeon's (type 1). Until
+    // 2026-12-08 a quad per cell on the height map was laid as well, on the same plane as the pieces' floors: the two fought
+    // for the depth, and the floors of shops and missions showed pale and dark wedges that flickered as the camera moved.)
     // The pieces: the room's welded vertex stream with the light map's colour per vertex (FUN_100082a7: white when the map
     // has too few), each texture's triangles gathering the vertices they use.
     let (vertices, lists) = lay_room(grid, room, pieces);
@@ -1132,18 +1108,25 @@ mod tests {
         Grid { width, height, cells, heights, codes: vec![0; width * height], layers: 0, tiles: Vec::new(), scale: 2.0, step: 0.2, palette: Vec::new(), tables, words, type_heights: Vec::new() }
     }
 
+    /// The corners of the room's floor triangles (the walking surface, `floor_triangles`), Y up: (x, height, z). (These
+    /// tests read the floor through it: a room's drawn floor is its pieces' since 2026-12-08, and a test grid has none.)
+    fn floor_points(grid: &Grid, room: &Room) -> Vec<[f32; 3]> {
+        let rooms = RoomPlayfield { number: 0, name: String::new(), tilemap: 0, rooms: vec![room.clone()] };
+        floor_triangles(grid, &rooms).into_iter().flatten().collect()
+    }
+
     #[test]
     fn a_flat_room_is_a_floor_at_its_height() {
         let grid = grid(4, 4, vec![0; 16]);
         let room = Room { flags: 0, rect: [0, 0, 2, 2], position: [10.0, 5.0, 20.0], links: Vec::new(), name: String::new(), water: Vec::new(), light: Vec::new(), attractors: Vec::new() };
-        let part = room_parts(&grid, &room, &Material::default(), &HashMap::new()).remove(0);
-        // four cells, no walls
-        assert_eq!(part.vertices.len(), 16);
-        let xs: Vec<f32> = part.vertices.iter().map(|v| v.position[0]).collect();
+        let points = floor_points(&grid, &room);
+        // four cells, two triangles each
+        assert_eq!(points.len(), 24);
+        let xs: Vec<f32> = points.iter().map(|p| p[0]).collect();
         // two cells wide: odd width 1, so the cells are centred at -1 and +1 (relative), spanning -2 .. 2
         assert!(xs.iter().all(|x| (8.0..=12.0).contains(x)), "{xs:?}");
         // (the room's lowest cell is at its height: `CalculateRoomHeights`)
-        assert!(part.vertices.iter().all(|v| v.position[2] == 5.0));
+        assert!(points.iter().all(|p| p[1] == 5.0));
         let mut raised = grid.clone_heights(3);
         assert_eq!(raised.floor_base(&room), -0.6);
         raised.heights[0] = 0;
@@ -1157,24 +1140,22 @@ mod tests {
         heights[5] = 10;
         let grid = grid(4, 4, heights);
         let room = Room { flags: 0, rect: [0, 0, 4, 4], position: [0.0, 0.0, 0.0], links: Vec::new(), name: String::new(), water: Vec::new(), light: Vec::new(), attractors: Vec::new() };
-        let part = room_parts(&grid, &room, &Material::default(), &HashMap::new()).remove(0);
-        let raised: Vec<&Vertex> = part.vertices.iter().filter(|v| v.position[2] > 1.5).collect();
-        // the corner is shared by four cells, whose quads tilt apart there: the weld keeps vertices whose normals differ
-        assert_eq!(raised.len(), 4, "{raised:?}");
-        assert!(raised.iter().all(|v| (v.position[2] - 2.0).abs() < 1e-5));
+        let raised: Vec<[f32; 3]> = floor_points(&grid, &room).into_iter().filter(|p| p[1] > 1.5).collect();
+        // the corner is shared by four cells, each of which rests a triangle or two on it
+        assert!(raised.len() >= 4, "{raised:?}");
+        assert!(raised.iter().all(|p| (p[1] - 2.0).abs() < 1e-5));
         // cells 0..4 centred at (k - 1.5) * 2 (odd width 3): the corner between cells 1 and 2 is at 0
-        assert!(raised.iter().all(|v| v.position[0].abs() < 1e-5 && v.position[1].abs() < 1e-5), "{raised:?}");
+        assert!(raised.iter().all(|p| p[0].abs() < 1e-5 && p[2].abs() < 1e-5), "{raised:?}");
     }
 
     #[test]
     fn a_turned_room_swaps_its_sides() {
         let grid = grid(8, 8, vec![0; 64]);
         let room = Room { flags: 1, rect: [0, 0, 4, 2], position: [0.0, 0.0, 0.0], links: Vec::new(), name: String::new(), water: Vec::new(), light: Vec::new(), attractors: Vec::new() };
-        let part = room_parts(&grid, &room, &Material::default(), &HashMap::new()).remove(0);
         let (mut xs, mut zs) = (Vec::new(), Vec::new());
-        for v in &part.vertices {
-            xs.push(v.position[0]);
-            zs.push(v.position[1]);
+        for p in floor_points(&grid, &room) {
+            xs.push(p[0]);
+            zs.push(p[2]);
         }
         let span = |v: &[f32]| v.iter().cloned().fold(f32::MIN, f32::max) - v.iter().cloned().fold(f32::MAX, f32::min);
         assert_eq!((span(&xs), span(&zs)), (4.0, 8.0));
@@ -1184,9 +1165,9 @@ mod tests {
     fn covers_agrees_with_the_floor() {
         let grid = grid(8, 8, vec![0; 64]);
         let room = Room { flags: 0, rect: [0, 0, 3, 3], position: [100.0, 0.0, 200.0], links: Vec::new(), name: String::new(), water: Vec::new(), light: Vec::new(), attractors: Vec::new() };
-        let part = room_parts(&grid, &room, &Material::default(), &HashMap::new()).remove(0);
-        let min_x = part.vertices.iter().map(|v| v.position[0]).fold(f32::MAX, f32::min);
-        let max_x = part.vertices.iter().map(|v| v.position[0]).fold(f32::MIN, f32::max);
+        let points = floor_points(&grid, &room);
+        let min_x = points.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
+        let max_x = points.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
         assert!(covers(&grid, &room, min_x + 0.1, 200.0, false));
         assert!(covers(&grid, &room, max_x - 0.1, 200.0, false));
         assert!(!covers(&grid, &room, min_x - 0.1, 200.0, false));

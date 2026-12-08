@@ -7596,7 +7596,8 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: a quad per cell with an unbaked colour, texture from the cell's first texture layer; wall piece winding flipped for the client's frame
 - A player notices: none stated
 - Where: `crates/mao-formats/src/rooms.rs:733`
-- Decision: [ ] port  [ ] leave
+- Decision: [x] port  [ ] leave
+- Done (2026-12-08): The original draws no such floor. Its ground renderer (the height map's) is made only for a ground tile map: `n3Camera_t::GetGroundRenderer` (N3.dll 0x100202ba) tests `n3Tilemap_t::IsGround` (type 0), and a room's map is a dungeon's (type 1, `IsDungeon`); `CreateDungeonRoom` (0x10008563) builds the room only from its pieces, whose first tiles are the floor, light-mapped in the stream. The client's extra quad per cell lay on the pieces' floor and fought it for the depth: the pale and dark wedges that flickered on shop and mission floors as the camera moved. The quads are gone (`rooms::room_parts`); the floor is the pieces' alone. The notes below were wrong about the original.
 - Looked at, left (2026-11-20, long tail): The original draws the room floor from the height map without light-mapping, as the client does; the remaining difference (the texture layer) is RND-117's open question and needs a comparison.
 - Looked at, left (2026-11-19, overnight): The original draws the room floor from the height map without light-mapping, as the client does; the remaining difference (a quad per cell, colour unbaked, the first texture layer) is in RND-117's open question of the texture layer. Nothing further to port without a comparison. Left.
 
