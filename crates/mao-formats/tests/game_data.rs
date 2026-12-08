@@ -119,7 +119,7 @@ fn a_placed_mesh_keeps_its_roots_matrix() {
 }
 
 /// The org headquarters' rooms (playfield 4349) name their textures as mesh textures, the top bit set
-/// (`rooms::texture_identity`): the lobby's floor is drawn with texture 245872 of type 0xf6954, under the lobby's mesh.
+/// (`rooms::texture_identity`): the lobby's pieces are drawn with texture 245872 of type 0xf6954, under the lobby's mesh.
 #[test]
 fn an_owned_buildings_rooms_take_mesh_textures() {
     let Some(db) = database() else { return };
@@ -128,13 +128,20 @@ fn an_owned_buildings_rooms_take_mesh_textures() {
     let grid = mao_formats::rooms::Grid::new(&map).unwrap();
     assert!(grid.palette[1..].iter().filter(|&&t| t & 0x8000_0000 != 0).count() > 30, "{:x?}", grid.palette);
     let lobby = rooms.rooms.iter().find(|r| r.name == "Lobby").unwrap();
-    let parts = mao_formats::rooms::room_parts(&grid, lobby, &Default::default(), &Default::default());
+    let mut pieces = std::collections::HashMap::new();
+    for id in grid.pieces_needed(&rooms) {
+        if let Some(piece) = db.get(Id { kind: mao_formats::dungeon::PIECE, instance: id as u32 }).unwrap().and_then(|o| mao_formats::dungeon::parse_piece(&o)) {
+            pieces.insert(id, piece);
+        }
+    }
+    let parts = mao_formats::rooms::room_parts(&grid, lobby, &Default::default(), &pieces);
     assert!(!parts.is_empty());
     for part in &parts {
         assert_eq!(part.material.textures, [(mao_formats::rooms::MESH_TEXTURE, 245872)]);
         assert!(db.get(Id { kind: part.material.textures[0].0, instance: part.material.textures[0].1 }).unwrap().is_some());
-        // (8.21 and a step: under the mesh's floor at 8.4)
-        assert!(part.vertices.iter().all(|v| v.position[2] < 8.45));
+        // (its pieces' floor at 8.21, a step under the mesh's floor at 8.4; their walls rise above it)
+        let lowest = part.vertices.iter().map(|v| v.position[2]).fold(f32::MAX, f32::min);
+        assert!((lowest - 8.21).abs() < 0.01, "{lowest}");
     }
 }
 
