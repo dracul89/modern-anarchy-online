@@ -6,6 +6,12 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+## 0.1.22 (2026-12-07)
+
+Bag and bank rules that put your new items away by themselves, riding an ordered mech as the original does, AMD FSR 3
+for the edges and the upscaling, faster storms, and quality presets that cover the modern looks. Also fixes for the
+daily rewards freezing the game, pale wedges on shop floors, rooms' missing walls and the launcher's Visual settings.
+
 ### The daily rewards no longer freeze your character
 
 After a click into the daily rewards page (or the item store), the game ran at 30 frames a second and took no key or
@@ -354,7 +360,7 @@ and much more of the original client's preferences brought over on import.
 
 ### A clean screen
 
-- New: Alt+Z hides the whole interface (windows, bars, chat, name plates, combat numbers, web pages) for screenshots or just the view; Alt+Z again brings it back. You can still move, look, target and use your shortcut keys while it is hidden; Escape, Enter or a window's key shows the interface again. The key is `hide_interface` in the key settings. Not yet tried in a live game
+- New: Alt+Z hides the whole interface (windows, bars, chat, name plates, combat numbers, web pages) for screenshots or just the view; Alt+Z again brings it back. You can still move, look, target and use your shortcut keys while it is hidden; Escape, Enter or a window's key shows the interface again. The key is `hide_interface` in the key settings.
 
 ## 0.1.17 (2026-12-02)
 
