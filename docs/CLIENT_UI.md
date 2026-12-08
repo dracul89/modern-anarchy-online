@@ -9872,3 +9872,42 @@ place, no crossing).
 Not known: whether `28c` is locked (the log keeps 28 of its 171 bytes; it would open for a key only if its flags have
 0x20 and the key's template stat 195 is the door's) and what the item used on it was. Inferno's temples (4629, 4630) and
 mazes (4215, 4224) are playfields of their own with `0xc0` doors and are not touched. Not tried live.
+
+### Bag rules (2026-12-06)
+
+This client's own tool (`bagrules.rs`, one of `extras.rs`'s windows): the player names bags that new items go into.
+The original has nothing like it: its inventory moves an item into a bag only when the item is let go over the bag's
+open window (GUI.dll FUN_100cc855 -> `N3Msg_ContainerAddItem`), every item the server gives lands in the first free
+place (`N3Msg_MoveItemToInventory(item, 1, 0x6f)`, Gamecode 0x10027bac), and no preference of `LoginPrefs.xml`,
+`CharPrefs.xml` or GUI.dll (strings searched: auto sort, rule, default container, loot to) says otherwise; its window
+menu's `AutoArrange` (FUN_10041637) only orders one container's cells. See `INVENTORY_ORIGINAL.md`.
+
+- **Rules.** `Match::Name` (a part of the name, any case), `Match::Names` (whole names, `;` or a line apart), or
+  `Match::Kind`: weapons, armor, implants and spirits by the class (stat 76: 1, 2, 3 or 5, as GUI.dll's info page
+  FUN_10038f6b tells them apart), nano crystals by their use event's `UploadNano` spell (53019; the crystal 287047 has
+  it with the nano in stat 39), tradeskill materials as items of class 0 whose description has a tradeskill word
+  (`TRADESKILL_WORDS`, narrower than the tradeskill guide's: "combine" alone is the stims' "combined First-Aid"). A
+  survey of the game's templates gives 8,807 names so: clusters, patterns, compiled algorithms, construction manuals.
+  The first rule that matches decides. Kept per character in `chars/<id>/bagrules.ini` (`on`, `bag <type> <instance>
+  <name>`, `rule <type> <instance> name|names|kind <what>`); a bag is named by its container identity, as
+  `backpacks.ini` names it, and its name is kept to say which bag is missing.
+- **What is new** (`World::arrivals`): an `AddTemplate` (bought, a reward, an NPC's hand-over), an item taken from a
+  corpse or a chest (not the bank), one out of the overflow, and an item of a full `InventoryUpdate` (handle 0x68) whose
+  template and quality were nowhere in the list before (not the first list). Not new: items out of an own bag, out of the
+  bank, taken off, and an item that joined a stack (it has no place of its own). Items a player trade brings are not
+  shown by this client until the next login (INV-055), so they are not put away.
+- **The moves** (the game loop in `net.rs`, one each quarter second): `ClientContainerAddItem` (`n3::container_add_item`,
+  `(0xc749, instance)` <- `(0x68, place)`), the message the bag's window sends for an item let go over it. Gamecode sends
+  it only for a container whose list it holds (`N3Msg_GetContainerInventoryList`), so a bag not looked into since the
+  login or the last zoning is used quietly first (`silent_bags`, as the item finder's "Look into my bags"), and the move
+  follows when its list has come. A bag counts 21 places (`SetMaxItemCount(21)`, FUN_100ce55d), less the moves sent and
+  not answered. Not the item in hand, nor one a move of the player's is on its way for. Notes in the chat, once a round:
+  "Bag rules: <bag> is full; <item> stays in the inventory.", "... is not in the inventory ...", "... could not be looked
+  into ...". With `MAO_ITEM_TRACE=1` each move is logged ("bag rules: <item> (place 0x..) into <bag>").
+- **The window**: `/bagrules` or "Bag rules" in the inventory window's menu, after "Find". A switch for new items, the
+  rules in order (a click chooses one for Up, Down and Delete; a bag no longer carried shows red), a new rule's kind,
+  text and bag (the bags carried, with what is known to be in each), Add rule and Sort now (every inventory item a rule
+  matches). Picture: `MAO_UI_PREVIEW=bagrules`.
+- Tests: `bagrules::tests` (matching, the first rule, the file, the planner; with `MAO_GAME` the kinds of a nano crystal,
+  a rifle, a cluster and a stim), and the arrivals in `items_come_into_the_backpack` and
+  `items_go_in_and_out_of_an_own_backpack`. Not tried live.

@@ -6,6 +6,20 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Bag rules: new items go into the bags you choose
+
+A new tool of this client's own, which the original does not have: say which bags things go into, and new items land
+there instead of in the inventory's first free place. Open it with `/bagrules` or "Bag rules" in the inventory
+window's menu (the "i" at its title). A rule puts into one of your bags the items whose name holds some text, the
+items of a list of names (one a line), or a kind: weapons, armor, implants and spirits, nano crystals, or tradeskill
+materials (clusters, patterns, compiled algorithms and the other items whose description speaks of making things). The
+first rule that matches decides, and the rules can be put in another order. Loot from corpses and chests, purchases,
+rewards and the items NPCs hand you are put away as they come; what you take out of a bag or the bank by hand stays
+where you put it. "Sort now" puts away what is already in the inventory. When a bag is full or no longer carried,
+the chat says so and the item stays in the inventory. The items are moved one at a time, exactly as if you dragged
+each into the bag's window, and a bag you have not opened since logging in or zoning is opened quietly first. The
+rules are kept for each character. Items from a trade with another player are not put away yet.
+
 ### Ordering a vehicle no longer pulls you back over and over
 
 Ordering a vehicle stuns your character for 17 seconds, and the client now holds it still meanwhile, as the original does. The

@@ -47,6 +47,7 @@ mod crash;
 mod factions;
 mod damage;
 mod extras;
+mod bagrules;
 mod itemfind;
 mod itemindex;
 mod craftguide;
@@ -2104,6 +2105,13 @@ fn run(args: &[String]) -> Result<(), String> {
                         let mut tools = extras::Extras::default();
                         tools.damage.open = true;
                         tools.damage.preview();
+                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                    }
+                    // MAO_UI_PREVIEW=bagrules: the bag rules with three rules, one of them for a bag no longer carried.
+                    if preview.as_deref() == Some("bagrules") {
+                        let mut tools = extras::Extras::default();
+                        tools.bag_rules.open = true;
+                        tools.bag_rules.preview = Some(bagrules::sample());
                         *hud.extras_preview.lock().unwrap() = Some(tools);
                     }
                     // MAO_UI_PREVIEW=find (MAO_FIND=<text>): the item finder over two sample characters.
