@@ -172,6 +172,8 @@ pub const TRACKER_WINDOW: &str = "mission_tracker_window";
 pub const DAMAGE_WINDOW: &str = "damage_window";
 /// The value of this client's own implant designer window (`implants.rs`).
 pub const IMPLANT_WINDOW: &str = "implant_designer_window";
+/// The value of this client's own healer window (`healer.rs`).
+pub const HEALER_WINDOW: &str = "healer_window";
 
 /// This client's own menu entries: the value of the written entry each follows, its own value, the word of that
 /// entry's label that its own label stands in place of, its own label (and tip), and its tip's body.
@@ -179,6 +181,7 @@ const OWN_ENTRIES: &[(&str, &str, &str, &str, &str)] = &[
     ("mission_window", TRACKER_WINDOW, "Mission", "Mission Tracker", "Pick one of the missions you hold: its place goes to the map, and the window says its steps and what it pays."),
     ("stat_window", DAMAGE_WINDOW, "Stats", "Damage", "The damage meter: who did how much damage in your fights, to whom and with what."),
     ("skill_window", IMPLANT_WINDOW, "Skills", "Implant Designer", "Design a set of implants: the clusters for each place, what the set adds and asks of you, and the order to put it in."),
+    ("raid_window", HEALER_WINDOW, "Raid", "Healer", "The health of your team and raid: click a member to heal them, right click for your second heal, and a button for your team heal."),
 ];
 
 /// Whether an entry is one of this client's own ([`own_entry`]).
@@ -187,11 +190,12 @@ pub fn is_own(e: &Entry) -> bool {
 }
 
 /// This client's own menu entry after a skin's (the user, 2026-11-25: "can we add a button for mission tracker";
-/// 2026-11-26: "add a damage button to the UI"; 2026-11-28: "add a button for implant designer"): where a skin's
-/// menu has the mission window, the stats window or the skills window as a written entry (the AOU skins' "Mission"
-/// in their Team menu, "Stats" in their View menu and "Skills" in their Char menu; the game's own skin's "Stats" in
-/// its command menu and "Skills" in its character menu), an entry of this client's own follows it, made from that
-/// entry: its label's word made the own one ("Mission Tracker", "Damage", "Implant Designer") in the same look, its
+/// 2026-11-26: "add a damage button to the UI"; 2026-11-28: "add a button for implant designer"; 2026-12-08: "add a
+/// button for healer in teams menu"): where a skin's menu has the mission window, the stats window, the skills window
+/// or the raid window as a written entry (the AOU skins' "Mission" and "Raid" in their Team menu, "Stats" in their
+/// View menu and "Skills" in their Char menu; the game's own skin's "Stats" in its command menu, "Skills" in its
+/// character menu and "Raid" in its team menu), an entry of this client's own follows it, made from that entry: its
+/// label's word made the own one ("Mission Tracker", "Damage", "Implant Designer", "Healer") in the same look, its
 /// actions turned to the own window's value.
 /// An entry that is a picture in a row of pictures (the game's own skin's mission window) gets none. No skin file
 /// is changed.
@@ -395,6 +399,28 @@ mod tests {
         // (the window the value means is the designer's)
         assert!(crate::gui::controlcenter::WINDOWS.contains(&(IMPLANT_WINDOW, "implants")));
         assert!(crate::extras::Extras::default().window("implants").is_some());
+    }
+
+    /// The healer window's entry follows "Raid" in a Team menu: the AOU skins' with their actions turned to it, the
+    /// game's own skin's (an entry without actions, toggled by its value) as it is.
+    #[test]
+    fn a_healer_entry_follows_raid() {
+        let doc = crate::gui::xml::parse(
+            r##"<Menu>
+	<MenuEntry label="&lt;font color=#FFBE96&gt;Raid&lt;/font&gt;" name="raid_window" tooltip="#RaidWindow">
+		<Actions event="on_invoke"><SetValue name="raid_window" value="dvalue:raid_window==false"/></Actions>
+	</MenuEntry>
+	<MenuEntry label="Raid" name="raid_window" tooltip="Raid"/>
+	<MenuEntry label="Find Team" name="lft_window"/>
+</Menu>"##,
+        );
+        let list = entries(&doc[0].children);
+        assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["raid_window", HEALER_WINDOW, "raid_window", HEALER_WINDOW, "lft_window"]);
+        assert_eq!((list[1].label.as_str(), list[1].tooltip.as_str()), ("<font color=#FFBE96>Healer</font>", "Healer"));
+        assert!(matches!(&list[1].actions[0].actions[..], [Action::SetValue { name, value }] if name == HEALER_WINDOW && value == "dvalue:healer_window==false"));
+        assert_eq!(list[3].label, "Healer");
+        assert!(crate::gui::controlcenter::WINDOWS.contains(&(HEALER_WINDOW, "healer")));
+        assert!(crate::extras::Extras::default().window("healer").is_some());
     }
 
     #[test]

@@ -727,6 +727,7 @@ impl LootWindow {
                     ],
                     pos: shown.3,
                     left: None,
+                    halves: false,
                     timer: String::new(),
                     colour: None,
                 })

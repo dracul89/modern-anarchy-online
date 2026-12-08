@@ -2183,3 +2183,13 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **1** Take an item out of the bank by hand: it stays in the inventory
 - [ ] **1** A full bank (102 items): a matching item stays in the inventory and the chat says "Bank rules: the bank is full; ..." once
 - [ ] **1** A temporary item a rule names (if one is at hand): the server refuses it and it stays; note what the server says
+
+## Healer window (2026-12-08)
+
+- [ ] **1** `/healer` alone: the window shows your own character with its health; the buttons name your strongest heal, Complete Healing (if you have it) and your strongest team heal
+- [ ] **1** In a team, hurt (a fight): a click on a hurt member targets them and casts the click's heal ("Executing ..."); a right click casts the second heal; a middle click only targets
+- [ ] **1** "Heal the team": the team heal is cast and every member near you gains health
+- [ ] **1** A member far away or in another zone: drawn grey; a click says why the cast cannot be made (out of range / not found)
+- [ ] **1** Pick other nanos for the buttons, log out and in: the picks are kept for that character
+- [ ] **1** A raid: each team under its number, every member's health moving as they take damage
+- [ ] **1** Team menu: "Healer" under "Raid" opens and closes the window, its button lit while it is open

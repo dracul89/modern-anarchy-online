@@ -969,6 +969,27 @@ looked into; then `scanbags@` (the button's script step) made all twelve known i
 stay shut during it was not looked at on the screen. `MAO_UI_PREVIEW=find` (`MAO_FIND=<text>`) draws the window over
 two made-up characters.
 
+**The healer window (2026-12-08, the user: "a healer window to help doctors heal in game, make it easier for them
+to heal teams and raid members"; its menu entry the same day: "add a button for healer in teams menu").** `/healer`
+(or `/open healer`), or the "Healer" entry `menu::own_entry` puts after a written "Raid" in a Team menu (value
+`healer_window`), opens the Healer window, this client's own
+(`healer.rs`; the original has only the team window's bars). It shows the own team and, in a raid, each other team
+under its number, as frames of the member's name, a health bar coloured from green to red with the health missing
+written on it ("dead" at none), and a thin nano bar; outside a team the own character alone. "Most hurt first" sorts
+each team by the health left, the dead last. A member not in the playfield (`team::present`) or farther than the left
+button's heal reaches (the nano's range stat 287, from the distances the connection publishes beside the team's
+presence) is drawn dim. A click selects the member as the team window's click does (`team::Command::Select`) and
+casts the left heal through the nano programs window's road (`requests.cast_id`, so `combat::cast_refusal` and
+`World::nano_target_refusal` say why a cast cannot be made); a right click casts the right heal; a middle click only
+selects; "Heal the team" casts the team heal with the own character selected. A heal is read from the nano's spells
+(`healer::heal_of`): a cast whose `Hit` (53002) raises stat 27 of the target (spell target 3) heals one (its amount
+times its hits ranks it; Complete Healing, strain 282, is known by its strain); one whose team cast (53066) names a
+hidden nano with such a hit heals the team. Unchosen, the left button takes the strongest plain heal, the right one
+Complete Healing (else the second strongest), the team button the strongest team heal; the choices and the sort are
+the character's `healer.ini`. `MAO_UI_PREVIEW=healer` draws it over a sample raid with the game's own doctor heals
+(`MAO_HEALER_ALONE=1`: no team). Not done: pets, hotkeys for the buttons, and range modifiers in the dimming (the
+cast itself checks the true range).
+
 **The damage meter (2026-11-12, the user: "a parsing project that a player can use to determine damage output of
 themselves and other players (should be a new window in the gui)").** `/damage` (or `/dps`, `/open damage`) opens
 the Damage window, this client's own (`damage.rs`; the original has none, players read the chat log's combat lines

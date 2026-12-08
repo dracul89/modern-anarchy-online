@@ -71,6 +71,10 @@ pub struct Item {
     /// A running nano's time left as a share of its whole: the icon's part past it is faded (`ItemIconView_c`
     /// FUN_1003f9ea, `+0x174`).
     pub left: Option<f32>,
+    /// The icon is a running nano's effect picture, its own colours in the left half and greyed in the right (an
+    /// NCU list's item, kind 5: FUN_1004043d clones the surface into `+0x134`). FUN_1003f9ea then draws the left half
+    /// over the share of time left and the right half's matching part over the rest, never the whole picture.
+    pub halves: bool,
     /// The time left written over the icon (`IconTimerText`, GUI FUN_1003f8c2: "%2ds" up to a minute, else "%2dm"),
     /// empty when there is none; the icon view writes it centred in yellow (FUN_1003f9ea).
     pub timer: String,
@@ -85,6 +89,18 @@ impl Item {
     fn key(&self, column: i32) -> &str {
         self.keys.iter().find(|(c, _)| *c == column).map_or("", |(_, k)| k.as_str())
     }
+}
+
+/// Where an effect picture's two parts go in `at` and what of the picture each shows (FUN_1003f9ea with `+0x134`):
+/// the coloured left half squeezed into the share of time left, then the grey right half from the matching point on.
+/// The time gone is the grey part's width; a full share is the coloured half alone.
+pub fn halves(at: egui::Rect, left: f32) -> [(egui::Rect, egui::Rect); 2] {
+    let left = left.clamp(0.0, 1.0);
+    let split = at.left() + at.width() * left;
+    [
+        (egui::Rect::from_min_max(at.min, egui::pos2(split, at.bottom())), egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(left * 0.5, 1.0))),
+        (egui::Rect::from_min_max(egui::pos2(split, at.top()), at.max), egui::Rect::from_min_max(egui::pos2(0.5 + left * 0.5, 0.0), egui::pos2(1.0, 1.0))),
+    ]
 }
 
 fn shown(columns: &[Column]) -> impl Iterator<Item = &Column> {
@@ -415,6 +431,12 @@ impl Rows {
             let lit = if rank == Some(3) { egui::Color32::from_gray(60) } else { egui::Color32::WHITE };
             if let Some(icon) = item.icon {
                 match item.left {
+                    // (an effect picture: its coloured half up to the time left, the grey half's rest after it)
+                    _ if item.halves => {
+                        for (at, from) in halves(cell, item.left.unwrap_or(1.0)) {
+                            p.painter.image(icon, at, from, lit);
+                        }
+                    }
                     // (the part of the time gone faded)
                     Some(left) => {
                         let left = left.clamp(0.0, 1.0);
@@ -548,7 +570,14 @@ impl Control for Rows {
                     None if column == 0 => {
                         if let Some(icon) = item.icon {
                             let at = egui::Rect::from_min_size(cell.min, egui::vec2(ROW_HEIGHT + 1.0, ROW_HEIGHT + 1.0));
-                            p.painter.with_clip_rect(at.intersect(clip)).image(icon, at, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                            let painter = p.painter.with_clip_rect(at.intersect(clip));
+                            if item.halves {
+                                for (part, from) in halves(at, item.left.unwrap_or(1.0)) {
+                                    painter.image(icon, part, from, egui::Color32::WHITE);
+                                }
+                            } else {
+                                painter.image(icon, at, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                            }
                         }
                     }
                     None => {}
@@ -1396,6 +1425,18 @@ mod tests {
         // (arranged, the view's own columns)
         g.auto_arrange = true;
         assert_eq!(g.cols(), 3);
+    }
+
+    /// An effect picture is never drawn whole: a full share is its coloured half alone, a quarter left is the coloured
+    /// half squeezed into the first quarter and the grey half's last three quarters after it (FUN_1003f9ea).
+    #[test]
+    fn effect_pictures_draw_as_two_halves() {
+        let at = egui::Rect::from_min_size(egui::pos2(10.0, 0.0), egui::vec2(40.0, 24.0));
+        let [(a, ua), (b, _)] = halves(at, 1.0);
+        assert_eq!((a, ua.max.x, b.width()), (at, 0.5, 0.0));
+        let [(a, ua), (b, ub)] = halves(at, 0.25);
+        assert_eq!((a.max.x, ua.max.x), (20.0, 0.125));
+        assert_eq!((b.min.x, b.max.x, ub.min.x, ub.max.x), (20.0, 50.0, 0.625, 1.0));
     }
 
     #[test]
