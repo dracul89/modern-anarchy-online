@@ -2374,7 +2374,12 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
                 Some(cc) => {
                     cc.show(&ctx, &palette, &hud.stats, &|_| false);
                     preview_panel.show(&ctx, &palette, &mut cc.store, &hud.stats, &mut settings.keymap);
-                    let rollup = crate::vitals::show_docked(&ctx, hud.camera_yaw, &hud.stats, &hud.stat_parts, &palette, &cc.docks).rollup;
+                    let docked = crate::vitals::show_docked(&ctx, hud.camera_yaw, &hud.stats, &hud.stat_parts, &palette, &cc.docks);
+                    // (the AGG/DEF slider let go, for a preview's MAO_DRAG)
+                    if let Some(v) = docked.aggdef {
+                        eprintln!("aggdef let go at {v}");
+                    }
+                    let rollup = docked.rollup;
                     cc.raise(&ctx);
                     if rollup {
                         cc.toggle_rollup();

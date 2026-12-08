@@ -6,6 +6,19 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### The NCU window shows every running nano's picture
+
+The Lost Eden procs, as the Enforcer's Ignore Pain, Violation Buffer and Inspire Rage, showed as dark, empty squares in
+the NCU window. These have no program picture at all. The NCU window, a target's NCU window and the pets' lists now
+show what the original shows there: each running nano's effect picture, which every nano has (it is often another
+picture than the one in the nano programs window), and the skin's default buff picture for one that has none.
+
+### The aggression slider works
+
+Letting go of the DEF/AGG slider in the control center now sends your new setting to the server at once, as the
+original does; before, it waited until the next key you pressed, and the knob jumped back to the old setting in the
+meantime. The knob stays where you let it go until the server says otherwise.
+
 ## 0.1.22 (2026-12-07)
 
 Bag and bank rules that put your new items away by themselves, riding an ordered mech as the original does, AMD FSR 3

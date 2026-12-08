@@ -4280,9 +4280,13 @@ impl ApplicationHandler for App {
                             let _ = live.input.send(self.keys);
                         }
                     }
+                    // (the AGG/DEF slider let go: `N3Msg_SetAggDef` at once, as the original; stat 51 itself stays as the
+                    // server has it, the slider keeping the value it was let go at, `vitals::aggdef_shown`)
                     if let Some(v) = requests.aggdef {
                         self.keys.aggdef = (self.keys.aggdef.0.wrapping_add(1), v);
-                        self.hud.stats.insert(51, i64::from(v));
+                        if let Some(live) = &self.live {
+                            let _ = live.input.send(self.keys);
+                        }
                     }
                     if let Some(which) = requests.target {
                         match which {
