@@ -160,21 +160,9 @@ Wars agreement, a claimed 2011 key-binding change.
   client rule only stops people who use the released binary, and it raises the bar for the lazy; it proves nothing to
   a server.
 
-## 3. Where the private server stands (ao-server, `server/build-out` at `44105a1c`, read only)
+## 3. The private server
 
-- **Accounts:** a login is checked against the account's password (`server.rs` `handle_login`), then a ticket is
-  issued **per character** (`World::issue_ticket`, `world.rs:193`); the game connection must show it. Players are kept
-  by character id (`World::join`, `world.rs:342`).
-- **Nothing ties a character online to its account or address.** Two characters of one account can both be in the
-  world at once; any number of accounts from one address can too. The peer address is only written to the trace
-  (`server.rs:100`). (In the original, by every player account read, one account had one character online at a
-  time: boxers paid one account per window, and `/camp` was how one account changed to an alt. Not seen in a Funcom
-  text.)
-- **Fights are paced by the server**: swings come on the weapon's attack + recharge time (`combat.rs:149`,
-  `swing_time`), and movement is the server's own copy of the character run from the movement flags (as the original,
-  memory note on movement messages). So a bot cannot attack faster than a hand; the gain of boxing is **numbers**,
-  not speed.
-- No action rate limit, no per-address or per-account cap, no record of who acted when beyond the trace.
+Removed (2026-12-08): the private server is no longer part of this repository.
 
 ---
 
