@@ -48,6 +48,14 @@ ordering closes the vehicles window, as in the original: open it again to find "
 the mech entirely. You kept running at your own speed while the server moved the slower mech, so it pulled you back over
 and over, and ordering a second mech failed with "You must have your normal form".
 
+### Shop floors without pale wedges
+
+Shops, missions and other places built from rooms are now lit by their own lights, as in the original: the point lights each
+room's zone file places (the Clan superior market has 20), with the colour, range and fall-off the original gives them. Their
+light is added to the room's light map and clamped at each corner of the floor's triangles, as the original's Direct3D 7
+lighting did. Before, these lights were not drawn, and since rooms stopped taking the sun's light, the light map alone left
+pale diagonal wedges across shop floors.
+
 ### Ordering a vehicle no longer pulls you back over and over
 
 Ordering a vehicle stuns your character for 17 seconds, and the client now holds it still meanwhile, as the original does. The

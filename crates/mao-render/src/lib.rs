@@ -260,7 +260,15 @@ struct Globals {
     /// The wind in the plants ([`Scene::plant_wind`]): xy the wind over the ground (world x and y, metres a second), z the
     /// caller's clock now (seconds), w that clock the last frame. All 0 without it: the plants stand still.
     sway: [f32; 4],
+    /// x: the original's zone lights given in `zone_lights` ([`PointLight::attenuation`]).
+    zone_count: [f32; 4],
+    /// The original's zone lights, three entries each: the place (world, Z up) and the range; the colour; Direct3D's
+    /// three attenuation numbers.
+    zone_lights: [[f32; 4]; MAX_ZONE_LIGHTS * 3],
 }
+
+/// The most of the original's zone lights lighting a frame (the nearest to the eye): [`PointLight::attenuation`].
+pub const MAX_ZONE_LIGHTS: usize = 16;
 
 /// How brightly the water glows in full sun under the client's own underwater look, against the original's fog colour
 /// under it taken as light ([`Renderer::modern_underwater`]).
@@ -281,6 +289,10 @@ pub struct PointLight {
     /// Light, not as shown (0 to 1 a channel).
     pub colour: [f32; 3],
     pub strength: f32,
+    /// A light of the original's own (a zone's light object, which `VisualMesh_t::SetLight` makes a Direct3D point
+    /// light): Direct3D's attenuation numbers (the light falls as 1 / (a0 + a1 d + a2 d²) out to `reach`), and it lights
+    /// whatever the look, added to the rest of the original's light before its clamp. `None`: one of the client's own lamps.
+    pub attenuation: Option<[f32; 3]>,
 }
 
 /// The most lights the glowing effects give a frame ([`Renderer::modern_effect_lights`]), of the [`MAX_LIGHTS`].
@@ -387,7 +399,7 @@ impl EffectGlow {
                 }
                 None => strength,
             };
-            next.insert(*key, (PointLight { at, reach, colour, strength }, eased));
+            next.insert(*key, (PointLight { at, reach, colour, strength, attenuation: None }, eased));
         }
         if let Some(dt) = dt {
             for (key, (light, was)) in &self.cells {
@@ -430,7 +442,7 @@ fn sheet_light(texture: &Texture) -> [f32; 3] {
 /// The lamps that light a frame: those whose light reaches the eye's surroundings, the nearest first, at most
 /// [`MAX_LIGHTS`].
 pub fn nearest_lights(lights: &[PointLight], eye: Vec3, view: f32) -> Vec<PointLight> {
-    let mut near: Vec<(f32, PointLight)> = lights.iter().map(|l| ((l.at - eye).length() - l.reach, *l)).filter(|(d, _)| *d < view).collect();
+    let mut near: Vec<(f32, PointLight)> = lights.iter().filter(|l| l.attenuation.is_none()).map(|l| ((l.at - eye).length() - l.reach, *l)).filter(|(d, _)| *d < view).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.into_iter().take(MAX_LIGHTS).map(|(_, l)| l).collect()
 }
@@ -1065,9 +1077,9 @@ fn hot_lights(points: &[(Vec3, u8)], near: Vec3, seconds: f32) -> Vec<PointLight
         .map(|(_, p, layer)| {
             let flicker = 0.85 + 0.15 * (seconds * 1.3 + p.x * 0.37 + p.y * 0.21).sin();
             if layer == 1 {
-                PointLight { at: p + Vec3::Z * 1.2, reach: 12.0, colour: [1.0, 0.36, 0.07], strength: 1.7 * flicker }
+                PointLight { at: p + Vec3::Z * 1.2, reach: 12.0, colour: [1.0, 0.36, 0.07], strength: 1.7 * flicker, attenuation: None }
             } else {
-                PointLight { at: p + Vec3::Z * 0.8, reach: 6.0, colour: [0.45, 1.0, 0.12], strength: 0.5 * flicker }
+                PointLight { at: p + Vec3::Z * 0.8, reach: 6.0, colour: [0.45, 1.0, 0.12], strength: 0.5 * flicker, attenuation: None }
             }
         })
         .collect()
@@ -3687,6 +3699,17 @@ impl Renderer {
         // (the room playfields' floor lowered for the lamps only under the modern lighting; the effects' light alone adds
         // to the original's)
         let any_lights = self.modern_lighting || !lamps.is_empty();
+        // (the original's zone lights, whatever the look: the nearest to the eye whose light reaches within the view)
+        let mut zone_lights = [[0.0f32; 4]; MAX_ZONE_LIGHTS * 3];
+        let mut zone: Vec<(f32, &PointLight)> = scene.lights.iter().filter(|l| l.attenuation.is_some()).map(|l| ((l.at - eye).length() - l.reach, l)).filter(|(d, _)| *d < scene.fog.1.min(400.0)).collect();
+        zone.sort_by(|a, b| a.0.total_cmp(&b.0));
+        zone.truncate(MAX_ZONE_LIGHTS);
+        for (k, (_, l)) in zone.iter().enumerate() {
+            let a = l.attenuation.unwrap_or_default();
+            zone_lights[3 * k] = [l.at.x, l.at.y, l.at.z, l.reach];
+            zone_lights[3 * k + 1] = [l.colour[0] * l.strength, l.colour[1] * l.strength, l.colour[2] * l.strength, 0.0];
+            zone_lights[3 * k + 2] = [a[0], a[1], a[2], 0.0];
+        }
         let globals = Globals {
             lighting: [lamps.len() as f32, (scene.interior && self.modern_lighting) as u32 as f32, any_lights as u32 as f32, lamp_share],
             lights,
@@ -3705,6 +3728,8 @@ impl Renderer {
             storm_haze: scene.storm.map_or([0.0; 4], |s| [s.haze[0], s.haze[1], s.haze[2], s.ground]),
             clouds: scene.storm.filter(|_| medium.is_none()).map_or([0.0; 4], |s| [s.clouds.clamp(0.0, 1.0), s.cloud_base, s.cloud_drift[0], s.cloud_drift[1]]),
             sway,
+            zone_count: [zone.len() as f32, 0.0, 0.0, 0.0],
+            zone_lights,
             view_proj: view_proj.to_cols_array(),
             current_vp: unjittered.to_cols_array(),
             previous_vp: previous_vp.to_cols_array(),
