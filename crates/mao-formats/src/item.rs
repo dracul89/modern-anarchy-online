@@ -17,6 +17,8 @@ pub const ICON_TYPE: u32 = 0xf6958;
 pub mod stat {
     pub const MESH: u32 = 12;
     pub const ICON: u32 = 79;
+    /// The picture a running nano shows as an effect (`EffectIcon`): the NCU lists' icon, not [`ICON`].
+    pub const EFFECT_ICON: u32 = 183;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

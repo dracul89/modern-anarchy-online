@@ -177,7 +177,7 @@ pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, running: &[(u
         .map(|&(id, remaining_ms)| {
             let data = db.get(Id { kind: NANO, instance: id }).ok().flatten();
             let template = data.as_deref().and_then(Item::parse);
-            let icon = template.as_ref().and_then(|t| t.icon()).and_then(|icon_id| {
+            let icon = template.as_ref().and_then(|t| effect_icon(t.stat(item::stat::EFFECT_ICON))).and_then(|icon_id| {
                 icons
                     .entry(icon_id)
                     .or_insert_with(|| textures.get(item::ICON_TYPE, icon_id).map(|t| Arc::new(Icon { id: icon_id, width: t.width as usize, height: t.height as usize, rgba: t.rgba })))
@@ -203,6 +203,18 @@ pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, running: &[(u
         })
         .collect()
 }
+
+/// The icon of a running nano in the NCU lists (the own, a target's and the pets'), as GUI.dll's
+/// `InventoryListViewItem_c` picks it for those lists' items (kind 5, FUN_1003f534 from FUN_100458b0): the nano's
+/// `EffectIcon` (stat 183), not the program's own icon (stat 79) the nano programs window shows; a value of 0, -1
+/// or the missing stat's 1234567890 gives the skin's `GFX_GUI_DEFAULTBUFFICON` ([`DEFAULT_BUFF_ICON`]) instead,
+/// None here. The Lost Eden procs (Ignore Pain 263605 and the like) have no stat 79 at all, only this one.
+pub fn effect_icon(stat: Option<u32>) -> Option<u32> {
+    stat.filter(|&v| !matches!(v, 0 | u32::MAX | 1_234_567_890))
+}
+
+/// The skin's picture of a running nano without an effect icon (FUN_1003f534's 0xb7).
+pub const DEFAULT_BUFF_ICON: &str = "GFX_GUI_DEFAULTBUFFICON";
 
 /// The NCU a running nano takes, as the original adds it to stat 180 when the nano starts (Gamecode FUN_100517f3,
 /// 0x100518a7..0x10051922) and takes it away again when the nano ends (FUN_10051041, 0x1005131b..0x1005138e, after the
@@ -439,6 +451,8 @@ impl NcuWindow {
 /// The nanos as the list view's items: the icon (fading from the right as the time runs out), and the cells and sort
 /// keys of every column of [`COLUMNS`].
 pub(crate) fn nano_rows(ctx: &egui::Context, textures: &mut HashMap<u32, egui::TextureHandle>, order: &[&NanoInfo], now: Instant) -> Vec<crate::gui::multilist::Item> {
+    // (a nano with no effect icon shows the skin's default buff picture, as the original)
+    let default_icon = order.iter().any(|n| n.icon.is_none()).then(|| crate::skin::skin(ctx)).flatten().and_then(|skin| skin.get(DEFAULT_BUFF_ICON)).map(|s| s.texture.id());
     let rows: Vec<crate::gui::multilist::Item> = order
         .iter()
         .map(|n| {
@@ -457,7 +471,10 @@ pub(crate) fn nano_rows(ctx: &egui::Context, textures: &mut HashMap<u32, egui::T
         })
         .map(|(n, cells, keys)| crate::gui::multilist::Item {
             id: n.id as i64,
-            icon: n.icon.as_ref().map(|icon| textures.entry(icon.id).or_insert_with(|| ctx.load_texture(format!("nano-icon-{}", icon.id), egui::ColorImage::from_rgba_unmultiplied([icon.width, icon.height], &icon.rgba), egui::TextureOptions::LINEAR)).id()),
+            icon: match n.icon.as_ref() {
+                Some(icon) => Some(textures.entry(icon.id).or_insert_with(|| ctx.load_texture(format!("nano-icon-{}", icon.id), egui::ColorImage::from_rgba_unmultiplied([icon.width, icon.height], &icon.rgba), egui::TextureOptions::LINEAR)).id()),
+                None => default_icon,
+            },
             left: (n.total_ms > 0).then(|| n.left(now) as f32 / n.total_ms as f32),
             cells,
             keys,
@@ -668,6 +685,29 @@ mod tests {
         assert_eq!((kind_text(2), kind_text(4).0, kind_text(9).0), (("Hostile", 0xff0000), "Team", "Unknown"));
         // (the columns in the original's order, the time left the one the list starts sorted by)
         assert_eq!(COLUMNS.iter().map(|c| c.0).collect::<Vec<_>>(), [0, 1, 8, 9, 10, 13, 12, 11, 5, 6, 7]);
+    }
+
+    /// The NCU lists' icon is the nano's effect icon (stat 183, FUN_1003f534 for kind 5); 0, -1 and the missing stat's
+    /// 1234567890 give the default buff picture.
+    #[test]
+    fn a_running_nano_shows_its_effect_icon() {
+        assert_eq!(effect_icon(Some(39354)), Some(39354));
+        assert_eq!([effect_icon(None), effect_icon(Some(0)), effect_icon(Some(u32::MAX)), effect_icon(Some(1_234_567_890))], [None; 4]);
+    }
+
+    /// `MAO_GAME`: the Enforcer's Lost Eden procs Ignore Pain (263605) and Violation Buffer (263621) have no program
+    /// icon (stat 79) and showed an empty square in the NCU window; the window draws their effect icon (stat 183, 39354),
+    /// and a plain buff's effect icon too (Ignore Pain the nano, 266818: 16373, not its program icon 16221).
+    #[test]
+    fn lost_eden_procs_show_their_effect_icons() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let textures = crate::Textures::new(db.clone());
+        let nanos = describe(&db, &textures, &[(263605, 5_000), (263621, 5_000), (266818, 6_000)], 220, Instant::now());
+        assert_eq!(nanos.iter().map(|n| (n.name.as_str(), n.icon.as_ref().map(|i| i.id))).collect::<Vec<_>>(), [("Ignore Pain", Some(39354)), ("Violation Buffer", Some(39354)), ("Ignore Pain", Some(16373))]);
+        let template = db.get(Id { kind: NANO, instance: 263605 }).unwrap().and_then(|d| Item::parse(&d)).unwrap();
+        assert_eq!(template.icon(), None);
+        assert!(nanos.iter().all(|n| n.icon.as_ref().is_some_and(|i| i.width > 0 && i.rgba.len() == i.width * i.height * 4)));
     }
 
     #[test]

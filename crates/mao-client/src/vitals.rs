@@ -436,6 +436,14 @@ fn strip_text(painter: &egui::Painter, m: &crate::gui::font::Measure, x: f32, ro
     w
 }
 
+/// Where the AGG/DEF slider's knob stands: where it is being dragged; else where it was let go, as `Slider_c` keeps its
+/// own value after `N3Msg_SetAggDef` (GUI.dll FUN_1006f283 only sends), until stat 51 changes and its signal moves the
+/// knob to the new value (FUN_1006f226, hooked to `GetCharStatSignal(0x33)` by `RightBarView_c` FUN_1007077c); else
+/// at stat 51. `held` is the value let go at and stat 51 as it was then.
+pub fn aggdef_shown(stat: i64, held: Option<(i64, f32)>, dragged: Option<f32>) -> f32 {
+    dragged.or(held.filter(|(at, _)| *at == stat).map(|(_, v)| v)).unwrap_or(stat as f32)
+}
+
 /// The control center's parts drawn where the skin's `ControlCenter.xml` docks them (GUI.dll FUN_1006f911 puts a
 /// `CollapsingBitmapView_c` wing in `LeftWingDock` and `RightWingDock`, `LeftBarView_c` and `RightBarView_c` strips in the bar
 /// docks, a `CCTargetControl_c` in each target dock and the rollup's `DockArea_c` in `RollupControllerDock`): the wings with
@@ -495,13 +503,18 @@ pub fn show_docked(ctx: &egui::Context, yaw: f32, stats: &BTreeMap<u32, i64>, pa
             let drag_id = egui::Id::unique("cc-aggdef-drag");
             let span = (track.width() - knob.x).max(1.0);
             let value_at = |x: f32| (((x - track.left() - knob.x * 0.5) / span).clamp(0.0, 1.0) * 200.0 - 100.0).floor();
-            let mut value = ctx.data(|m| m.get_temp::<f32>(drag_id)).unwrap_or(get(51).unwrap_or(0).clamp(-100, 100) as f32);
+            let held_id = egui::Id::unique("cc-aggdef-held");
+            let stat = get(51).unwrap_or(0).clamp(-100, 100);
+            let mut value = aggdef_shown(stat, ctx.data(|m| m.get_temp::<(i64, f32)>(held_id)), ctx.data(|m| m.get_temp::<f32>(drag_id)));
             if let Some(p) = response.interact_pointer_pos().filter(|_| response.dragged() || response.is_pointer_button_down_on()) {
                 value = value_at(p.x);
                 ctx.data_mut(|m| m.insert_temp(drag_id, value));
             }
             if response.drag_stopped() || response.clicked() {
-                ctx.data_mut(|m| m.remove::<f32>(drag_id));
+                ctx.data_mut(|m| {
+                    m.remove::<f32>(drag_id);
+                    m.insert_temp(held_id, (stat, value));
+                });
                 out.aggdef = Some(value as i32);
             }
             let x = track.left() + (value + 100.0) / 200.0 * span;
@@ -662,6 +675,19 @@ fn show_inner(ctx: &egui::Context, stats: &BTreeMap<u32, i64>, parts: &BTreeMap<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The AGG/DEF knob: at stat 51; where it is dragged; where it was let go until stat 51 changes (the slider keeps
+    /// its own value, FUN_1006f283 / FUN_1006f226), then at the new stat.
+    #[test]
+    fn the_aggdef_knob_stays_where_it_was_let_go() {
+        assert_eq!(aggdef_shown(-20, None, None), -20.0);
+        assert_eq!(aggdef_shown(-20, None, Some(35.0)), 35.0);
+        assert_eq!(aggdef_shown(-20, Some((-20, 60.0)), None), 60.0);
+        assert_eq!(aggdef_shown(-20, Some((-20, 60.0)), Some(10.0)), 10.0);
+        // (the server's word came: the knob goes to it)
+        assert_eq!(aggdef_shown(60, Some((-20, 60.0)), None), 60.0);
+        assert_eq!(aggdef_shown(-100, Some((-20, 60.0)), None), -100.0);
+    }
 
     #[test]
     fn the_bars_are_the_control_centers() {
