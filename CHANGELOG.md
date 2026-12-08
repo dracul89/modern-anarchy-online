@@ -29,6 +29,16 @@ the chat says so and the item stays in the inventory. The items are moved one at
 each into the bag's window, and a bag you have not opened since logging in or zoning is opened quietly first. The
 rules are kept for each character. Items from a trade with another player are not put away yet.
 
+### Bank rules: chosen items go into the bank while it is open
+
+The bag rules window has a second page, "Bank": open it with `/bankrules`, "Bank rules" in the bank window's menu, or
+the page's tab. Its rules match the same way (part of a name, a list of names, or a kind) and say what goes into the
+bank. While the bank is open, new items that match (loot, purchases, rewards) go straight into it, before any bag rule
+is asked, and "Deposit now" puts in every matching item already in your inventory. Each item is put in exactly as if
+you dragged it onto the bank's window, one at a time. When the bank is full, the chat says so and the item stays in
+the inventory. Items you take out of the bank stay with you, and bags are never deposited. The rules are kept for each
+character.
+
 ### Ordering a vehicle no longer pulls you back over and over
 
 Ordering a vehicle stuns your character for 17 seconds, and the client now holds it still meanwhile, as the original does. The

@@ -2171,3 +2171,13 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **1** Put the rule's bag into the bank, then loot a matching item: the chat says the bag is not in the inventory; the window shows the rule in red
 - [ ] **1** Sort now with several matching items in the inventory: they go into their bags one after another; zone and do it again (the bags are looked into again first)
 - [ ] **1** Relog: the rules are still there (per character: another character has its own)
+
+## Bank rules (2026-12-07)
+
+- [ ] **1** `/bankrules`, and "Bank rules" in the bank window's menu: the rules window opens at its "Bank" page; with the bank open it says how many places are taken
+- [ ] **1** A bank rule (e.g. tradeskill materials), the bank open: "Deposit now" puts the matching inventory items into the bank one after another (`MAO_ITEM_TRACE=1`: `bank rules: ... into the bank`), the bank window shows them, and they are still there after closing and opening the bank again
+- [ ] **1** With the bank open, get an item a bank rule names (a purchase, a mission reward or a trade-in near a bank terminal): it goes into the bank, not into a bag a bag rule names for it
+- [ ] **1** The same item with the bank shut: it goes where the bag rules say (or stays)
+- [ ] **1** Take an item out of the bank by hand: it stays in the inventory
+- [ ] **1** A full bank (102 items): a matching item stays in the inventory and the chat says "Bank rules: the bank is full; ..." once
+- [ ] **1** A temporary item a rule names (if one is at hand): the server refuses it and it stays; note what the server says

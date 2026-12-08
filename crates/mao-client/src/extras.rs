@@ -9,6 +9,7 @@
 //! | `search` | `/search [text]`, the `search_bar` key | the search bar (`search.rs`): no window, a line over the game |
 //! | `implants` | `/implants`, `/twink` | the implant designer and its twinking guide (`implants.rs`) |
 //! | `bagrules` | `/bagrules`, the inventory window's menu | which bags new items go into (`bagrules.rs`) |
+//! | `bankrules` | `/bankrules`, the bank window's menu | the same window's bank page: what goes into the open bank (`bankrules.rs`) |
 //!
 //! The mission tracker (`/tracker`) is one too, kept with the journal whose missions it shows (`missionlog.rs`).
 
@@ -23,7 +24,7 @@ pub struct Extras {
     pub search: crate::search::SearchBar,
     /// The implant designer: drawn by the interface itself, which hands it the character's stats and what it wears.
     pub implants: crate::implants::ImplantWindow,
-    /// The bag rules: which bags new items go into.
+    /// The bag and bank rules: which bags new items go into, and what goes into the open bank.
     pub bag_rules: crate::bagrules::RulesWindow,
 }
 
@@ -51,7 +52,14 @@ impl Extras {
             "damage" | "dps" | "damagemeter" | "damage meter" => Some(&mut self.damage.open),
             "search" | "searchbar" | "search bar" => Some(&mut self.search.open),
             "implants" | "implant designer" | "implantdesigner" | "twink" | "twinking" => Some(&mut self.implants.open),
-            "bagrules" | "bag rules" | "bags" => Some(&mut self.bag_rules.open),
+            "bagrules" | "bag rules" | "bags" => {
+                self.bag_rules.set_page(crate::bagrules::Page::Bags);
+                Some(&mut self.bag_rules.open)
+            }
+            "bankrules" | "bank rules" => {
+                self.bag_rules.set_page(crate::bagrules::Page::Bank);
+                Some(&mut self.bag_rules.open)
+            }
             _ => None,
         }
     }
@@ -64,7 +72,8 @@ impl Extras {
             "damage" | "dps" | "damagemeter" | "damage meter" => Some(self.damage.open),
             "search" | "searchbar" | "search bar" => Some(self.search.open),
             "implants" | "implant designer" | "implantdesigner" | "twink" | "twinking" => Some(self.implants.open),
-            "bagrules" | "bag rules" | "bags" => Some(self.bag_rules.open),
+            "bagrules" | "bag rules" | "bags" => Some(self.bag_rules.open && self.bag_rules.page == crate::bagrules::Page::Bags),
+            "bankrules" | "bank rules" => Some(self.bag_rules.open && self.bag_rules.page == crate::bagrules::Page::Bank),
             _ => None,
         }
     }

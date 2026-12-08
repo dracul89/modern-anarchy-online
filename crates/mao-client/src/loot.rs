@@ -1138,10 +1138,12 @@ impl LootWindow {
                 keys.push(vec!["rename".to_string()]);
                 entries.push(Entry::text(text("Rename", "Rename"), true));
             }
-            // (this client's own entry in the bank's menu, "Find": `itemfind.rs`)
+            // (this client's own entries in the bank's menu, "Find" and "Bank rules": `itemfind.rs`, `bankrules.rs`)
             if view.identity.0 == BANK {
                 keys.push(vec!["find".to_string()]);
                 entries.push(Entry::marked("Find".to_string(), true, self.find.open));
+                keys.push(vec!["bankrules".to_string()]);
+                entries.push(Entry::text("Bank rules".to_string(), true));
             }
             // (the frame's own entry after the view's: FUN_1015b34f)
             keys.push(vec!["close".to_string()]);
@@ -1160,6 +1162,7 @@ impl LootWindow {
             match chosen.as_str() {
                 "rename" => self.renaming = Some(title.clone()),
                 "find" => self.find.toggle(),
+                "bankrules" => crate::bankrules::ask_open(),
                 "close" => crate::chrome::close_next(&name),
                 "list" => {
                     self.list = Some(!in_list);

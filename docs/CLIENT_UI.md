@@ -9911,3 +9911,33 @@ menu's `AutoArrange` (FUN_10041637) only orders one container's cells. See `INVE
 - Tests: `bagrules::tests` (matching, the first rule, the file, the planner; with `MAO_GAME` the kinds of a nano crystal,
   a rifle, a cluster and a stim), and the arrivals in `items_come_into_the_backpack` and
   `items_go_in_and_out_of_an_own_backpack`. Not tried live.
+
+### Bank rules (2026-12-07)
+
+The bag rules' window got a second page for the bank (`bankrules.rs`). The user asked for "bankrules"; one window with
+two pages was chosen over a second window: the rules are made the same way (`bagrules::Match`, the same editor), only
+the target differs, and the two lists must be read together to know where an item goes (the bank first, while open).
+
+- **What the original sends.** A drop on the bank's window (GUI.dll `InventoryView_c` for the container `0xdead`,
+  FUN_100cc855) calls `N3Msg_ContainerAddItem(bank, item)` (Gamecode 0x10028433): `ClientContainerAddItem` (FUN_100151e7
+  builds the `ClientContainerAddItemIIR_t`) with the bank as `(0xdead, own instance)` and the item as `(0x68, place)`,
+  the same message `net.rs` already sends for a drop on the bank window. Its checks: the bank's list must be held (the
+  bank open; `N3Msg_GetContainerInventoryList`); the bank is never a `Chest_t` dynel (FUN_1007e3bd gives none), so the
+  no-drop refusals do not apply; the item-move check FUN_1004bd28's `0xdead` branch refuses a bank with no empty place
+  (FUN_1002a31a over its places, `_DAT_102e406c = 0x14`, `Feedback_BankIsFull` at 0x1004ca39) and some items with
+  `Feedback_TemporaryItemsCantBeMovedIntoBank` (0x1004ca1c, code 0x30). Which items that is (a virtual call on the item
+  whose slot was not read out) is not known, so the server is left to refuse them: an unanswered move is given up after
+  five seconds and the item stays. The bank holds 102 (`loot::max_items(BANK)`).
+- **Rules.** `bankrules.ini` in the character's folder, the bag rules' format with the bank as the target
+  (`rule dead 0 kind tradeskill`); `bagrules::kept_rules`/`keep_rules` read and write both files.
+- **When.** Only while the bank is open (its `Loot` is held). A new item (`World::arrivals`, as for bag rules) is asked
+  of the bank rules first, then of the bag rules; "Deposit now" asks every inventory item of the bank rules only, "Sort
+  now" of the bag rules only. Not bags (as bag rules), not items taken out of the bank (not new). A full bank is said
+  once a round ("Bank rules: the bank is full; <item> stays in the inventory."). `MAO_ITEM_TRACE=1` logs each deposit
+  ("bank rules: <item> (place 0x..) into the bank").
+- **The window.** Its title is now "Bag and bank rules" (its layout name stays "Bag rules"), with tabs "Bags" and
+  "Bank". The bank page has its own switch, says whether the bank is open and how full, and has "Deposit now" (only while
+  the bank is open). `/bankrules` and "Bank rules" in the bank window's menu (after "Find") open it at the bank page.
+  Picture: `MAO_UI_PREVIEW=bankrules`.
+- Tests: `bankrules::tests` (matching and the switch, the planner with the bank shut, open, full and with deposits on the
+  way, the file), `/bankrules` in `chat_commands`. Not tried live.

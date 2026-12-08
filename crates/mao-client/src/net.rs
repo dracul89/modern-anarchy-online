@@ -9735,16 +9735,18 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
         // (the bags still to be looked into for it, by inventory place, and when the last was used)
         let mut index_scan: std::collections::VecDeque<(u32, (u32, u32))> = std::collections::VecDeque::new();
         let mut index_scanned = Instant::now();
-        // The bag rules (`bagrules.rs`): the new items still to be put away (inventory place, templates and quality, since
-        // when), the moves into a bag sent and not yet answered, the bags being looked into for it, what was said this round,
-        // the facts read of each template, and the bags the window was last told of.
-        let mut bag_queue: std::collections::VecDeque<(u32, (u32, u32, u32), Instant)> = std::collections::VecDeque::new();
+        // The bag and bank rules (`bagrules.rs`, `bankrules.rs`): the items still to be put away (inventory place, templates
+        // and quality, since when, and what for: `PUT_NEW`, `PUT_SORT`, `PUT_DEPOSIT`), the moves into a bag or the bank sent
+        // and not yet answered, the bags being looked into for it, what was said this round, the facts read of each template,
+        // and the bags and the bank the window was last told of.
+        let mut bag_queue: std::collections::VecDeque<(u32, (u32, u32, u32), Instant, u8)> = std::collections::VecDeque::new();
         let mut bag_moves: Vec<(u32, (u32, u32), Instant)> = Vec::new();
         let mut bag_opening: BTreeMap<(u32, u32), Instant> = BTreeMap::new();
         let mut bag_said: std::collections::BTreeSet<((u32, u32), u8)> = std::collections::BTreeSet::new();
         let mut bag_facts: std::collections::HashMap<u32, Option<crate::bagrules::Facts>> = std::collections::HashMap::new();
         let (mut bag_tick, mut bags_told_at) = (Instant::now(), Instant::now() - Duration::from_secs(5));
         let mut bags_told: Vec<crate::bagrules::BagView> = Vec::new();
+        let mut bank_told: Option<usize> = None;
         let mut aggdef_seen = 0u8;
         let mut market_seen = 0u8;
         // (an attack sent and not yet answered: FUN_1006817d's +0x79)
@@ -11277,23 +11279,37 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
             // every quarter of a second. A bag not looked into since the last zoning is used quietly first (as the item
             // finder's scan: the original sends the move only for a container whose list it holds); a full or a missing
             // bag is said once a round, and the item stays where it is.
+            // The bank rules (`bankrules.rs`) go first while the bank is open: a new item one of them names goes into the bank
+            // by the message the bank window's drop sends (`ContainerAddItem` with the bank as `(0xdead, own instance)`);
+            // "Deposit now" asks it of every inventory item; a full bank is said once a round, and the item stays.
             {
+                const PUT_NEW: u8 = 0;
+                const PUT_SORT: u8 = 1;
+                const PUT_DEPOSIT: u8 = 2;
                 let rules = crate::bagrules::current();
+                let bank_rules = crate::bankrules::current();
+                let bank_held = state.loots.iter().find(|l| l.identity.0 == crate::loot::BANK).map(|l| l.entries.len());
                 let arrivals = std::mem::take(&mut state.arrivals);
-                if rules.on && !rules.rules.is_empty() {
+                let bags_on = rules.on && !rules.rules.is_empty();
+                let bank_on = bank_rules.on && !bank_rules.rules.is_empty() && bank_held.is_some();
+                if bags_on || bank_on {
                     for place in arrivals {
                         if let Some(e) = state.worn.iter().find(|e| e.slot == place && !e.is_bag())
                             && !bag_queue.iter().any(|q| q.0 == place)
                         {
-                            bag_queue.push_back((place, (e.low_id, e.high_id, e.quality), Instant::now()));
+                            bag_queue.push_back((place, (e.low_id, e.high_id, e.quality), Instant::now(), PUT_NEW));
                         }
                     }
                 }
-                if crate::bagrules::take_sort() {
+                let asked = [(crate::bagrules::take_sort(), PUT_SORT), (crate::bankrules::take_deposit() && bank_held.is_some(), PUT_DEPOSIT)];
+                for (_, why) in asked.into_iter().filter(|(asked, _)| *asked) {
                     bag_said.clear();
                     for e in state.worn.iter().filter(|e| e.slot >= inventory::BACKPACK_FIRST && !e.is_bag()) {
-                        if !bag_queue.iter().any(|q| q.0 == e.slot) {
-                            bag_queue.push_back((e.slot, (e.low_id, e.high_id, e.quality), Instant::now()));
+                        match bag_queue.iter_mut().find(|q| q.0 == e.slot) {
+                            // (already waiting: a deposit asked of it now lets the bank have it whatever it came for)
+                            Some(q) if why == PUT_DEPOSIT => q.3 = PUT_NEW,
+                            Some(_) => {}
+                            None => bag_queue.push_back((e.slot, (e.low_id, e.high_id, e.quality), Instant::now(), why)),
                         }
                     }
                 }
@@ -11302,7 +11318,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                 // (a bag being looked into is done when its list came; one that never answers is tried again after a minute)
                 bag_opening.retain(|bag, at| !state.bags.contains_key(bag) && at.elapsed() < Duration::from_secs(60));
                 if bag_tick.elapsed() >= Duration::from_millis(250)
-                    && let Some(&(place, template, since)) = bag_queue.front()
+                    && let Some(&(place, template, since, why)) = bag_queue.front()
                 {
                     bag_tick = Instant::now();
                     let entry = state.worn.iter().find(|e| e.slot == place && (e.low_id, e.high_id, e.quality) == template && !e.is_bag()).cloned();
@@ -11325,7 +11341,15 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                             for m in &bag_moves {
                                 *on_the_way.entry(m.1).or_default() += 1;
                             }
-                            let step = facts.as_ref().map_or(crate::bagrules::Step::Stay, |f| crate::bagrules::step(&rules, f, place, &bags, &on_the_way));
+                            // (the bank first, while it is open, for a new item or a deposit; then the bags, unless it was a deposit)
+                            let bank_step = match (&facts, why) {
+                                (Some(f), PUT_NEW | PUT_DEPOSIT) => crate::bankrules::step(&bank_rules, f, place, bank_held, on_the_way.get(&crate::bankrules::BANK_TARGET).copied().unwrap_or(0)),
+                                _ => crate::bankrules::Step::Pass,
+                            };
+                            let step = match &facts {
+                                Some(f) if why != PUT_DEPOSIT && (why == PUT_SORT || rules.on) && bank_step == crate::bankrules::Step::Pass => crate::bagrules::step(&rules, f, place, &bags, &on_the_way),
+                                _ => crate::bagrules::Step::Stay,
+                            };
                             let item_name = facts.as_ref().map_or_else(|| format!("item #{}", e.low_id), |f| f.name.clone());
                             let bag_name = |bag: (u32, u32)| crate::loot::bag_name(bag).or_else(|| state.worn.iter().find(|b| b.container == bag).and_then(|b| template_name(b.low_id))).unwrap_or_else(|| rules.label(bag));
                             let mut say = |bag: (u32, u32), why: u8, text: String| {
@@ -11333,11 +11357,23 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                     state.game_lines.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, text));
                                 }
                             };
-                            match step {
-                                crate::bagrules::Step::Stay => {
+                            match (bank_step, step) {
+                                (crate::bankrules::Step::Deposit { place }, _) => {
+                                    if crate::gear::traced() {
+                                        eprintln!("bank rules: {item_name} (place {place:#x}) into the bank");
+                                    }
+                                    let _ = connection.send(&n3::container_add_item(own, (crate::loot::BANK, own), (0x68, place)));
+                                    bag_moves.push((place, crate::bankrules::BANK_TARGET, Instant::now()));
                                     bag_queue.pop_front();
                                 }
-                                crate::bagrules::Step::Move { place, bag } => {
+                                (crate::bankrules::Step::Full, _) => {
+                                    say(crate::bankrules::BANK_TARGET, 0, format!("Bank rules: the bank is full; {item_name} stays in the inventory."));
+                                    bag_queue.pop_front();
+                                }
+                                (_, crate::bagrules::Step::Stay) => {
+                                    bag_queue.pop_front();
+                                }
+                                (_, crate::bagrules::Step::Move { place, bag }) => {
                                     if crate::gear::traced() {
                                         eprintln!("bag rules: {item_name} (place {place:#x}) into {}", bag_name(bag));
                                     }
@@ -11345,7 +11381,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                     bag_moves.push((place, bag, Instant::now()));
                                     bag_queue.pop_front();
                                 }
-                                crate::bagrules::Step::Open { place: bag_place, bag } => match bag_opening.get(&bag) {
+                                (_, crate::bagrules::Step::Open { place: bag_place, bag }) => match bag_opening.get(&bag) {
                                     None => {
                                         state.silent_bags.insert(bag);
                                         uses += 1;
@@ -11360,12 +11396,12 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                     // (waiting for the bag's list)
                                     Some(_) => {}
                                 },
-                                crate::bagrules::Step::Full { bag } => {
+                                (_, crate::bagrules::Step::Full { bag }) => {
                                     let text = format!("Bag rules: {} is full; {item_name} stays in the inventory.", bag_name(bag));
                                     say(bag, 0, text);
                                     bag_queue.pop_front();
                                 }
-                                crate::bagrules::Step::Missing { bag } => {
+                                (_, crate::bagrules::Step::Missing { bag }) => {
                                     let text = format!("Bag rules: {} is not in the inventory; {item_name} stays there.", rules.label(bag));
                                     say(bag, 1, text);
                                     bag_queue.pop_front();
@@ -11389,6 +11425,10 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     if now != bags_told {
                         crate::bagrules::set_bags(now.clone());
                         bags_told = now;
+                    }
+                    if bank_held != bank_told {
+                        crate::bankrules::set_bank(bank_held);
+                        bank_told = bank_held;
                     }
                 }
             }
