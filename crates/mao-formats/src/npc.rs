@@ -141,6 +141,10 @@ impl Template {
             Action::RunBack => 222,
             Action::Sneak | Action::SneakStand => 0x66,
             Action::Hover => 0xb3,
+            // (swimming plays 0x85 `swim` moving and 0xc3 `idle-swim` standing, whatever the body, FUN_1006c370; neither has
+            // a fallback, so a body without it goes on with what it played as it came into the water)
+            Action::Swim => 0x85,
+            Action::IdleSwim => 0xc3,
             _ => 120,
         };
         let mut found = Vec::new();
@@ -173,6 +177,8 @@ impl Template {
             Action::Sneak => &[102, 100, 101, 120],
             Action::SneakStand => &[102, 120, 127, 100],
             Action::Hover => &[179, 100, 101, 120],
+            Action::Swim => &[0x85, 100, 101, 120],
+            Action::IdleSwim => &[0xc3, 120, 127, 100],
             _ => &[120, 127, 100, 101],
         };
         order.iter().filter_map(|&k| find(k)).collect()
@@ -227,6 +233,14 @@ mod tests {
         assert_eq!(t.animation_candidates(Action::Sneak, 9), vec![(100, 0x27cf)]);
         assert_eq!(t.animation_candidates(Action::Hover, 9), vec![(100, 0x27cf)]);
         assert_eq!(t.start_candidates(Action::Run, 9), vec![(100, 0x27cf)]);
+        // (swimming, 0x85 and 0xc3, has no fallback: without them the body goes on with what it plays)
+        assert_eq!(t.animation_candidates(Action::Swim, 9), vec![]);
+        assert_eq!(t.animation_candidates(Action::IdleSwim, 9), vec![]);
+        assert_eq!(t.start_candidates(Action::Swim, 9), vec![(100, 0x27cf)]);
+        let mut swimmer = t.clone();
+        swimmer.animations.extend([(0x85, 7), (0xc3, 8)]);
+        assert_eq!(swimmer.animation_candidates(Action::Swim, 9), vec![(0x85, 7)]);
+        assert_eq!(swimmer.animation_candidates(Action::IdleSwim, 9), vec![(0xc3, 8)]);
         assert_eq!(t.sounds, vec![(0x1e, 0x8ee1_3fa5)]);
         assert_eq!(t.sound(0x1e, 3), Some(0x8ee1_3fa5));
     }
