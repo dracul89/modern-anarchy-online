@@ -200,7 +200,8 @@ until stat 51 changes, as `Slider_c` keeps its own value in `RightBarView_c` (FU
 let-go; FUN_1006f226 on `GetCharStatSignal(0x33)` moves the knob): `vitals::aggdef_shown`.) The wings lie under the strips (the AOU skins put the right strip on the
 right wing). The rollup's dock
 grows (it holds the `RollupArea` windows dock into), which puts the right wing at
-the screen's bottom; the rollup folds the wings by `cc_left_wing`/`cc_right_wing`.
+the screen's bottom; the wings are shown by `cc_left_wing`/`cc_right_wing` (the option panel's control center page;
+no button folds them since 2026-12-09).
 Each skin puts them where its XML says (the AOU skins' left strip is at the top
 left). Without a skin the old plain strip (`vitals::show`) is drawn. Preview: `MAO_THEME=aou_cyt MAO_UI_PREVIEW=chat ... --image
 x.png`, with `MAO_CLICK=x,y;x,y` to click (e.g. `25,707` opens View at 960x720).
@@ -2198,7 +2199,11 @@ default and these a setting: "The original's shortcut bars".) With the skin the 
 
 **The original's mouse pointers** (`pointer.rs`). With the skin, the window's pointer is the skin's `GFX_GUI_POINTER_*` picture of the pointer egui asks for each frame: the arrow, the hand over links and buttons, the I-beam in text, the drag arrows at a window's edges and corners, the hourglass. Each is made into a winit custom cursor once (hot spots: the arrow's tip, the hand's finger, the centres of the drag arrows) and set whenever egui's wanted pointer changes, after egui-winit set the system's. The pointers while steering the camera (hidden) are unchanged. Not checked yet: a picture cannot show it; look at the arrow in the live client.
 
-**Rollup.** The original's rollup button (`GFX_GUI_ROLLUP_COLLAPSE/EXPAND_STATE1-3`, at the left end of the right menu strip) folds the wings and their bars away and back, leaving the menu strips, the target buttons and the compass; not remembered between sessions yet. Checked offscreen.
+**Rollup.** ~~A rollup button (`GFX_GUI_ROLLUP_COLLAPSE/EXPAND_STATE1-3`, at the bottom of `RollupControllerDock`) folded the wings and their bars away and back.~~ Gone 2026-12-09 (the user: "the wings should not have a minimize but should have a hide option in control center"). The original has no such button: FUN_1006f911 puts the `RollupArea` DockArea_c alone in `RollupControllerDock`, and the wings (`CollapsingBitmapView_c`, FUN_10074d26) are shown by `cc_left_wing` / `cc_right_wing`, the option panel's control center page's "Show Left Wing" / "Show Right Wing" (the AOU skins': "Left Wing Dock" / "Right Wing Dock").
+
+**Wing menus out of the side** (2026-12-09, the user: "buttons on the original should come out the side (left for right buttons and right for left buttons) and a little higher"). A menu opened from a button in a column (the game's own skin's wing buttons, one above the other) comes out of the column's side towards the screen's middle, the left wing's to the right and the right wing's to the left, its bottom half a button above the button's top (`controlcenter::Opens::from_button`, `popup_at`); until then it opened upward over the wing's other buttons. An entry's menu opens to the side its own menu went. A button in a row (the AOU skins' bar at the bottom) still opens its menu upward. Checked offscreen.
+
+**The rollup column wider and on top** (2026-12-09, the user: "the side panel is a little narrow" and "the rollup drawer should stay on top and everything should be below and behind it"). The column is 240 pixels wide (the original's 192, `rollup::WIDTH`), and its pages are put over every window at the end of each frame (`rollup::raise`); menus, tooltips and a carried view stay over it. The width checked offscreen; the order not yet seen. The column begins at the top of `RollupControllerDock`, the dock the original puts it in (`rollup::set_dock`), so under the mini toolbar the skins put above that dock at the screen's top right; until then it began at the screen's top and lay over the toolbar, which the user found missing once the column was put over everything. Without a control center it begins at the screen's top. The mini toolbar's buttons are grown alike so its row is as long as the column (`controlcenter::fit_toolbar`; the user: "mini toolbar should be the length of the rollup panel"; the original's row is only as long as its pictures, FUN_10072b22). Checked offscreen in both skins.
 
 ## Login and character selection as the original's
 

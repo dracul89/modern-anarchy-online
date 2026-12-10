@@ -1445,6 +1445,10 @@ impl Ui {
                 *control_center = crate::gui::controlcenter::ControlCenter::load(&ctx);
             }
             let mut shortcut_bars_shown = true;
+            // (no control center: the rollup column from the screen's top; with one, from its dock's, set below)
+            if control_center.is_none() {
+                crate::rollup::set_dock(None);
+            }
             if let Some(cc) = control_center.as_mut() {
                 let out = cc.show(&ctx, palette, &hud.stats, &|n| cc_open.iter().any(|(m, on)| *m == n && *on));
                 cc_windows = out.windows;
@@ -1521,9 +1525,8 @@ impl Ui {
                 };
                 let clicks = crate::vitals::show_docked(&ctx, hud.camera_yaw, stats, &hud.stat_parts, palette, &cc.docks);
                 cc.raise(&ctx);
-                if clicks.rollup {
-                    cc.toggle_rollup();
-                }
+                // (the rollup column lives in its dock, under the mini toolbar)
+                crate::rollup::set_dock(cc.docks.rollup);
                 if let Some(t) = clicks.target {
                     menu_click = Some(t);
                 }
@@ -2055,6 +2058,8 @@ impl Ui {
             }
             // (a window's tab carried and put down, `docks.rs`, once every window has drawn its tabs)
             wt = crate::prof::lap("ui-w-options", wt);
+            // (the rollup column over every window, `rollup::raise`)
+            crate::rollup::raise(&ctx);
             crate::docks::end_frame(&ctx, palette);
             crate::prof::lap("ui-w-docks", wt);
             // (the interface hidden: everything the windows painted is let go, and the hint is all there is)
@@ -2396,11 +2401,8 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
                     if let Some(v) = docked.aggdef {
                         eprintln!("aggdef let go at {v}");
                     }
-                    let rollup = docked.rollup;
                     cc.raise(&ctx);
-                    if rollup {
-                        cc.toggle_rollup();
-                    }
+                    crate::rollup::set_dock(cc.docks.rollup);
                 }
                 None => {
                     crate::vitals::show(&ctx, hud.camera_yaw, &hud.stats, &hud.stat_parts, &palette, &|_| false, true);

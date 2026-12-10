@@ -2193,3 +2193,9 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **1** Pick other nanos for the buttons, log out and in: the picks are kept for that character
 - [ ] **1** A raid: each team under its number, every member's health moving as they take damage
 - [ ] **1** Team menu: "Healer" under "Raid" opens and closes the window, its button lit while it is open
+
+## Control center wings and rollup column (2026-12-09)
+
+- [ ] **1** Game's own skin: a left wing button's menu opens to the right of the wing, a right wing button's to the left, a little above the button, and an entry's menu goes on to the same side
+- [ ] **1** No fold button at the rollup dock; Options, control center page: Show Left Wing / Show Right Wing (AOU: Left Wing Dock / Right Wing Dock) hide and show each wing, kept after a restart
+- [ ] **1** The rollup column is wider (240 px) and stays over a free window dragged across it or clicked while under it; menus and tooltips still show over the column

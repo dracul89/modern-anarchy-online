@@ -4,7 +4,8 @@
 //! and faction windows there by default (the user's `Prefs.xml`: `WearViewConfig`, `NanoViewConfig` …
 //! `DockableViewDockName="RollupArea"`).
 //!
-//! * **The column** is 191 wide in the views' units (FUN_100486cb: 192 pixels). Its pages stand one under the other
+//! * **The column** is 191 wide in the views' units (FUN_100486cb: 192 pixels); this client's is 240 ([`WIDTH`]),
+//!   and it stays over every window ([`raise`]). Its pages stand one under the other
 //!   from its top, touching (FUN_100488e5), and it scrolls (`ScrollBy`, the offset held between none and the pages'
 //!   height past the column's). Behind them a black surface over the column at `cc_rollup_controller_fade_level`'s
 //!   alpha (FUN_100487ff; 0 by default, the option panel's slider sets it).
@@ -53,8 +54,26 @@ pub fn may_dock(name: &str) -> bool {
     crate::docks::dockable(name)
 }
 
-/// The column's width: `RollupController_c`'s 191 (FUN_100486cb, 0x101b0d88), in pixels.
-pub const WIDTH: f32 = 192.0;
+/// The column's width in pixels. The original's is 192 (`RollupController_c`'s 191, FUN_100486cb, 0x101b0d88); this
+/// client's is a quarter wider (the user, 2026-12-09: "the side panel is a little narrow").
+pub const WIDTH: f32 = 240.0;
+
+/// Puts the column's pages over every window, once all of them have drawn this frame (the user, 2026-12-09: "the
+/// rollup drawer should stay on top and everything should be below and behind it"). The windows and the pages share
+/// egui's middle order, where a window clicked comes up over the rest: raised here each frame, the pages stay over
+/// them, under the menus, tooltips and a view being carried (egui's higher orders).
+pub fn raise(ctx: &egui::Context) {
+    let names: Vec<String> = {
+        let state = STATE.lock().unwrap();
+        state.pages.iter().filter(|p| p.shown == state.frame).map(|p| p.name.clone()).collect()
+    };
+    for name in names {
+        let head = egui::Id::unique(("rollup", name.as_str()));
+        for id in [egui::Id::unique(("rollup-body", name.as_str())), head, head.with("grip")] {
+            ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
+        }
+    }
+}
 /// The rows between the header and the view, and the grip under the view (`RollupPage_c` +0x154: `Rect(0, 3, 0, 5)`).
 const ABOVE: f32 = 3.0;
 const GRIP: f32 = 5.0;
@@ -329,10 +348,28 @@ fn header_height(ctx: &egui::Context) -> f32 {
     [picture("GFX_GUI_WINDOW_ICON_I"), text, picture("GFX_GUI_ROLLUP_EXPAND_STATE1"), picture("GFX_GUI_WINDOW_CLOSE_X")].into_iter().fold(0.0, f32::max) + 4.0
 }
 
-/// The column on screen: the right edge's strip, `WIDTH` wide.
+/// The top of the control center's `RollupControllerDock` on screen, where the column begins (`set_dock`).
+static DOCK_TOP: Mutex<Option<f32>> = Mutex::new(None);
+
+/// Where the skin's control center laid out `RollupControllerDock` this frame, or `None` without one. The original
+/// puts the column in that dock (FUN_1006f911), so it begins at the dock's top: under the mini toolbar, which the
+/// skins put above the dock at the screen's top right (the user, 2026-12-09: the mini toolbar was not to be seen; the
+/// column began at the screen's top and lay over it, and once it was put over every window it hid it whole).
+pub fn set_dock(dock: Option<egui::Rect>) {
+    *DOCK_TOP.lock().unwrap_or_else(|e| e.into_inner()) = dock.map(|d| d.top());
+}
+
+/// The column on screen: the right edge's strip, `WIDTH` wide, from the rollup dock's top (the screen's without one)
+/// to the screen's bottom.
 fn column(ctx: &egui::Context) -> egui::Rect {
     let screen = ctx.content_rect();
-    egui::Rect::from_min_max(egui::pos2(screen.right() - WIDTH, screen.top()), screen.right_bottom())
+    let top = column_top(*DOCK_TOP.lock().unwrap_or_else(|e| e.into_inner()), screen);
+    egui::Rect::from_min_max(egui::pos2(screen.right() - WIDTH, top), screen.right_bottom())
+}
+
+/// The column's top: the dock's, kept on the screen; the screen's without a dock.
+fn column_top(dock_top: Option<f32>, screen: egui::Rect) -> f32 {
+    dock_top.map_or(screen.top(), |t| t.clamp(screen.top(), screen.bottom()))
 }
 
 /// Where a carried view would be put down at `at`: `Some` over the column (which takes a `dockableview/view` drop
@@ -612,6 +649,15 @@ pub fn page<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The column begins at its dock's top, under the mini toolbar; without a dock at the screen's top.
+    #[test]
+    fn the_column_begins_at_its_dock() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960.0, 720.0));
+        assert_eq!(column_top(Some(24.0), screen), 24.0);
+        assert_eq!(column_top(None, screen), 0.0);
+        assert_eq!(column_top(Some(-5.0), screen), 0.0);
+    }
 
     fn page(name: &str, expanded: bool, height: f32, shown: u64) -> Page {
         Page { name: name.into(), expanded, height, width: WIDTH, shown }

@@ -313,9 +313,8 @@ fn show_skinned(ctx: &egui::Context, yaw: f32, stats: &BTreeMap<u32, i64>, parts
     if menus {
         sub_menu(ctx, accent, open, clicked);
     }
-    // The rollup (the original's `cc_rollup_panel` button): folds the wings and their bars away, leaving the menu strips.
-    let rolled_id = egui::Id::unique("cc-rolled");
-    let mut rolled = ctx.data(|d| d.get_temp::<bool>(rolled_id)).unwrap_or(false);
+    // (no fold button: the wings are hidden by their options only, as in the original; see `show_docked`)
+    let rolled = false;
     for left in [true, false] {
         let anchor = if left { egui::Align2::LEFT_BOTTOM } else { egui::Align2::RIGHT_BOTTOM };
         let offset = egui::vec2(if left { 5.0 } else { -5.0 }, -5.0);
@@ -331,19 +330,6 @@ fn show_skinned(ctx: &egui::Context, yaw: f32, stats: &BTreeMap<u32, i64>, parts
                 skin.draw(&painter, wing, wing_at, 1.0, egui::Color32::WHITE);
             }
             skin.draw(&painter, strip, egui::pos2(rect.left(), rect.top() + wing_h), 1.0, egui::Color32::WHITE);
-            // the rollup button sits on the right strip's end
-            if !left {
-                let size = egui::vec2(15.0, 15.0);
-                // (at the strip's left end, clear of the bars)
-                let at = egui::pos2(rect.left() + 6.0, rect.top() + wing_h - size.y - 3.0);
-                let response = ui.interact(egui::Rect::from_min_size(at, size), ui.scope_id().with("rollup"), egui::Sense::click());
-                let state = if response.is_pointer_button_down_on() { 3 } else if response.hovered() { 2 } else { 1 };
-                skin.draw(&painter, &format!("GFX_GUI_ROLLUP_{}_STATE{state}", if rolled { "EXPAND" } else { "COLLAPSE" }), at, 1.0, accent);
-                if response.on_hover_text(if rolled { "Show the control center" } else { "Fold the control center away" }).clicked() {
-                    rolled = !rolled;
-                    ctx.data_mut(|d| d.insert_temp(rolled_id, rolled));
-                }
-            }
             // the bars stand in the wing's tall side, on its floor
             let top = wing_at.y + wing_size.y - 152.0 - 4.0;
             if rolled {
@@ -392,6 +378,7 @@ pub struct Docks {
     pub right_wing: Option<egui::Rect>,
     pub left_bar: Option<egui::Rect>,
     pub right_bar: Option<egui::Rect>,
+    /// `RollupControllerDock`, which holds the rollup column (`rollup::set_dock`).
     pub rollup: Option<egui::Rect>,
     pub left_target: Option<egui::Rect>,
     pub right_target: Option<egui::Rect>,
@@ -401,15 +388,12 @@ pub struct Docks {
     pub nano: bool,
     pub xp: bool,
     pub alien_xp: bool,
-    /// The wings are folded away (the rollup's state).
-    pub rolled: bool,
 }
 
-/// What the docked parts were asked to do: a target button's or the rollup's click.
+/// What the docked parts were asked to do: a target button's click.
 #[derive(Default)]
 pub struct DockClicks {
     pub target: Option<&'static str>,
-    pub rollup: bool,
     /// The AGG/DEF slider let go at this value.
     pub aggdef: Option<i32>,
 }
@@ -527,7 +511,7 @@ pub fn show_docked(ctx: &egui::Context, yaw: f32, stats: &BTreeMap<u32, i64>, pa
     }
     // the wings with their bars (standing in the wing's tall side, on its floor)
     for (rect, left) in [(d.left_wing, true), (d.right_wing, false)] {
-        let Some(rect) = rect.filter(|_| !d.rolled) else { continue };
+        let Some(rect) = rect else { continue };
         // (under the strips, which ControlCenter.xml lists after the wings: a stacked view draws its later children on top)
         egui::Area::new(egui::Id::unique(if left { "cc-left" } else { "cc-right" })).fixed_pos(rect.min).interactable(false).order(egui::Order::Background).show(ctx, |ui| {
             ui.allocate_exact_size(rect.size(), egui::Sense::hover());
@@ -568,20 +552,10 @@ pub fn show_docked(ctx: &egui::Context, yaw: f32, stats: &BTreeMap<u32, i64>, pa
             }
         }
     }
-    // the rollup button: folds the wings away
-    if let Some(dock) = d.rollup {
-        // (at the bottom of its dock, whose area above is where windows dock)
-        let size = skin.get("GFX_GUI_ROLLUP_COLLAPSE_STATE1").map_or(egui::vec2(15.0, 15.0), |s| s.size);
-        let at = egui::pos2(dock.right() - size.x, dock.bottom() - size.y);
-        egui::Area::new(egui::Id::unique("cc-rollup")).fixed_pos(at).order(egui::Order::Background).show(ctx, |ui| {
-            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-            let state = if response.is_pointer_button_down_on() { 3 } else if response.hovered() { 2 } else { 1 };
-            skin.draw(ui.painter(), &format!("GFX_GUI_ROLLUP_{}_STATE{state}", if d.rolled { "EXPAND" } else { "COLLAPSE" }), rect.min, 1.0, accent);
-            if response.on_hover_text(if d.rolled { "Show the control center" } else { "Fold the control center away" }).clicked() {
-                out.rollup = true;
-            }
-        });
-    }
+    // (no button folds the wings: the original's `RollupControllerDock` holds the rollup column alone (FUN_1006f911 puts
+    // the `RollupArea` DockArea_c in it), and a wing is hidden by its option, `cc_left_wing` / `cc_right_wing` on the
+    // option panel's control center page. Until 2026-12-09 this client drew a fold button of its own at the dock's
+    // bottom; the user: "the wings should not have a minimize but should have a hide option in control center".)
     // the target buttons: the left one targets the character itself (F1), the right one attacks (special action 0xb)
     for (rect, window, icon, tip) in [
         (d.left_target, "target_self", "GFX_GUI_CONTROLCENTER_TARGET_ICON_SELF", "Target yourself"),
@@ -604,7 +578,7 @@ pub fn show_docked(ctx: &egui::Context, yaw: f32, stats: &BTreeMap<u32, i64>, pa
     // others, `ControlCenterModule_c::LoadMenues` 0x10068580. Within it the wings under the strips and the buttons, as the
     // skins' ControlCenter.xml lists them: these, and the menu rows (`ControlCenter::raise`), are put over the rest of the
     // background layer each frame, the wings never are. egui keeps the order among layers raised in the same frame.)
-    for name in ["cc-left-bar", "cc-right-bar", "cc-rollup", "target_self", "target_next"] {
+    for name in ["cc-left-bar", "cc-right-bar", "target_self", "target_next"] {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Background, egui::Id::unique(name)));
     }
     out

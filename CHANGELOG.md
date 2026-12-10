@@ -6,6 +6,20 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### The control center's wings and the rollup column
+
+- The menus of the wing buttons in the game's own skin now come out of the wing's side, the left wing's to the right
+  and the right wing's to the left, a little higher than before, instead of opening upward over the wing's other
+  buttons.
+- The wings no longer have a button that folds them away. As in the original, each wing is hidden or shown from the
+  options' control center page: "Show Left Wing" and "Show Right Wing" ("Left Wing Dock" and "Right Wing Dock" in the
+  AOU skins).
+- The rollup column down the right edge, where the wear, NCU and nano programs pages dock, is a quarter wider (240
+  pixels, the original's is 192) and stays over every window: a window dragged or clicked there goes under it.
+- The column begins under the mini toolbar, as in the original, instead of at the top of the screen over it, so the
+  mini toolbar shows at the top right when it is switched on. Its buttons are a little larger, so the toolbar is as
+  long as the column under it.
+
 ## 0.1.23 (2026-12-08)
 
 A healer window for doctors and anyone else who heals, morphed characters and creatures that swim, swimmers that
