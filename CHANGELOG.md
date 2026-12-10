@@ -4,7 +4,10 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.24 (2026-12-09)
+
+Wing menus that open out of the wing's side, wings hidden from the options instead of a fold button, and a wider
+rollup column that stays over the windows with the mini toolbar above it.
 
 ### The control center's wings and the rollup column
 
