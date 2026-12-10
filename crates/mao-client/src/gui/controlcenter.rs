@@ -1,13 +1,13 @@
 //! The control center as GUI.dll builds it (FUN_1006f911, `control_center_window`): the skin's `Views/ControlCenter.xml`
 //! over the whole screen, its views shown by their `activate_criteria` (FUN_1006f697) against the distributed values
 //! (`dvalue.rs`), and its `CCMenu` views — `ControlMenu_c`s of the skin's menu scripts (`menu.rs`) — as columns of
-//! framed buttons whose `<Menu>` entries open menus above them.
+//! framed buttons whose `<Menu>` entries open menus above them (a column's out of its side, [`Opens`]).
 //!
 //! The docks the program fills itself (FUN_1006f911: `LeftWingDock`, `RightWingDock`, `LeftBarDock`, `RightBarDock`,
 //! `LeftTargetCtrlDock`, `RightTargetCtrlDock`, `RollupControllerDock`) take the size of what goes in them (the skin's
 //! wing, strip, target button and rollup pictures), are laid out with the rest, and are handed to `vitals.rs`
-//! ([`ControlCenter::docks`]), which draws those parts there; the rollup folds the wings by `cc_left_wing` and
-//! `cc_right_wing`. A menu entry's value is a window's open flag where the client has that window ([`WINDOWS`]): the
+//! ([`ControlCenter::docks`]), which draws those parts there; the wings are shown by `cc_left_wing` and
+//! `cc_right_wing`, which the option panel sets (no button folds them). A menu entry's value is a window's open flag where the client has that window ([`WINDOWS`]): the
 //! client's window state is written into the values before the frame, and the values the menus changed are handed back
 //! ([`Output::windows`]).
 //!
@@ -144,6 +144,18 @@ pub struct MiniToolbar {
     pub sizes: Vec<egui::Vec2>,
 }
 
+/// The mini toolbar's buttons grown or shrunk alike so the row is `width` long (the user, 2026-12-09: "mini toolbar
+/// should be the length of the rollup panel"; the original's row is as long as its pictures, FUN_10072b22, which left
+/// it shorter than this client's wider column). Each keeps its pictures' shape; heights in whole pixels.
+pub fn fit_toolbar(sizes: &[egui::Vec2], width: f32) -> Vec<egui::Vec2> {
+    let total: f32 = sizes.iter().map(|s| s.x).sum();
+    if total <= 0.0 {
+        return sizes.to_vec();
+    }
+    let scale = width / total;
+    sizes.iter().map(|s| egui::vec2(s.x * scale, (s.y * scale).round())).collect()
+}
+
 impl Control for MiniToolbar {
     fn class(&self) -> &'static str {
         "CCMiniToolbar"
@@ -232,9 +244,57 @@ impl Control for CCMenuView {
 struct Popup {
     entries: Vec<Entry>,
     anchor: egui::Rect,
-    /// Opens upward (from a button near the screen's bottom) or to the right of a menu entry.
-    beside: bool,
+    opens: Opens,
     owner: Entry,
+}
+
+/// Which way a menu opens from what opened it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Opens {
+    /// Upward, from a button in a row (the AOU skins' menu bar at the screen's bottom).
+    Above,
+    /// To the right of a button in a column (the left wing's) or of a menu entry.
+    Right,
+    /// To the left of a button in a column (the right wing's), or of an entry of a menu that opened to the left.
+    Left,
+}
+
+impl Opens {
+    /// The way a button's menu opens: a button in a column (the game's own skin's wing buttons, one above the other)
+    /// opens it out of the wing's side, towards the screen's middle (the user, 2026-12-09: "buttons on the original
+    /// should come out the side (left for right buttons and right for left buttons) and a little higher"; until then
+    /// they opened upward over the wing's other buttons); a button in a row opens it upward.
+    pub fn from_button(row: egui::Rect, button: egui::Rect, screen: egui::Rect) -> Opens {
+        if row.height() <= row.width() {
+            Opens::Above
+        } else if button.center().x < screen.center().x {
+            Opens::Right
+        } else {
+            Opens::Left
+        }
+    }
+
+    /// The way an entry's menu opens from a menu that opened this way: to the side it went.
+    pub fn from_entry(self) -> Opens {
+        if self == Opens::Left { Opens::Left } else { Opens::Right }
+    }
+}
+
+/// Where a menu `size` big that opens `opens` from `anchor` puts its top left corner, kept on the screen. Upward its
+/// bottom is the button's top; from an entry its bottom is the entry's; from a button in a column it stands beside the
+/// button, its bottom half a button higher than the button's top.
+pub fn popup_at(opens: Opens, anchor: egui::Rect, size: egui::Vec2, from_entry: bool, screen: egui::Rect) -> egui::Pos2 {
+    let bottom = match opens {
+        Opens::Above => anchor.top(),
+        _ if from_entry => anchor.bottom(),
+        _ => anchor.top() - anchor.height() * 0.5,
+    };
+    let x = match opens {
+        Opens::Above => anchor.left(),
+        Opens::Right => anchor.right(),
+        Opens::Left => anchor.left() - size.x,
+    };
+    egui::pos2(x.clamp(screen.left(), (screen.right() - size.x).max(screen.left())), (bottom - size.y).max(screen.top()))
 }
 
 #[derive(Default)]
@@ -389,8 +449,9 @@ impl ControlCenter {
         }
         for n in &mut tree.nodes {
             if n.control.class() == "CCMiniToolbar" {
-                let sizes = MINI_TOOLBAR.iter().map(|(_, _, off, _)| skin.get(off).map_or(egui::vec2(20.0, 20.0), |s| s.size)).collect();
-                n.control = Box::new(MiniToolbar { sizes });
+                let sizes: Vec<egui::Vec2> = MINI_TOOLBAR.iter().map(|(_, _, off, _)| skin.get(off).map_or(egui::vec2(20.0, 20.0), |s| s.size)).collect();
+                // (as long as the rollup column under it)
+                n.control = Box::new(MiniToolbar { sizes: fit_toolbar(&sizes, crate::rollup::WIDTH) });
                 continue;
             }
             if let Some(m) = n.control.as_any_mut().downcast_mut::<CCMenuView>() {
@@ -439,7 +500,7 @@ impl ControlCenter {
     }
 
     /// A click on an entry (`CCMenuEntry_c`'s invoke).
-    fn invoke(&mut self, entry: &Entry, anchor: egui::Rect, beside: bool, depth: usize, stats: &BTreeMap<u32, i64>, out: &mut Output) {
+    fn invoke(&mut self, entry: &Entry, anchor: egui::Rect, opens: Opens, depth: usize, stats: &BTreeMap<u32, i64>, out: &mut Output) {
         if let Some(sub) = &entry.sub {
             // (a menu entry: its menu opens, or closes when it was open)
             let was_open = self.popups.get(depth).is_some_and(|p| p.owner.label == entry.label && p.owner.name == entry.name);
@@ -449,7 +510,7 @@ impl ControlCenter {
             if !was_open {
                 let entries = super::menu::sub_entries(&self.dirs, sub);
                 self.run(entry, "on_activate", stats, out);
-                self.popups.push(Popup { entries, anchor, beside, owner: entry.clone() });
+                self.popups.push(Popup { entries, anchor, opens, owner: entry.clone() });
             }
             return;
         }
@@ -508,7 +569,7 @@ impl ControlCenter {
 
         // the menu rows
         let menus: Vec<Id> = (0..self.tree.nodes.len()).filter(|&i| self.tree.get(i).control.as_any().is::<CCMenuView>() && self.tree.is_visible(i)).collect();
-        let mut clicked: Option<(Entry, egui::Rect, bool, usize)> = None;
+        let mut clicked: Option<(Entry, egui::Rect, Opens, usize)> = None;
         let mut dragged: Option<Entry> = None;
         self.layers.clear();
         for id in menus {
@@ -524,7 +585,7 @@ impl ControlCenter {
                 for (e, r) in &entries {
                     let (click, drag) = self.button(ui, &env, e, *r);
                     if let Some(c) = click {
-                        clicked = Some((e.clone(), c, false, 0));
+                        clicked = Some((e.clone(), c, Opens::from_button(rect, c, screen), 0));
                     }
                     if drag {
                         dragged = Some(e.clone());
@@ -576,8 +637,10 @@ impl ControlCenter {
             let pictured = if entries.iter().any(|e| e.perk().is_some()) { height } else { 0.0 };
             let width = entries.iter().map(|e| button_size(&measure, None, &Entry { icon: String::new(), ..e.clone() }).x + pictured).fold(60.0, f32::max);
             let total = height * entries.len() as f32;
-            // (a menu from a button opens above it; one from a menu entry beside it)
-            let at = if p.beside { egui::pos2(p.anchor.right(), (p.anchor.bottom() - total).max(screen.top())) } else { egui::pos2(p.anchor.left(), (p.anchor.top() - total).max(screen.top())) };
+            // (a menu from a button in a row opens above it, from a button in a column out of the column's side; one from
+            // a menu entry beside it, to the side its own menu went)
+            let at = popup_at(p.opens, p.anchor, egui::vec2(width, total), depth > 0, screen);
+            let sub_opens = p.opens.from_entry();
             egui::Area::new(egui::Id::unique(("cc-popup", depth))).fixed_pos(at).order(egui::Order::Foreground).show(ctx, |ui| {
                 // (the menu's area takes its whole room: its entries are drawn and hit by their own rects, which leave
                 // the area of no size, and egui then counts the pointer as over nothing. A press on an entry also went
@@ -588,7 +651,7 @@ impl ControlCenter {
                     let r = egui::Rect::from_min_size(at + egui::vec2(0.0, i as f32 * height), egui::vec2(width, height));
                     let (click, drag) = self.button(ui, &env, e, r);
                     if let Some(c) = click {
-                        clicked = Some((e.clone(), c, true, depth + 1));
+                        clicked = Some((e.clone(), c, sub_opens, depth + 1));
                     }
                     if drag {
                         dragged = Some(e.clone());
@@ -604,8 +667,8 @@ impl ControlCenter {
                 self.run(&p.owner, "on_deactivate", stats, &mut out);
             }
         }
-        if let Some((entry, rect, beside, depth)) = clicked {
-            self.invoke(&entry, rect, beside, depth, stats, &mut out);
+        if let Some((entry, rect, opens, depth)) = clicked {
+            self.invoke(&entry, rect, opens, depth, stats, &mut out);
         }
         // (an entry that begins a drag runs its `on_begin_drag` actions, the entry's list +0x1d0; a perk menu's entry is
         // taken up as the perk action, as one is from the Actions window, to be put on a shortcut bar or a hotbar)
@@ -633,7 +696,6 @@ impl ControlCenter {
             nano: on("cc_nano_bar"),
             xp: on("cc_xp_bar"),
             alien_xp: on("cc_alienxp_bar"),
-            rolled: !self.store.get_bool("cc_left_wing") && !self.store.get_bool("cc_right_wing"),
         };
 
         // the values the menus changed this frame and the rest since the last
@@ -683,14 +745,6 @@ impl ControlCenter {
         for layer in &self.layers {
             ctx.move_to_top(*layer);
         }
-    }
-
-    /// The rollup's click: the wings fold away, or come back.
-    pub fn toggle_rollup(&mut self) {
-        let rolled = self.docks.rolled;
-        // (not counted as changes, and leaving the others waiting: the option panel's of this frame)
-        self.store.set_quietly("cc_left_wing", Variant::from(rolled));
-        self.store.set_quietly("cc_right_wing", Variant::from(rolled));
     }
 
     /// One entry's button: the strip for its state and its label; the rect when it was clicked, and whether a drag
@@ -767,6 +821,40 @@ fn perk_count(name: &str) -> Option<Variant> {
 mod tests {
     use super::*;
 
+    /// The wing buttons' menus come out of the wing's side towards the screen's middle, half a button higher than the
+    /// button's top; a row's open upward; an entry's go on to the side their menu went.
+    /// The mini toolbar's row is as long as the rollup column, its buttons grown alike.
+    #[test]
+    fn the_mini_toolbar_is_as_long_as_the_column() {
+        let sizes = fit_toolbar(&[egui::vec2(19.0, 19.0); 10], crate::rollup::WIDTH);
+        let long: f32 = sizes.iter().map(|s| s.x).sum();
+        assert!((long - crate::rollup::WIDTH).abs() < 0.01, "{long}");
+        assert!(sizes.iter().all(|s| s.y == 24.0), "{sizes:?}");
+        assert!(fit_toolbar(&[], 240.0).is_empty());
+    }
+
+    #[test]
+    fn wing_menus_open_out_of_the_side() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960.0, 720.0));
+        let column = |x: f32| egui::Rect::from_min_size(egui::pos2(x, 550.0), egui::vec2(80.0, 130.0));
+        let left_button = egui::Rect::from_min_size(egui::pos2(15.0, 560.0), egui::vec2(80.0, 20.0));
+        let right_button = egui::Rect::from_min_size(egui::pos2(860.0, 560.0), egui::vec2(80.0, 20.0));
+        assert_eq!(Opens::from_button(column(15.0), left_button, screen), Opens::Right);
+        assert_eq!(Opens::from_button(column(860.0), right_button, screen), Opens::Left);
+        let bar = egui::Rect::from_min_size(egui::pos2(0.0, 700.0), egui::vec2(400.0, 20.0));
+        assert_eq!(Opens::from_button(bar, egui::Rect::from_min_size(egui::pos2(50.0, 700.0), egui::vec2(50.0, 20.0)), screen), Opens::Above);
+        let size = egui::vec2(90.0, 154.0);
+        assert_eq!(popup_at(Opens::Right, left_button, size, false, screen), egui::pos2(95.0, 560.0 - 10.0 - 154.0));
+        assert_eq!(popup_at(Opens::Left, right_button, size, false, screen), egui::pos2(770.0, 560.0 - 10.0 - 154.0));
+        assert_eq!(popup_at(Opens::Above, left_button, size, false, screen), egui::pos2(15.0, 560.0 - 154.0));
+        // (an entry's menu: beside it, its bottom the entry's, on the side its menu went)
+        assert_eq!(Opens::Left.from_entry(), Opens::Left);
+        assert_eq!(Opens::Above.from_entry(), Opens::Right);
+        assert_eq!(popup_at(Opens::Left, right_button, size, true, screen), egui::pos2(770.0, 580.0 - 154.0));
+        // (kept on the screen)
+        assert_eq!(popup_at(Opens::Left, egui::Rect::from_min_size(egui::pos2(20.0, 100.0), egui::vec2(80.0, 20.0)), size, false, screen), egui::pos2(0.0, 0.0));
+    }
+
     /// A value changed between two frames (by the option panel, drawn after the control center, or by `/dvalue` and
     /// `/setoption`) is passed on in the next frame and saved, not thrown away with the windows' values as it was until
     /// 2026-11-21 (when no option of the panel took effect or was kept); a window asked for so opens.
@@ -838,12 +926,12 @@ mod tests {
             cc.store.set("AutoCloseWindows", Variant::from(auto));
             cc.store.set("wear_window", Variant::from(true));
             cc.store.set("nano_window", Variant::from(true));
-            cc.invoke(&entry, egui::Rect::NOTHING, false, 0, &stats, &mut Output::default());
+            cc.invoke(&entry, egui::Rect::NOTHING, Opens::Above, 0, &stats, &mut Output::default());
             assert!(cc.store.get_bool("skill_window"));
             assert_eq!((cc.store.get_bool("wear_window"), cc.store.get_bool("nano_window")), (!auto, !auto));
             // (turned off again: no activate actions)
             cc.store.set("wear_window", Variant::from(true));
-            cc.invoke(&entry, egui::Rect::NOTHING, false, 0, &stats, &mut Output::default());
+            cc.invoke(&entry, egui::Rect::NOTHING, Opens::Above, 0, &stats, &mut Output::default());
             assert!(!cc.store.get_bool("skill_window") && cc.store.get_bool("wear_window"));
         }
     }
