@@ -115,9 +115,11 @@ struct Rollup {
     held: Option<(String, Held)>,
     /// Whether the pages are this client's own (`rollup.ini` was read) or still to be taken from the original's files.
     seeded: bool,
+    /// The pages whose windows give their own height ([`set_fit`]): the grip does not size them.
+    fitted: Vec<String>,
 }
 
-static STATE: Mutex<Rollup> = Mutex::new(Rollup { pages: Vec::new(), loaded: false, frame: 0, scroll: 0.0, fade: 0.0, backdrop: 0, held: None, seeded: false });
+static STATE: Mutex<Rollup> = Mutex::new(Rollup { pages: Vec::new(), loaded: false, frame: 0, scroll: 0.0, fade: 0.0, backdrop: 0, held: None, seeded: false, fitted: Vec::new() });
 
 thread_local! {
     /// A page's own menu while it is up, and whose it is.
@@ -194,6 +196,10 @@ fn load(state: &mut Rollup) {
     let mut list = list.unwrap_or_else(|| DEFAULT.iter().map(|n| Line { name: n.to_string(), expanded: true, height: None }).collect());
     // (a page kept from when this client docked windows that are no dockable views: a free window again)
     list.retain(|l| may_dock(&l.name));
+    // (`MAO_UNDOCK=<window>,<window>`: those start as free windows, for a picture)
+    if let Ok(free) = std::env::var("MAO_UNDOCK") {
+        list.retain(|l| !free.split(',').any(|n| n.trim() == l.name));
+    }
     state.pages = list.into_iter().map(|l| Page { height: l.height.unwrap_or_else(|| default_height(&l.name)), name: l.name, expanded: l.expanded, width: WIDTH, shown: 0 }).collect();
 }
 
@@ -426,16 +432,35 @@ struct Pressed {
     carry: Option<egui::Vec2>,
 }
 
+/// A docked window that is as tall as its rows (`gridfit.rs`, the NCU's and the nano programs' grids) gives its page's
+/// view height here each frame, before it is shown; `None` gives the page back to its grip (their list mode). This
+/// client's own: the original's pages are sized by the grip alone.
+pub fn set_fit(name: &str, height: Option<f32>) {
+    let mut guard = STATE.lock().unwrap();
+    let state = &mut *guard;
+    state.fitted.retain(|n| n != name);
+    let Some(height) = height else { return };
+    state.fitted.push(name.to_string());
+    if let Some(p) = state.pages.iter_mut().find(|p| p.name == name) {
+        p.height = height.max(0.0);
+    }
+}
+
+/// The height a docked window's view may take: the column's less a page's header and grip.
+pub fn page_room(ctx: &egui::Context) -> f32 {
+    (column(ctx).height() - page_pixels(header_height(ctx), true, 0.0)).max(0.0)
+}
+
 /// A press on the page itself (FUN_10049e00): the right button takes the page up (where it was taken hold of, from the
 /// page's corner); the left one below the view's bottom takes the grip, above it rolls the page on a double click,
 /// else holds the column to scroll it.
-fn press(ctx: &egui::Context, response: &egui::Response, bounds: egui::Rect, view_bottom: f32, height: f32, out: &mut Pressed) {
+fn press(ctx: &egui::Context, response: &egui::Response, bounds: egui::Rect, view_bottom: f32, height: f32, sizable: bool, out: &mut Pressed) {
     let Some(at) = ctx.input(|i| i.pointer.interact_pos()).filter(|_| response.hovered()) else { return };
     let (left, right, double) = ctx.input(|i| (i.pointer.button_pressed(egui::PointerButton::Primary), i.pointer.button_pressed(egui::PointerButton::Secondary), i.pointer.button_double_clicked(egui::PointerButton::Primary)));
     if right {
         out.carry = Some(at - bounds.min);
     } else if at.y > view_bottom {
-        if left {
+        if left && sizable {
             out.held = Some(Held::Size(at.y, height));
         }
     } else if double {
@@ -450,7 +475,7 @@ fn press(ctx: &egui::Context, response: &egui::Response, bounds: egui::Rect, vie
 pub fn page<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str, open: &mut bool, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<egui::InnerResponse<Option<R>>> {
     let header = header_height(ctx);
     let column = column(ctx);
-    let (top, expanded, height, width, fade, backdrop) = {
+    let (top, expanded, height, width, fade, backdrop, sizable) = {
         let mut guard = STATE.lock().unwrap();
         let state = &mut *guard;
         load(state);
@@ -465,7 +490,7 @@ pub fn page<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str, 
         let page = state.pages.iter().find(|p| p.name == name);
         let backdrop = state.backdrop != frame;
         state.backdrop = frame;
-        (top, page.is_none_or(|p| p.expanded), page.map_or(default_height(name), |p| p.height), page.map_or(WIDTH, |p| p.width.max(WIDTH)), state.fade, backdrop)
+        (top, page.is_none_or(|p| p.expanded), page.map_or(default_height(name), |p| p.height), page.map_or(WIDTH, |p| p.width.max(WIDTH)), state.fade, backdrop, !state.fitted.iter().any(|n| n == name))
     };
     // (the column's black, `cc_rollup_controller_fade_level`, under everything)
     if backdrop && fade > 0.0 {
@@ -546,7 +571,7 @@ pub fn page<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str, 
         let room = egui::Rect::from_min_max(egui::pos2(icon.right() + 8.0, strip.top()), egui::pos2(roll.left(), strip.bottom()));
         painter.with_clip_rect(room.intersect(painter.clip_rect())).text(egui::pos2(room.left(), strip.top() + 2.0), egui::Align2::LEFT_TOP, title, font, crate::chrome::rgb(palette.text));
         if !on_button {
-            press(ctx, &response, bounds, view_bottom, height, &mut pressed);
+            press(ctx, &response, bounds, view_bottom, height, sizable, &mut pressed);
         }
     });
     // The view: an egui window with no title bar at a fixed place under the header, its room the page's view.
@@ -568,8 +593,8 @@ pub fn page<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str, 
         egui::Area::new(id.with("grip")).order(egui::Order::Middle).fixed_pos(grip.min).constrain(false).show(ctx, |ui| {
             let (_, response) = ui.allocate_exact_size(grip.size(), egui::Sense::click_and_drag());
             ui.painter().rect_filled(grip, 0.0, GRIP_COLOUR);
-            press(ctx, &response, bounds, view_bottom, height, &mut pressed);
-            if response.hovered() {
+            press(ctx, &response, bounds, view_bottom, height, sizable, &mut pressed);
+            if response.hovered() && sizable {
                 ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
             }
         });
@@ -684,7 +709,7 @@ mod tests {
     /// The pages touch, from the column's top; a page not drawn lately takes no room.
     #[test]
     fn the_pages_stack_in_order() {
-        let mut state = Rollup { pages: Vec::new(), loaded: true, frame: 5, scroll: 0.0, fade: 0.0, backdrop: 0, held: None, seeded: true };
+        let mut state = Rollup { pages: Vec::new(), loaded: true, frame: 5, scroll: 0.0, fade: 0.0, backdrop: 0, held: None, seeded: true, fitted: Vec::new() };
         state.pages.push(page("Wear", true, 100.0, 5));
         state.pages.push(page("NCU", false, 60.0, 4));
         state.pages.push(page("Team", true, 50.0, 1));

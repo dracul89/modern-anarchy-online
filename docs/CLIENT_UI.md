@@ -9971,3 +9971,59 @@ the target differs, and the two lists must be read together to know where an ite
   Picture: `MAO_UI_PREVIEW=bankrules`.
 - Tests: `bankrules::tests` (matching and the switch, the planner with the bank shut, open, full and with deposits on the
   way, the file), `/bankrules` in `chat_commands`. Not tried live.
+
+## Windows that keep to their cells (2026-12-12)
+
+The user, 2026-12-12: "inventory and bank windows can extend past the max number of slots and padding still seems can
+we clean that up? There's a few other windows with similiar issues NCU should have a set default amount with another
+row added if need be. Nano window too." **This client's own**: in the original these grids follow windows of any size
+(`docs/INVENTORY_ORIGINAL.md`, "No SetViewCellCounts for these lists"), with the empty edges and the slots that run out
+which that gives. `gridfit.rs` holds a window to its grid instead, in grid mode only (list mode is sized freely as
+before):
+
+- **How.** After each frame the window's size and its grid's measures are noted (`gridfit::note`,
+  `multilist::grid_measure`: the scroll view's size, a cell's step, the cells it holds, the cells its hand-placed items
+  reach). Before the next, `gridfit::limits` turns them into the least and most size given to egui
+  (`Window::min_size` / `max_size`, which are outer sizes). While a mouse button is down the two are the bounds the
+  window is dragged within; with none down they are the same size, the whole cells nearest to where it was let go, so
+  the window comes to it. Everything is reckoned from the view's size alone, not from the columns the grid stands in
+  (those follow a frame late, and a size reckoned from them swung between two): `the_size_it_comes_to_holds`.
+- **Containers** (`Rule::Slots`; the inventory's 30, the bank's 102, a bag's 21, a looted container's items): no
+  wider than every slot in a row, no taller than the rows they make in its columns; fewer rows than that and a bar's
+  room is kept beside them. The inventory starts at 5 by 6, a bag at 3 by 7, the bank at 8 columns.
+- **The slots of items in cells of their own** (the user, 2026-12-12, with a bag four columns wide whose slots ran
+  four to a row under items three to a row: "needs more work research the original make it closer to that"). Read
+  from GUI.dll and ported, `multilist::virtual_cells`:
+  - `MultiListView_c::RecalcVirtualSize` 0x10134944, as `FrameSized` 0x101363c5 calls it for a grid with a most
+    number of items and no auto arrange: `fit = most / used rows` (`most` with no item placed), the grid's columns
+    `+0x2d0 = max(fit, used columns, 1)`, its rows `+0x2d4 = max(ceil(most / max(min(fit, view columns), used
+    columns)), used rows)`; used columns and rows are the items' cells' reach (`RecalcUsedSlotExtents` 0x10134009).
+    So the columns follow the rows in use, not the window: 21 with items down six rows is 3 by 7; down five rows 4
+    columns, down two rows up to 10.
+  - `UpdateBackgroundSurfaces` 0x101340ff draws a slot in each cell in view up to those columns and rows, the last
+    row cut to `most % columns` when that is not nought (`Rows::slot_rows`). `GetClientContentSize` 0x10133a64 is
+    used columns by those rows; the preferred size the columns by the rows.
+  - The original's window itself is not held to that: no view of the container window has view flag 2, the one
+    that makes `View::SendPreferredSizeChangedNotification` 0x1014b85b pass a view's least and most preferred size
+    to `Window::SetSizeLimits`, so its window sizes freely and shows bare room past the slots. Holding the window
+    to the slots is this client's own (`gridfit`), now with the original's columns and rows: `Rule::Slots` takes
+    its most columns and its rows from `virtual_cells`, and a window wider than those columns (items moved into
+    more rows, or a layout kept from before) comes in to them showing all the rows.
+  - Not followed: `RecalcVirtualSize` is also called with a size of (0, 0) when an item is added, moved or taken
+    out, and then counts the view's columns even past `fit`, until the window is next sized; in that state the
+    original draws what the user's picture showed. And an item whose cell is past a cut last row stands on a slot
+    here (`Rows::has_slot`), on bare background there.
+  - Pictures: `MAO_LOOT_FILL=<n>` gives the previewed container n items in the places 0 to n-1 (a bag's stand three
+    to a row). Tests: `a_placed_grids_slots_follow_its_items_rows`, `a_bag_with_items_down_six_rows_is_three_columns`.
+- **NCU and nano programs** (`Rule::Rows`; `ncu::ROWS` 2, `nanoprograms::ROWS` 3): the height is the rows: the least,
+  or as many as the items need in the view's columns, up to what the screen or the rollup column holds
+  (`rollup::page_room`), past which the grid scrolls. The width is dragged, by whole columns. The grid shows whole rows
+  of slots (`GridMode::fill_rows`, `multilist::set_fill_rows`). Docked, the page's height is set each frame
+  (`rollup::set_fit`) and its grip does nothing.
+- **Wear page.** Docked, it is as tall as its tabs and grid (`set_fit` with what they took): its squares fill the
+  column's width, and the height kept from the 192-pixel column showed four of the five rows at 240.
+- **A bar that is not needed.** `multilist::layout`'s grid: with a bar beside it, the cells are tried in the whole
+  width; if they are then all in view the grid is laid out so and the bar goes. The original keeps the bar's room out
+  for as long as the bar shows, which leaves a view just wide enough for its columns one short with a bar.
+- Pictures: `MAO_FIT_START=<wide>x<high>` starts every such window at that size, `MAO_UNDOCK=<window>,<window>` starts
+  rollup pages as free windows, `MAO_FIT_TRACE=1` prints each window's measures and limits. Tests: `gridfit::tests`.

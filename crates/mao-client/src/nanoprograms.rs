@@ -265,6 +265,10 @@ thread_local! {
     static SELECTOR: std::cell::Cell<Option<crate::gui::view::Id>> = const { std::cell::Cell::new(None) };
 }
 
+/// The rows of slots a school's grid shows with fewer programs than fill them (this client's own; the user,
+/// 2026-12-12: the NCU "should have a set default amount with another row added if need be. Nano window too").
+const ROWS: usize = 3;
+
 impl ProgramsWindow {
     fn build(ctx: &egui::Context) -> (crate::gui::view::Tree, crate::gui::view::Id, crate::gui::view::Id, Vec<(crate::gui::view::Id, usize)>) {
         use crate::gui::view::{Layout, Node, Tree};
@@ -432,6 +436,19 @@ impl ProgramsWindow {
             }
         }
         crate::gui::multilist::update(tree, list);
+        // (the grid as tall as its rows, `gridfit.rs`: `ROWS` of slots to start with, another for each the school's
+        // programs need, where they stand; docked, its rollup page takes that height)
+        let docked = crate::rollup::docked("Nano programs");
+        let limits = if in_list {
+            None
+        } else {
+            let reached = listed.iter().filter_map(|id| placed.get(id)).map(|cell| cell.1 + 1).max().unwrap_or(0);
+            crate::gui::multilist::set_fill_rows(tree, list, ROWS.max(if hand { reached } else { 0 }));
+            crate::gridfit::limits(ctx, "Nano programs", crate::gridfit::Rule::Rows { least: ROWS }, if docked { crate::rollup::page_room(ctx) } else { ctx.content_rect().height() })
+        };
+        if docked {
+            crate::rollup::set_fit("Nano programs", limits.map(|l| l.max.y));
+        }
         let skin = crate::skin::skin(ctx);
         let mut open = self.open;
         let mut hovered = None;
@@ -439,7 +456,7 @@ impl ProgramsWindow {
         let mut dropped_on = None;
         let title = crate::gui::xml::ldb_text("#10000:346191");
         let (start_at, start_size) = self.start.unwrap_or((egui::pos2(220.0, 90.0), egui::vec2(300.0, 300.0)));
-        crate::chrome::window(ctx, palette, "Nano programs", &title, &mut open, |w| w.default_pos(crate::layout::pos("Nano programs", start_at)).default_size(start_size).resizable(true), |ui| {
+        let shown = crate::chrome::window(ctx, palette, "Nano programs", &title, &mut open, |w| crate::gridfit::apply(w.default_pos(crate::layout::pos("Nano programs", start_at)).default_size(start_size).resizable(true), limits), |ui| {
             let area = ui.max_rect();
             let response = crate::gui::host::show(ui, tree, root, skin.as_deref(), palette);
             if let Some(at) = ui.input(|i| i.pointer.hover_pos()) {
@@ -454,6 +471,7 @@ impl ProgramsWindow {
                 dropped_on = crate::gui::multilist::cell_at(tree, list, response.rect.min, at);
             }
         });
+        crate::gridfit::note(ctx, "Nano programs", shown.as_ref().map(|s| s.response.rect.size()), crate::gui::multilist::grid_measure(tree, list));
         // (FUN_100d4514: a program of this grid let go on one of its cells, in a grid placed by hand: into an empty cell;
         // on another program the two change cells and the other is in hand next; on itself nothing)
         if hand

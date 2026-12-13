@@ -156,6 +156,7 @@ mod actions_data;
 mod anim;
 mod derived;
 mod gear;
+mod gridfit;
 mod invwindows;
 mod mailbox;
 mod mailmessage;
@@ -2090,7 +2091,12 @@ fn run(args: &[String]) -> Result<(), String> {
                     if preview.as_deref() == Some("loot") {
                         let log = std::env::var("MAO_CAPTURE").unwrap_or_default();
                         let nth = std::env::var("MAO_LOOT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-                        if let Ok((kind, handle, entries)) = net::capture_loot(&log, nth) {
+                        if let Ok((kind, handle, mut entries)) = net::capture_loot(&log, nth) {
+                            // (MAO_LOOT_FILL=<n>: its items over again up to n of them, in the places 0 to n-1: a bag
+                            // filled as a carried one is, three to a row)
+                            if let Some(n) = std::env::var("MAO_LOOT_FILL").ok().and_then(|v| v.parse::<usize>().ok()).filter(|_| !entries.is_empty()) {
+                                entries = (0..n).map(|k| mao_net::inventory::Entry { slot: k as u32, ..entries[k % entries.len()] }).collect();
+                            }
                             // (MAO_LOOT_BANK=1: shown as the bank)
                             let kind = if std::env::var_os("MAO_LOOT_BANK").is_some() { loot::BANK } else { kind };
                             // (MAO_LOOT_OWN=1: shown as one's own backpack)

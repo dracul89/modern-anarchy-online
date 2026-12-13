@@ -284,9 +284,13 @@ pub struct NcuWindow {
 
 impl Default for NcuWindow {
     fn default() -> NcuWindow {
-        NcuWindow { open: false, textures: HashMap::new(), views: None, keeper: Default::default(), info_url: None, menu: None, popup: None, list: None, grid_sort: None, right_held: None, lines: Vec::new(), target_preview: None, start: (egui::pos2(560.0, 90.0), egui::vec2(160.0, 160.0)) }
+        NcuWindow { open: false, textures: HashMap::new(), views: None, keeper: Default::default(), info_url: None, menu: None, popup: None, list: None, grid_sort: None, right_held: None, lines: Vec::new(), target_preview: None, start: (egui::pos2(560.0, 90.0), egui::vec2(230.0, 120.0)) }
     }
 }
+
+/// The rows of slots the NCU's grid shows with fewer nanos than fill them (this client's own; the user, 2026-12-12:
+/// "NCU should have a set default amount with another row added if need be").
+const ROWS: usize = 2;
 
 impl NcuWindow {
     fn build(ctx: &egui::Context) -> (crate::gui::view::Tree, crate::gui::view::Id, crate::gui::view::Id) {
@@ -331,6 +335,18 @@ impl NcuWindow {
             crate::gui::multilist::set_items(tree, list, rows);
         }
         crate::gui::multilist::update(tree, list);
+        // (the grid as tall as its rows, `gridfit.rs`: `ROWS` of slots to start with, another for each the nanos need;
+        // docked, its rollup page takes that height)
+        let docked = crate::rollup::docked("NCU");
+        let limits = if in_list {
+            None
+        } else {
+            crate::gui::multilist::set_fill_rows(tree, list, ROWS);
+            crate::gridfit::limits(ctx, "NCU", crate::gridfit::Rule::Rows { least: ROWS }, if docked { crate::rollup::page_room(ctx) } else { ctx.content_rect().height() })
+        };
+        if docked {
+            crate::rollup::set_fit("NCU", limits.map(|l| l.max.y));
+        }
         let used = stats.get(&180).copied().unwrap_or_else(|| nanos.iter().map(|n| n.cost as i64).sum());
         let max = stats.get(&181).copied().unwrap_or(0);
         let title = crate::gui::xml::ldb_text("#10000:89261993").replacen("%u", &used.to_string(), 1).replacen("%u", &max.to_string(), 1);
@@ -339,7 +355,7 @@ impl NcuWindow {
         let mut hovered = None;
         let mut over = None;
         let (start_at, start_size) = self.start;
-        crate::chrome::window(ctx, palette, "NCU", &title, &mut open, |w| w.default_pos(crate::layout::pos("NCU", start_at)).default_size(start_size).resizable(true), |ui| {
+        let shown = crate::chrome::window(ctx, palette, "NCU", &title, &mut open, |w| crate::gridfit::apply(w.default_pos(crate::layout::pos("NCU", start_at)).default_size(start_size).resizable(true), limits), |ui| {
             let area = ui.max_rect();
             let response = crate::gui::host::show(ui, tree, root, skin.as_deref(), palette);
             if let Some(at) = ui.input(|i| i.pointer.hover_pos()) {
@@ -347,6 +363,7 @@ impl NcuWindow {
                 over = area.contains(at).then_some(at);
             }
         });
+        crate::gridfit::note(ctx, "NCU", shown.as_ref().map(|s| s.response.rect.size()), crate::gui::multilist::grid_measure(tree, list));
         if !nanos.is_empty() {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }

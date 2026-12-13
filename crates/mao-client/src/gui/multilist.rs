@@ -180,6 +180,9 @@ pub struct GridMode {
     /// The columns the items' own cells reach (`RecalcUsedSlotExtents` 0x10134009, `+0x2c8`): without auto arrange the
     /// grid is no narrower (`RecalcVirtualSize` 0x10134944), so a cell keeps its column in a narrower window.
     pub used_columns: usize,
+    /// The rows they reach (`+0x2cc`): with a most number of items they decide how many columns the slots may stand
+    /// in ([`virtual_cells`]).
+    pub used_rows: usize,
     /// The rows of the view whose every cell shows its slot, items in them or not. A grid without a most
     /// (`max_items` -1) has a slot in every cell its view shows (`UpdateBackgroundSurfaces` 0x101340ff: the rows in
     /// view times the columns); only the pet window's lists ask for it here so far (one row), the other grids
@@ -190,9 +193,27 @@ pub struct GridMode {
     pub left_edge: bool,
 }
 
+/// The columns and rows of a grid that holds at most `most` items standing in cells of their own, in a view
+/// `view_cols` wide, its items' cells reaching `used` columns and rows: `MultiListView_c::RecalcVirtualSize`
+/// 0x10134944 as `FrameSized` 0x101363c5 calls it (`+0x2d0`, `+0x2d4`).
+///
+/// The columns come from the rows in use, not from the view: `most / used rows` (all of them in a row while no
+/// item stands anywhere), and no fewer than the items' columns. A bag of 21 whose items go down six rows is three
+/// columns of slots however wide its window; with items in its first two rows only it may be ten. The rows are
+/// what `most` takes in the columns the view shows of those, and no fewer than the items' rows.
+///
+/// (The original reckons this a second way when an item is added, moved or taken out: the view's columns then
+/// count even past `most / used rows`, until the window is next sized; that leaves items in a last row with no
+/// slots under them, and is not followed here.)
+pub fn virtual_cells(most: usize, view_cols: usize, used: (usize, usize)) -> (usize, usize) {
+    let fit = if used.1 > 0 { most / used.1 } else { most };
+    let across = fit.min(view_cols.max(1)).max(used.0).max(1);
+    (fit.max(used.0).max(1), most.div_ceil(across).max(used.1))
+}
+
 impl GridMode {
     pub fn new(max_items: i32, columns: usize) -> GridMode {
-        GridMode { width: columns as f32 * grid::STEP + 2.0 * grid::BORDER, max_items, spacing: (grid::SPACING, grid::SPACING), columns: None, labels: Vec::new(), labels_on_top: true, auto_arrange: true, background: None, cell: (grid::CELL, grid::CELL), slot: grid::SLOT.to_string(), scale: 1.0, used_columns: 0, fill_rows: 0, left_edge: false }
+        GridMode { width: columns as f32 * grid::STEP + 2.0 * grid::BORDER, max_items, spacing: (grid::SPACING, grid::SPACING), columns: None, labels: Vec::new(), labels_on_top: true, auto_arrange: true, background: None, cell: (grid::CELL, grid::CELL), slot: grid::SLOT.to_string(), scale: 1.0, used_columns: 0, used_rows: 0, fill_rows: 0, left_edge: false }
     }
 
     /// `SetGridIconSize`.
@@ -222,9 +243,24 @@ impl GridMode {
     fn view_cols(&self) -> usize {
         self.columns.unwrap_or_else(|| ((self.width / self.step().0).floor() as usize).max(1))
     }
-    /// The grid's columns: the view's, and without auto arrange no fewer than the items' own cells reach.
+    /// The grid's columns: the view's, and without auto arrange no fewer than the items' own cells reach, nor (with
+    /// a most number of items) more than the slots stand in ([`virtual_cells`]): `UpdateBackgroundSurfaces`
+    /// 0x101340ff lays the slots along the columns in view, up to the grid's own (`+0x2d0`).
     fn cols(&self) -> usize {
-        if self.columns.is_some() || self.auto_arrange { self.view_cols() } else { self.view_cols().max(self.used_columns) }
+        if self.columns.is_some() || self.auto_arrange {
+            return self.view_cols();
+        }
+        let wide = self.view_cols().max(self.used_columns);
+        self.placed_cells().map_or(wide, |(cols, _)| wide.min(cols))
+    }
+    /// The columns and rows of a grid whose items stand in cells of their own and which holds no more than so many
+    /// ([`virtual_cells`]); none for a grid that arranges its items, has a fixed number of columns or no most.
+    fn placed_cells(&self) -> Option<(usize, usize)> {
+        if self.columns.is_some() || self.auto_arrange {
+            return None;
+        }
+        let most = usize::try_from(self.max_items).ok()?;
+        Some(virtual_cells(most, self.view_cols(), (self.used_columns, self.used_rows)))
     }
     /// Where the first column starts. The original puts it `BORDER` in from the left whatever the width
     /// (`GridPosToViewPos`), which leaves what the width holds beyond whole columns at the right: up to a cell's worth of
@@ -329,7 +365,28 @@ impl Rows {
     /// The cells a grid shows (a slot each).
     fn cells(&self, g: &GridMode) -> usize {
         let held = if g.max_items >= 0 { (g.max_items as usize).max(self.items.len()) } else { self.items.len() };
-        held.max(g.fill_rows * g.cols())
+        // (a grid with rows to fill shows whole rows of slots: the least of them, and past those every cell of the
+        // rows its items begin, whatever its columns)
+        let cols = g.cols().max(1);
+        if g.fill_rows > 0 { (held.div_ceil(cols) * cols).max(g.fill_rows * cols) } else { held }
+    }
+    /// The rows of cells that show a slot, and how many of the last row's do.
+    ///
+    /// A grid whose items stand in cells of their own and which has a most: every cell of its columns and rows
+    /// ([`virtual_cells`]), the last row cut to what `most` leaves over in those columns (`UpdateBackgroundSurfaces`
+    /// 0x101340ff: `most % columns` when that is not nought). The others: their cells counted along the rows.
+    fn slot_rows(&self, g: &GridMode) -> (usize, usize) {
+        let cols = g.cols().max(1);
+        let whole = |n: usize| (n.div_ceil(cols), if n % cols != 0 { n % cols } else { cols.min(n) });
+        match g.placed_cells() {
+            Some((_, rows)) if g.fill_rows == 0 && self.find.is_none() => (rows, whole(g.max_items.max(0) as usize).1),
+            _ => whole(self.cells(g)),
+        }
+    }
+    /// Whether a cell shows a slot ([`Rows::slot_rows`]).
+    fn has_slot(&self, g: &GridMode, (x, y): (usize, usize)) -> bool {
+        let (rows, last) = self.slot_rows(g);
+        y < rows && x < if y + 1 == rows { last } else { g.cols() }
     }
     /// An item's cell.
     fn item_cell(&self, g: &GridMode, k: usize) -> (usize, usize) {
@@ -343,7 +400,7 @@ impl Rows {
     /// The grid's size: its cells' (the rows its items, labels or slots reach) and its picture's.
     fn grid_size(&self, g: &GridMode, picture: Option<egui::Vec2>) -> Point {
         let cols = g.cols();
-        let mut rows = self.cells(g).div_ceil(cols);
+        let mut rows = self.slot_rows(g).0;
         for k in 0..self.items.len() {
             rows = rows.max(self.item_cell(g, k).1 + 1);
         }
@@ -393,10 +450,19 @@ impl Rows {
         }
         // (labelled cells show the open slot; else every cell up to the most the container holds the closed one)
         if g.labels.is_empty() {
-            for k in 0..self.cells(g) {
-                let cell = rect_of((k % cols, k / cols));
+            let (rows, last) = self.slot_rows(g);
+            for at in (0..rows).flat_map(|y| (0..if y + 1 == rows { last } else { cols }).map(move |x| (x, y))) {
+                let cell = rect_of(at);
                 if cell.intersects(clip) {
                     slot(&g.slot, cell);
+                }
+            }
+            // (this client's own: an item whose cell is past those still stands on a slot. The original leaves it on
+            // the bare background: a last row cut short with an item further along it)
+            for k in 0..self.items.len() {
+                let at = self.item_cell(g, k);
+                if !self.has_slot(g, at) {
+                    slot(&g.slot, rect_of(at));
                 }
             }
         } else {
@@ -886,6 +952,62 @@ pub fn grid_columns(tree: &Tree, id: Id) -> Option<usize> {
     Some(tree.control::<Rows>(rows)?.grid.as_ref()?.cols())
 }
 
+/// The rows of a grid whose every cell shows its slot, items in them or not ([`GridMode::fill_rows`]); laid out again
+/// only when the number changes.
+pub fn set_fill_rows(tree: &mut Tree, id: Id, rows: usize) {
+    let Some((_, _, list)) = parts(tree, id) else { return };
+    if let Some(g) = tree.control_mut::<Rows>(list).and_then(|r| r.grid.as_mut())
+        && g.fill_rows != rows
+    {
+        g.fill_rows = rows;
+        tree.relayout = true;
+    }
+}
+
+/// A grid as it was last laid out, for a window that holds itself to whole cells (`gridfit.rs`): nothing here
+/// depends on the columns the grid stands in, which follow its width a frame late.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GridMeasure {
+    /// The scroll view's size, what it has round the cells' room besides its bars (the client's borders), and a
+    /// bar's room.
+    pub view: egui::Vec2,
+    pub pad: egui::Vec2,
+    pub bar: f32,
+    /// One cell to the next, and what no cells at all measure (the edge round them less the room after the last).
+    pub step: egui::Vec2,
+    pub edge: egui::Vec2,
+    /// The cells the grid holds whatever its columns: its most items, or its items past that or without a most.
+    pub held: usize,
+    /// The columns and rows the items' own cells reach, in a grid that is not arranged; none in one that is.
+    pub used: (usize, usize),
+}
+
+/// A grid's measures after a layout; none in list mode or before the first layout.
+pub fn grid_measure(tree: &Tree, id: Id) -> Option<GridMeasure> {
+    let (_, scroll, rows) = parts(tree, id)?;
+    let v = tree.control::<ScrollView>(scroll)?;
+    let r = tree.control::<Rows>(rows)?;
+    let g = r.grid.as_ref()?;
+    let (size, visible) = (v.size.get(), v.visible.get());
+    if size.x <= 0.0 || size.y <= 0.0 {
+        return None;
+    }
+    let bar = v.bar_width.get() + 1.0;
+    let edge = g.cells_size((0, 0));
+    let step = g.step();
+    let placed = !g.auto_arrange && r.find.is_none();
+    let used = r.items.iter().filter_map(|i| i.pos.filter(|_| placed)).fold((0, 0), |m, (x, y)| (m.0.max(x + 1), m.1.max(y + 1)));
+    Some(GridMeasure {
+        view: egui::vec2(size.x, size.y),
+        pad: egui::vec2(size.x - visible.x - if v.v_bar.get() { bar } else { 0.0 }, size.y - visible.y - if v.h_bar.get() { bar } else { 0.0 }),
+        bar,
+        step: egui::vec2(step.0, step.1),
+        edge: egui::vec2(edge.x, edge.y),
+        held: if g.max_items >= 0 { (g.max_items as usize).max(r.items.len()) } else { r.items.len() },
+        used,
+    })
+}
+
 /// The columns a grid's view is wide (`RecalcCellCount`, `+0x23c`): where `GetFirstFreePos` counts.
 pub fn grid_view_columns(tree: &Tree, id: Id) -> Option<usize> {
     let (_, _, rows) = parts(tree, id)?;
@@ -947,9 +1069,28 @@ pub fn set_grid_scale(tree: &mut Tree, id: Id, scale: f32) {
 pub fn update(tree: &mut Tree, id: Id) {
     apply_view_cells(tree, id);
     let Some((_, scroll, rows)) = parts(tree, id) else { return };
-    let width = tree.control::<ScrollView>(scroll).map_or(0.0, |v| v.visible.get().x);
+    let (mut width, room) = tree.control::<ScrollView>(scroll).map_or((0.0, None), |v| {
+        let bar = v.bar_width.get() + 1.0;
+        let visible = v.visible.get();
+        // (the room with no bar beside the cells, where the bar comes and goes as needed)
+        (visible.x, (v.v_mode == 2 && v.v_bar.get()).then(|| (visible.x + bar, visible.y)))
+    });
     if width <= 0.0 {
         return;
+    }
+    // (a grid with a bar beside it whose cells would all be in view in the columns the whole width holds: laid out in
+    // that width, so the bar goes. The original keeps the bar's width out for as long as the bar is shown, and a view
+    // just wide enough for its columns then stays a column short with a bar it has no need of; this client's own.)
+    if let Some((whole, high)) = room
+        && let Some(r) = tree.control::<Rows>(rows)
+        && let Some(g) = r.grid.as_ref().filter(|g| g.columns.is_none())
+    {
+        let mut wider = g.clone();
+        wider.width = whole;
+        let size = r.grid_size(&wider, None);
+        if size.y <= high && size.x <= whole {
+            width = whole;
+        }
     }
     if let Some(g) = tree.control_mut::<Rows>(rows).and_then(|r| r.grid.as_mut())
         && g.columns.is_none()
@@ -1185,9 +1326,9 @@ pub fn set_items(tree: &mut Tree, id: Id, items: Vec<Item>) {
             r.selected = None;
         }
         r.items = items;
-        let used = r.items.iter().filter_map(|i| i.pos).map(|(x, _)| x + 1).max().unwrap_or(0);
+        let used = r.items.iter().filter_map(|i| i.pos).fold((0, 0), |m, (x, y)| (m.0.max(x + 1), m.1.max(y + 1)));
         if let Some(g) = r.grid.as_mut().or(r.stash.as_mut()) {
-            g.used_columns = used;
+            (g.used_columns, g.used_rows) = used;
         }
     }
     sort(tree, id);
@@ -1425,6 +1566,40 @@ mod tests {
         // (arranged, the view's own columns)
         g.auto_arrange = true;
         assert_eq!(g.cols(), 3);
+    }
+
+    /// The slots of a grid whose items stand in cells of their own (`RecalcVirtualSize` 0x10134944 from `FrameSized`,
+    /// `UpdateBackgroundSurfaces` 0x101340ff): their columns come from the rows the items reach.
+    #[test]
+    fn a_placed_grids_slots_follow_its_items_rows() {
+        // (a bag of 21, its items three to a row down six rows, in a view four columns wide: three by seven)
+        assert_eq!(virtual_cells(21, 4, (3, 6)), (3, 7));
+        // (down five rows: four columns hold them; in two rows: up to ten columns, six rows in the view's four)
+        assert_eq!(virtual_cells(21, 4, (3, 5)), (4, 6));
+        assert_eq!(virtual_cells(21, 4, (3, 2)), (10, 6));
+        // (nothing in it: every slot may stand in one row)
+        assert_eq!(virtual_cells(21, 3, (0, 0)), (21, 7));
+        assert_eq!(virtual_cells(30, 5, (5, 6)), (5, 6));
+        // (an item past where the slots end keeps its column and its row)
+        assert_eq!(virtual_cells(21, 3, (5, 9)), (5, 9));
+
+        let mut g = GridMode::new(21, 4);
+        g.auto_arrange = false;
+        (g.used_columns, g.used_rows) = (3, 6);
+        let r = Rows::new(Some(g.clone()));
+        assert_eq!((g.view_cols(), g.cols(), r.slot_rows(&g)), (4, 3, (7, 3)));
+        assert_eq!(r.grid_size(&g, None), g.cells_size((3, 7)));
+        // (the last row is cut to what the 21 leave over in four columns)
+        (g.used_columns, g.used_rows) = (3, 5);
+        assert_eq!((g.cols(), r.slot_rows(&g)), (4, (6, 1)));
+        assert!(r.has_slot(&g, (3, 4)) && r.has_slot(&g, (0, 5)) && !r.has_slot(&g, (1, 5)));
+        // (arranged: the 21 along the view's columns)
+        g.auto_arrange = true;
+        assert_eq!((g.cols(), r.slot_rows(&g)), (4, (6, 1)));
+        // (without a most: no slots but its items' and the rows it fills)
+        let mut g = GridMode::new(-1, 4);
+        g.auto_arrange = false;
+        assert_eq!(Rows::new(Some(g.clone())).slot_rows(&g), (0, 0));
     }
 
     /// An effect picture is never drawn whole: a full share is its coloured half alone, a quarter left is the coloured

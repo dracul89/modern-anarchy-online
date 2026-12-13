@@ -176,6 +176,9 @@ pub struct ItemWindows {
     inv_popup: Option<crate::gui::popup::PopupMenu>,
     /// This client's "Find" in the inventory (`itemfind.rs`): the line over the items and what is looked for.
     inv_find: crate::itemfind::Find,
+    /// The height the wear window's tabs and grid took when last drawn docked: its rollup page is that tall
+    /// (`rollup::set_fit`), so the five rows are all in view however wide the column makes the squares.
+    wear_needs: Option<f32>,
 }
 
 /// What a click on an item of a grid does.
@@ -601,7 +604,10 @@ impl ItemWindows {
             let columns = multilist::grid_columns(&view.tree, view.list).unwrap_or(5).max(1);
             let (w, h) = multilist::grid::size(PACK_PLACES as usize, 5);
             let (tree, root, list) = (&mut view.tree, view.root, view.list);
-            let shown = crate::chrome::window(ctx, palette, "Inventory", "Inventory", &mut is_open, |w2| w2.default_pos(crate::layout::pos("Inventory", egui::pos2(40.0, 70.0))).default_size(egui::vec2(w + 32.0, h.min(4.0 * multilist::grid::STEP + 12.0))).resizable(true), |ui| {
+            // (held to its 30 slots, in whole columns and rows, `gridfit.rs`; to start with all of them, five to a row)
+            let limits = (!in_list).then(|| crate::gridfit::limits(ctx, "Inventory", crate::gridfit::Rule::Slots { cells: PACK_PLACES as usize }, ctx.content_rect().height())).flatten();
+            let start = egui::vec2(w, h) + crate::chrome::frame_room() + egui::vec2(8.0, 8.0);
+            let shown = crate::chrome::window(ctx, palette, "Inventory", "Inventory", &mut is_open, |w2| crate::gridfit::apply(w2.default_pos(crate::layout::pos("Inventory", egui::pos2(40.0, 70.0))).default_size(start).resizable(true), limits), |ui| {
                 // (the find's line in the window's own room, the items in what is left of it: the window keeps its size)
                 let rest = if self.inv_find.open { self.inv_find.strip(ui, palette, found.as_ref(), true) } else { None };
                 let mut below = rest.map(|rest| ui.new_child(egui::UiBuilder::new().max_rect(rest)));
@@ -659,6 +665,7 @@ impl ItemWindows {
                 }
                 response
             });
+            crate::gridfit::note(ctx, "Inventory", shown.as_ref().map(|s| s.response.rect.size()), multilist::grid_measure(tree, list));
             // (what is in hand let go over the inventory, FUN_100cc855)
             if let (Some(from), Some(shown)) = (dragged, &shown)
                 && released
@@ -796,7 +803,15 @@ impl ItemWindows {
             }
             let wear = &mut self.wear;
             let title = crate::gui::xml::ldb_text("#10000:383874");
+            // (docked, the page is as tall as the tabs and the grid: the squares fill the column's width, and a page
+            // kept from a narrower column showed four of the five rows; this client's own, the user 2026-12-12)
+            let wear_docked = crate::rollup::docked("Wear");
+            if wear_docked {
+                crate::rollup::set_fit("Wear", self.wear_needs);
+            }
+            let mut wear_took = None;
             crate::chrome::window(ctx, palette, "Wear", &title, &mut wear_open, |w| w.default_pos(crate::layout::pos("Wear", egui::pos2(380.0, 70.0))).resizable(false), |ui| {
+                let top = ui.max_rect().top();
                 // (as wide as its four tabs: the window sizes itself by what is in it, and the grid is narrower than they.
                 // Docked in the rollup column it is the column's width, its tabs squeezed to it, as the original's)
                 if !crate::rollup::docked("Wear") {
@@ -838,7 +853,9 @@ impl ItemWindows {
                         }
                     }
                 });
+                wear_took = Some((ui.min_rect().bottom() - top).ceil());
             });
+            self.wear_needs = wear_took.filter(|_| wear_docked).or(self.wear_needs.filter(|_| wear_docked));
             if self.tab != tab {
                 self.tab = tab;
                 crate::layout::set_tab("WearViewConfig", tab);
