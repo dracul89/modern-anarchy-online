@@ -249,6 +249,14 @@ The wear window's own menu adds `LabelsOnTop` (a check) and `UnlockAllItems` **[
   for the columns, then "Sort Ascending"; disabled in list mode **[V 10041637, 100cbace]**.
 - `ListMode` switches the grid for rows with columns Icon, Name, Count, Quality **[V 100ce55d (flags 0xb), 100cbace]**.
 
+- **Where the slots stand without auto arrange** (read 2026-12-12) **[V 10134944, 10134009, 101340ff, 10133a64]**:
+  `RecalcVirtualSize` from `FrameSized`, for a grid with a most number of items: `fit = most / used rows` (`most`
+  with nothing placed); columns `max(fit, used columns, 1)`; rows `max(ceil(most / max(min(fit, view columns), used
+  columns)), used rows)`. `UpdateBackgroundSurfaces` draws the slots in view up to those, the last row cut to
+  `most % columns`. Called with (0, 0) after an item is added, moved or removed it takes the view's columns even
+  past `fit` until the next resize. The window is not limited by it: no view in the container window carries view
+  flag 2 (`SendPreferredSizeChangedNotification` 0x1014b85b → `Window::SetSizeLimits`).
+
 ## 8. The windows themselves
 
 - **Inventory:** `inventory_window`, title "Inventory", one `InventoryViewBase_c`; at most 30 items; both scroll bars in mode 2,

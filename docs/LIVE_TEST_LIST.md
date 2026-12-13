@@ -2199,3 +2199,16 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **1** Game's own skin: a left wing button's menu opens to the right of the wing, a right wing button's to the left, a little above the button, and an entry's menu goes on to the same side
 - [ ] **1** No fold button at the rollup dock; Options, control center page: Show Left Wing / Show Right Wing (AOU: Left Wing Dock / Right Wing Dock) hide and show each wing, kept after a restart
 - [ ] **1** The rollup column is wider (240 px) and stays over a free window dragged across it or clicked while under it; menus and tooltips still show over the column
+
+## Windows that keep to their cells (2026-12-12)
+
+- [ ] **1** Inventory: drag its edge far out and let go: it comes back to whole slots, never wider or taller than the 30; made short it keeps a scrollbar, made tall enough it has none
+- [ ] **1** Inventory with items placed by hand down to the last row: it stays five to a row; after Auto Arrange it can be made wider
+- [ ] **1** A bag with items down its sixth or seventh row: three columns by seven rows, a slot under every item, and its edge cannot be dragged wider; move the items up into two rows and it can be made up to ten columns wide
+- [ ] **1** A bag left four columns wide by an earlier version: on opening it comes in to three columns and shows all seven rows
+- [ ] **1** Bank, a bag and a corpse: the same, each to its own slots (102, 21, the items)
+- [ ] **1** NCU in the rollup: two rows with few nanos, a third row as the ninth nano starts, back to two as they run out; the page's lower edge cannot be dragged
+- [ ] **1** NCU dragged out of the rollup: only its width changes by the mouse, by whole icons; the rows follow
+- [ ] **1** Nano programs: three rows for a school with few programs, more for a school with many, a scrollbar only past the screen's room
+- [ ] **1** Wear page in the rollup: all five rows show on every tab
+- [ ] **1** A layout kept from before (odd window sizes): each of these windows comes to whole cells on the first frame it is shown

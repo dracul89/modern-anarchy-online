@@ -4,6 +4,29 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Windows that keep to their slots
+
+- The inventory, the bank, bags and looted containers can no longer be made larger than their slots. A window is at
+  most as wide as all its slots in one row and as tall as the rows they make, and when the mouse lets go of its edge it
+  comes to whole columns and whole rows, so there is no empty band beside or under the slots. Made smaller than its
+  rows it keeps a scrollbar; large enough for all of them it has none.
+- Where items stand in places of their own, the slots are laid out as the original client lays them: their columns
+  come from the rows the items reach, not from the window. A bag of 21 with items down its sixth row is three columns
+  by seven rows whatever width it was left at; with its items in the first two rows it can be made up to ten columns
+  wide. Before, such a bag left four columns wide drew its slots four to a row under items standing three to a row,
+  with the last items on no slot at all.
+- A window left wider than its slots' columns comes in to them and shows all their rows.
+- The inventory opens showing all 30 slots, five to a row. A bag opens showing all 21, the bank eight to a row.
+- The NCU window shows two rows of slots, and one more row for each its running nanos need; the nano programs window
+  shows three rows of the school chosen, and more as the school needs them. Neither is sized by hand in height any
+  more: docked in the rollup column their pages grow and shrink by themselves, and as free windows only their width is
+  dragged, by whole columns. Past what the screen holds, the rows scroll.
+- The wear page in the rollup column is as tall as its five rows, so the lowest row is no longer cut off in the wider
+  column.
+- A grid that has room for all its rows no longer keeps a scrollbar it has no use for.
+
 ## 0.1.24 (2026-12-09)
 
 Wing menus that open out of the wing's side, wings hidden from the options instead of a fold button, and a wider

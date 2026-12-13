@@ -675,6 +675,7 @@ impl LootWindow {
         crate::gui::multilist::set_list_mode(tree, list, in_list);
         if !in_list {
             crate::gui::multilist::set_grid(tree, list, |m| m.auto_arrange = !hand);
+            crate::gui::multilist::set_fill_rows(tree, list, usize::from(max_items(view.identity.0, view.own) < 0));
         }
         self.keeper.before(&format!("{key}Config"), tree, list, (!in_list).then(|| arranged.unwrap_or((0, 0))));
         crate::gui::multilist::update(tree, list);
@@ -760,7 +761,13 @@ impl LootWindow {
         // (room for the columns and the scroll bar, and up to six rows: the bank's, or as many as the items fill)
         // (one's own backpack: its 21 places)
         let rows_shown = if view.identity.0 == BANK { 6 } else if view.own { BAG_PLACES / cols } else { view.items.len().div_ceil(cols).clamp(1, 6) };
-        let size = egui::vec2(cols as f32 * crate::gui::multilist::grid::STEP + 2.0 * crate::gui::multilist::grid::BORDER + 32.0, crate::gui::multilist::grid::size(rows_shown * cols, cols).1);
+        // (the whole window's size: the cells, the frame, a bar's room while rows are left out, and a little over for
+        // what the list has round its cells; the window then comes to whole cells by itself, `gridfit.rs`)
+        // (a container without a number of places, a corpse or another's bag: its items' cells, in whole rows of no
+        // fewer than its columns, so that a corpse with one thing in it is not a window one cell wide)
+        let slots = usize::try_from(max_items(view.identity.0, view.own)).unwrap_or(view.items.len().max(cols)).max(1);
+        let cells_size = crate::gui::multilist::grid::size(rows_shown * cols, cols);
+        let size = egui::vec2(cells_size.0 + if rows_shown * cols < slots { 17.0 } else { 0.0 }, cells_size.1) + crate::chrome::frame_room() + egui::vec2(8.0, 8.0);
         // (a backpack's window by its identity, titled with the name the player gave it or the bag's own)
         let name = window_name(view, self.temp);
         let title = if view.own { bag_name(view.identity).unwrap_or_else(|| view.title.clone()) } else { view.title.clone() };
@@ -770,7 +777,9 @@ impl LootWindow {
         // (the item under the pointer, for its tip: the same list's as the inventory's, FUN_10042193. Until
         // 2026-11-25 the name, the quality and 300 characters of the description.)
         let mut tipped: Option<(i64, (String, String))> = None;
-        let shown = crate::chrome::window(ctx, palette, &name, &title, &mut open, |w| w.default_pos(crate::layout::pos(&name, at)).default_size(size).resizable(true), |ui| {
+        // (held to its slots, in whole columns and rows, `gridfit.rs`: the bank's 102, a bag's 21, else what it holds)
+        let limits = (!in_list).then(|| crate::gridfit::limits(ctx, &name, crate::gridfit::Rule::Slots { cells: slots }, ctx.content_rect().height())).flatten();
+        let shown = crate::chrome::window(ctx, palette, &name, &title, &mut open, |w| crate::gridfit::apply(w.default_pos(crate::layout::pos(&name, at)).default_size(size).resizable(true), limits), |ui| {
             // (the find's line in the window's own room, the items in what is left of it: the window keeps its size)
             let rest = if self.find.open { self.find.strip(ui, palette, found.as_ref(), false) } else { None };
             let mut below = rest.map(|rest| ui.new_child(egui::UiBuilder::new().max_rect(rest)));
@@ -876,6 +885,7 @@ impl LootWindow {
                 }
             });
         });
+        crate::gridfit::note(ctx, &name, shown.as_ref().map(|s| s.response.rect.size()), crate::gui::multilist::grid_measure(tree, list));
         self.keeper.after(&format!("{key}Config"), tree, list, in_list);
         if used_on.is_some() {
             self.used_on = used_on;
