@@ -2212,6 +2212,15 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **3** Untick "Use bounding boxes for targeting" in the options (or `/setoption BoundingBoxTargeting 0`), then point just beside a character's legs or under its arm, inside its box: nothing is under the pointer; on its body: the character. Tick it again
 - [ ] **3** With many characters in view (a city), the frame rate is as before
 
+## Tab keeps to what is in sight (2026-12-13)
+
+- [ ] **1** Outdoors with monsters on both sides of a building or a hill: Tab steps only through those you can see from where you stand; walk round the corner and the others join
+- [ ] **1** In a mission with monsters in the next room behind a shut door: Tab does not take them; open the door (or step into the doorway) and it does
+- [ ] **1** In the open with nothing in the way, Tab, Shift+Tab and the friendly keys step as before (nearest first, then outward, then round)
+- [ ] **2** With a target that walked behind a wall, Tab steps on from its distance to the next one in sight (it does not start again at the nearest)
+- [ ] **2** `MAO_COMBAT_LOG=1`: the line for the key says "N characters in sight of M"
+- [ ] **3** A monster standing just below a ridge or on a ramp whose head you can see is still taken (the line goes from eyes to eyes, 1.6 m up)
+
 ## Windows that keep to their cells (2026-12-12)
 
 - [ ] **1** Inventory: drag its edge far out and let go: it comes back to whole slots, never wider or taller than the 30; made short it keeps a scrollbar, made tall enough it has none

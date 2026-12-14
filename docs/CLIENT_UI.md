@@ -8016,6 +8016,14 @@ and a dynel's own mode kept at +0xf4 while its +0x138 has bit 16 or 2.
 
 N3Msg_GetCloseTarget (0x1001c49a) counts a creature as a friend when its master (stat 196) is oneself or a member of the own team or raid. It passes over any character not in play (stat 194). That flag comes from the announcement's flags bit 1 (FUN_1007803b) and is set later by the CharInPlay message (FUN_10072b96). The client now does both, taking other pets' masters from the server's Stat messages. Not yet: a master known only from the announcement, and the battlestation's own side stat.
 
+### Tab: only characters in sight (2026-12-13)
+
+The user's report: "line of sight doesn't effect targetting and it should". `N3Msg_GetCloseTarget`'s list is not every character near: it is filled by a `TargetSelector_t` (Gamecode FUN_10023dbd), a worker the playfield's locality query calls for each vehicle within 100 m (0x10156eb0). Its callback (FUN_10025d12, the vtable's second slot at 0x1015845c) takes a body that is a character (type 50000) and asks `n3Playfield_t::LineOfSight` from 1.6 (0x10158454) over one's own place to 1.6 over the character's, with no zone given (-1); only a character it sees goes into the list. So Tab, Shift+Tab and the two friendly keys pass over what stands behind a wall, a hill or a shut door, and in a dungeon over what is in a room the own one has no open door to. The current target is not asked: `N3Msg_GetCloseTarget` looks it up by itself for its distance, and its place in the list is the end when the selector did not keep it (FUN_10023f8c).
+
+The client's list was every living character in play. Now `combat::in_sight` keeps those in reach that `camera::playfield_line_of_sight` sees, the same playfield test a special attack's and a nano's line of sight use, and puts an unseen current target last. `MAO_COMBAT_LOG`'s line for the key says how many of the known characters were in sight. Test `combat::tests::tab_passes_over_what_is_out_of_sight`.
+
+The mouse was already held to it another way: its line ends at the first wall or ground it meets ("The line", above), so what stands behind is not on it.
+
 ### Creatures after a target stop 4 m short (NPC-017)
 
 When the server sets a creature after a target (FollowTarget), the original's vehicle aims for the target's place less 4 m along the way and stands once within 4 m, measured in three dimensions (FUN_100706ce, DAT_10161ad0 / DAT_10161ad8). The client now does the same; it stopped 1.5 m short before. A running creature's speed is the characters' rule (FUN_1006f9eb) over its RunSpeed as the server last told it, by its announcement or a later Stat. The speed the client used to learn from two paths in a row is gone.

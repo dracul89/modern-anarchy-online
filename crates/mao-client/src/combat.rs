@@ -38,6 +38,30 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
+/// How far over its place a character's eyes are for a line of sight (Gamecode 0x10158454).
+pub const EYES: f32 = 1.6;
+
+/// The characters `N3Msg_GetCloseTarget` chooses among. Its list is made by a `TargetSelector_t` (Gamecode FUN_10023dbd),
+/// which the playfield hands every character within [`TARGET_RADIUS`] of one's own (FUN_10025d12) and which keeps
+/// those `n3Playfield_t::LineOfSight` sees from [`EYES`] over one's own place to [`EYES`] over theirs: a monster behind a
+/// wall, a hill or a shut door is not stepped to. The current target is looked up by itself for its distance, seen or
+/// not; where the selector did not keep it, its place in the list is the end (FUN_10023f8c finds none), which is where
+/// it is put here.
+pub fn in_sight(own: [f32; 3], current: Option<u32>, list: Vec<Candidate>, sight: &dyn Fn([f32; 3], [f32; 3]) -> bool) -> Vec<Candidate> {
+    let eyes = |p: [f32; 3]| [p[0], p[1] + EYES, p[2]];
+    let mut unseen = None;
+    let mut kept = Vec::with_capacity(list.len());
+    for c in list {
+        if distance(c.position, own) <= TARGET_RADIUS && sight(eyes(own), eyes(c.position)) {
+            kept.push(c);
+        } else if Some(c.id) == current {
+            unseen = Some(c);
+        }
+    }
+    kept.extend(unseen);
+    kept
+}
+
 /// `N3Msg_GetCloseTarget(current, next, friendly)`: among the characters within [`TARGET_RADIUS`] (in the list's order,
 /// neither oneself nor the current target) of the wanted kind, the one whose distance is the least (`next`) or the most
 /// (not `next`) past the current target's, the nearer ones wrapped round by [`WRAP`]; none when there is none.
@@ -687,6 +711,32 @@ mod tests {
         // the friendly keys: the guard only
         assert_eq!(close_target(own, 1, None, &list, true, true), Some(4));
         assert_eq!(close_target(own, 1, Some(4), &list, true, true), None);
+    }
+
+    /// The keys step only to characters in sight (`TargetSelector_t`); the target one has keeps its distance for the
+    /// stepping when it is out of sight itself.
+    #[test]
+    fn tab_passes_over_what_is_out_of_sight() {
+        // (a wall across x = 8, as high as the eyes and no higher: what stands past it is hidden, eyes to eyes)
+        let wall = |a: [f32; 3], b: [f32; 3]| {
+            assert_eq!((a[1], b[1]), (EYES, EYES), "from the eyes to the eyes");
+            (a[0] < 8.0) == (b[0] < 8.0)
+        };
+        let list = vec![at(1, 10.0, 3), at(2, 5.0, 3), at(3, 20.0, 3), at(6, 6.0, 3), at(5, 150.0, 3)];
+        let own = [0.0; 3];
+        let seen = in_sight(own, None, list.clone(), &wall);
+        assert_eq!(seen.iter().map(|c| c.id).collect::<Vec<_>>(), [2, 6]);
+        assert_eq!(close_target(own, 1, None, &seen, true, false), Some(2));
+        assert_eq!(close_target(own, 1, Some(2), &seen, true, false), Some(6));
+        assert_eq!(close_target(own, 1, Some(6), &seen, true, false), Some(2));
+        // (the target is behind the wall: it stays, last, for its distance; the step from 10 m is to the nearest)
+        let seen = in_sight(own, Some(1), list.clone(), &wall);
+        assert_eq!(seen.iter().map(|c| c.id).collect::<Vec<_>>(), [2, 6, 1]);
+        assert_eq!(close_target(own, 1, Some(1), &seen, true, false), Some(2));
+        assert_eq!(close_target(own, 1, Some(1), &seen, false, false), Some(6));
+        // (nothing in the way: all within the radius)
+        let seen = in_sight(own, None, list, &|_, _| true);
+        assert_eq!(seen.iter().map(|c| c.id).collect::<Vec<_>>(), [1, 2, 3, 6]);
     }
 
     /// TGT-005: a team mate of another side, and one's own pet, are friends for the targeting keys.
