@@ -6,6 +6,17 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Item tips
+
+- An item's tip now says what you are short of to put it on or use it. Under the requirements, "Missing to wear",
+  "Missing to wield" or "Missing to use" lists each requirement you do not meet, in red, with your own value and
+  how far short it is: "Computer Literacy from 76 (you have 60, 16 short)". An item you can wear shows nothing
+  new. Where either of two things would do, they are named together with "or".
+- The values are the ones your Skills window shows, with what your worn items, perks and running nano programs
+  add.
+- This is the client's own addition and can be turned off: "An item's tip names what you are short of to wear,
+  wield or use it" in the options' Interface part (`missing_in_tips` in the settings file).
+
 ### Pointing at things in the world
 
 - A character can be pointed at and clicked by its head, helmet, shoulder pads, backpack and the weapons in its

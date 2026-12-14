@@ -426,6 +426,27 @@ pub fn set_reader(stats: &std::collections::BTreeMap<u32, i64>) {
     });
 }
 
+thread_local! {
+    /// The perks the character owns, once the perk list has come ([`set_reader_perks`]).
+    static READER_PERKS: std::cell::RefCell<Option<Vec<u32>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Keeps the character's perks beside its stats, for what an item's tip says is missing (`missing::Reader`): told
+/// once a frame.
+pub fn set_reader_perks(perks: &[u32]) {
+    READER_PERKS.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.as_deref() != Some(perks) {
+            *r = Some(perks.to_vec());
+        }
+    });
+}
+
+/// Something done with the character's perks ([`set_reader_perks`]); `None` while they have not been told.
+pub fn with_reader_perks<R>(f: impl FnOnce(Option<&[u32]>) -> R) -> R {
+    READER_PERKS.with(|r| f(r.borrow().as_deref()))
+}
+
 /// Something done with the character's stats ([`set_reader`]).
 pub fn with_reader<R>(f: impl FnOnce(&std::collections::BTreeMap<u32, i64>) -> R) -> R {
     READER.with(|r| f(&r.borrow()))

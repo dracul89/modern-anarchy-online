@@ -10294,3 +10294,62 @@ capture has a tower destroyed, so that the server announces it with those progra
 
 Left: effect kind 2015 (`_GfxControlNotum_t`, three templates with empty payloads; nothing ties it to towers but
 its name), trading with a tower, the rest of the item-on-target branch.
+
+## Item tips: what is missing to wear, wield or use (2026-12-14)
+
+**This client's own addition**, from the user's "modern client" list of 2026-11-28 ("tooltips that say what is
+missing to equip an item"; chosen 2026-12-14). The original's tip writes the item's requirements
+(`gui::criteria`, GUI.dll FUN_10042193 -> FUN_10038f6b) and nothing of the reader's own numbers; the refusal
+comes with the try, one line a failed comparison ("Your Computer Literacy is required to be at least 76!",
+`requirements::Told`). Nothing of the original's was changed: the info view's page (a shift-click, Look At) is as
+it was.
+
+**What a tip gets** (`gui::iteminfo`'s `Ctx::missing`, placed where the page has its requirements, also on the
+general and the implant pages, whose tips leave the requirements themselves out):
+
+- the requirements the item's own check would judge for putting it on: the **wield** requirements (action 8) for
+  an item of the weapons' page (item class 1: weapons, belts, NCU memory, utilities, HUDs) and the **wear**
+  requirements (action 6) for every other, as `DummyItemBase_t`'s check picks them (Gamecode FUN_100498ed;
+  `World::wear_refusal`);
+- the **use** requirements (action 3, FUN_10081767; `World::use_refusal`): a nano crystal's, a stim's;
+- under "Missing to wear:", "Missing to wield:" or "Missing to use:" a red line (`CCRed`, the colour the nano
+  page gives a cost above one's nano) for each requirement that fails: the requirement as the page writes it
+  (`gui::criteria::convert`) and, for a comparison written as a stat's name and a number
+  (`gui::criteria::plain`), the reader's own value, with how much more is wanted for a "from". The lines come in
+  the page's order.
+
+**How it is judged** (`missing.rs`). The requirements are a postfix list. Each comparison is judged by itself
+with the evaluator's own rules (`requirements::evaluate` on a list of one), and the failures are kept as the
+logic joins them: each failed side of an "and" on a line of its own, the two sides of a failed "or" on one line
+joined by "or" (an "and" inside a choice in brackets), a "not" over a comparison that holds as "not ...". What
+is left on the stack at the end is all wanted, as the evaluator has it. Only what is **surely** short is named:
+
+- a comparison the client cannot judge (an item in a place, a running nano, a team, a time: the evaluator's
+  `Unknown`) is passed over, and so is a choice with such a side;
+- so is a comparison read from someone else (after "On Target", a secondary item); "On User" is the reader;
+- a stat that is not among the shown stats is one the server has told nothing of: not known (the game's own check
+  reads 0 there, `World::use_untold`); the weapons in hand (stats 274 and 690) are the client's own count and are
+  not judged in a tip;
+- perks are judged once the perk list has come (`gear::set_reader_perks`);
+- a tip drawn before the character's stats (no ability above 0) says nothing.
+
+The values are the shown stats the windows have (`hud.stats`: `derived::shown`), the ones the evaluator reads
+for all but a handful of stats it reads stored (`derived::judged_one`), none of them a skill. They are this
+client's own sum: a part it does not count would name as short what the server takes; the Skills window shows
+the same number, so the two can be compared. An item that is worn is judged like any other: its own effects are
+in the values, so its lines appear only when it could not be put back on as the character stands.
+
+**The setting.** `missing_in_tips` in the settings file's `[interface]` part, on by default; the options'
+Interface part has the tick box "An item's tip names what you are short of to wear, wield or use it".
+
+**Where.** Every item tip comes through `gear::tip`: the inventory and the wear pages, the inspect window (another
+player's items, judged of the reader), and the container windows (bags, corpses, the bank).
+
+**Not done:** the nano programs' tips (what is short to run a program), a shop's stock (its lists have no item
+tip), a swap judged without the item that would come off (the right click's own check does that, `INV-084`), the
+social page's shorter rule (a tip does not know where the item will go).
+
+Pictures: `MAO_UI_PREVIEW=gear MAO_ENTRIES=<slot low high ql lines> MAO_COMPARE=<stat stored shown lines>
+MAO_HOVER=<x,y>` (the stat file must have an ability, stats 16 to 21). Tests: `missing::tests` (three) and, on
+the game's data, `gui::iteminfo::tests::a_tip_names_what_is_missing_to_wear_a_real_item`. Not tried in a live
+game.

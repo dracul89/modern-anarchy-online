@@ -1412,6 +1412,8 @@ impl Ui {
             chat_window.away_input(&ctx, auto_afk, game_master);
             // (the character's stats, for the tips of the windows that are not handed them)
             crate::gear::set_reader(&hud.stats);
+            crate::gear::set_reader_perks(&hud.perk_state.owned);
+            crate::missing::set_enabled(settings.missing_in_tips);
             // (a stack being split by the mouse: its count follows the mouse, before the windows look)
             crate::gear::count_frame(&ctx);
             // (the macros pressed and the running script's next line, carried out as if typed)
@@ -2391,6 +2393,8 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
         let output = ctx.run_ui(raw, |ui| {
             let ctx = ui.ctx().clone();
             crate::gear::set_reader(&hud.stats);
+            crate::gear::set_reader_perks(&hud.perk_state.owned);
+            crate::missing::set_enabled(settings.missing_in_tips);
             crate::gear::count_frame(&ctx);
             hud_layer(&ctx, hud, project, 60.0, settings.mode, &palette);
             crate::gamepad::draw(&ctx, &palette, &hud.pad);
@@ -3530,6 +3534,7 @@ fn options_window(ctx: &egui::Context, open: &mut bool, rebinding: &mut Option<A
         crate::chrome::checkbox(ui, palette, &mut settings.perf_overlay, "Show performance: frame rate, processor, memory and graphics card (/perf)");
         crate::chrome::checkbox(ui, palette, &mut settings.auto_loot, "Take everything from a corpse as soon as it opens");
         crate::chrome::checkbox(ui, palette, &mut settings.own_map, "The round corner map and its overlay (O); the square map window is in the Map menu either way");
+        crate::chrome::checkbox(ui, palette, &mut settings.missing_in_tips, "An item's tip names what you are short of to wear, wield or use it");
         crate::chrome::checkbox(ui, palette, &mut settings.smart_hotbar, "Smart hotbars (this client's own: priority lists, queued presses) instead of the original's shortcut bars");
         if !settings.smart_hotbar {
             ui.horizontal(|ui| {

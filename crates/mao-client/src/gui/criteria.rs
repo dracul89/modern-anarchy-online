@@ -309,6 +309,14 @@ pub fn convert(c: &Criterion) -> String {
     generic(&stat_name(stat), value, op)
 }
 
+/// Whether [`convert`] writes the criterion as a stat's name, the operator's word and the value ([`generic`]), with no
+/// text of its own for the operator or the stat: then the value is a number that can be set beside the reader's own
+/// (`missing::lines`).
+pub fn plain(c: &Criterion) -> bool {
+    let stat = c.0;
+    stat != 0 && !matches!(stat, 60 | 368 | 33 | 4 | 0x3b) && by_operator(c).is_none() && by_stat(c).is_none()
+}
+
 /// The stat criteria's words (0x1001f9a6 on): the name, the operator's word and the value.
 fn generic(name: &str, value: i32, op: u32) -> String {
     let mut s = name.to_string();
