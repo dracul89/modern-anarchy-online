@@ -3669,11 +3669,12 @@ impl ApplicationHandler for App {
                         let weather = self.settings.modern_storms.then_some(&self.environment.weather);
                         w.scene.plant_wind = Some(self.sway.advance(&self.wind, weather, frame_time));
                     }
-                    // (the client's own confetti parades: in the cities on their days, outdoors and out of the water, or held
-                    // by `/fxscript confetti`; `confetti.rs`)
+                    // (the client's own confetti parades: in the cities on their days, and for ten minutes in the cities of the
+                    // side that took a tower base [`victory.rs`], outdoors and out of the water, or held by `/fxscript
+                    // confetti`; `confetti.rs`)
                     {
                         let eye = w.camera.eye();
-                        let wanted = crate::confetti::held() || (self.settings.modern_confetti && self.confetti.calendar(self.hud.playfield));
+                        let wanted = crate::confetti::held() || (self.settings.modern_confetti && (self.confetti.calendar(self.hud.playfield) || crate::victory::celebrating(self.hud.playfield)));
                         let on = wanted && self.ground.is_some() && water_medium(eye).is_none();
                         if on || self.confetti.active() {
                             let forward = (w.camera.target - eye).normalize_or_zero();
@@ -4204,6 +4205,7 @@ impl ApplicationHandler for App {
                                 }
                                 Some(crate::fxtest::Test::Weather(v)) => crate::precipitation::hold(v),
                                 Some(crate::fxtest::Test::Confetti(on)) => crate::confetti::hold(on),
+                                Some(crate::fxtest::Test::Victory(side)) => crate::victory::hold(side),
                                 Some(crate::fxtest::Test::List) => {}
                                 None => crate::net::fxs_command(line),
                             },

@@ -6,6 +6,19 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Confetti after a tower victory
+
+When an organization takes a tower base, confetti and ticker tape now fall for ten minutes over the cities of the
+winning side: Old Athen, West Athens and Tir for the clans, Newland City and Borealis for the neutrals, Omni-1 and Rome
+for Omni-Tek. Whoever stands outdoors in one of those cities sees it, of whatever side. Another victory of the same side
+starts the ten minutes anew.
+
+The client hears of a victory from the chat's tower channels ("Tower Battle Outcome" and "All Towers"), so it knows only
+the victories won while you are in the game. A base that is lost with no attack heard before it celebrates nobody.
+
+It follows the "Confetti parades" setting (Original: nothing falls). To see it without waiting for a war:
+`/fxscript victory clan` (or `neutral`, `omni`), and `/fxscript victory off` to stop it.
+
 ### All bags in one window
 
 - A new window, "All bags", shows everything you carry at once: the inventory and every backpack in it, each

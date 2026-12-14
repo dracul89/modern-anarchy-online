@@ -170,6 +170,7 @@ mod battlestation;
 mod laser;
 mod towerbuild;
 mod vehicles;
+mod victory;
 mod visualflags;
 mod teleport;
 mod pets;

@@ -5,7 +5,8 @@
 //! - **When**: in the cities ([`CITIES`]) on New Year's Day and on the game's anniversary (27 June, the day it opened in
 //!   2001), the first five minutes of every hour by the computer's clock, and the first quarter of an hour of New Year's
 //!   Day; or whenever `/fxscript confetti` holds it ([`hold`]). Outdoors only, and not under water. It thickens over a
-//!   few seconds and thins out the same way.
+//!   few seconds and thins out the same way. Also for ten minutes in the cities of the side that took a tower base
+//!   (`victory.rs`).
 //! - **Confetti**: thousands of small pieces of paper in bright colours round the eye, each tumbling about its own
 //!   axis as it flutters down, so it flashes light and dark as it turns; some are foil (gold and silver) and glint when
 //!   they turn to the sun. Far off they are a glittering haze.

@@ -2309,3 +2309,19 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **2** Click a bag's heading: its window opens (a bag opened before, one closed by hand, one only looked into by the button, one after a zoning); click "Inventory": the inventory's window
 - [ ] **3** With many full bags the window scrolls smoothly and the frame rate does not drop while it is up
 - [ ] **3** Move a backpack to another place of the inventory with the window up: its group says "not looked into" until the bag is opened or looked into again
+
+## Confetti after a tower victory (2026-12-14)
+
+Checked offline only, by unit tests of the three lines and of the ten minutes (`victory.rs`). No capture holds a tower
+outcome line: the two lines of text.mdb are read as their format strings stand there, the line that names both sides
+("... The attackers won!!") as the players' chat programs match it. The first thing to check live is that the lines
+come as the reader expects them.
+
+- [ ] **1** `/fxscript victory clan` in Old Athen, West Athens or Tir, outdoors: confetti thickens over a few seconds and falls; in Newland City or Omni-1 at the same time nothing falls; `/fxscript victory off` thins it out
+- [ ] **1** `/fxscript victory omni` (Omni-1, Rome) and `/fxscript victory neutral` (Newland City, Borealis) likewise
+- [ ] **1** A real tower victory while in the winners' city: the line in "Tower Battle Outcome", then confetti for ten minutes; note the line's exact words if nothing falls
+- [ ] **2** A base lost with only the "Notum Wars Update" line: confetti in the cities of the side whose attack line ("All Towers") came before it
+- [ ] **2** Zone into a winners' city within the ten minutes: it falls there; it ends ten minutes after the line, not after the arrival
+- [ ] **2** Indoors (a shop, the subway) and under water nothing falls; back outside it falls again
+- [ ] **2** Confetti parades: Original (`/setoption confetti original`): no victory confetti
+- [ ] **3** A player's line with the same words in another channel starts nothing
