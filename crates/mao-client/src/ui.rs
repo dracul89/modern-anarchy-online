@@ -1603,6 +1603,9 @@ impl Ui {
                     info_view.show_url(&url);
                 }
                 requests.feedback.append(&mut window.feedback);
+                for line in window.told.drain(..) {
+                    chat_window.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, line));
+                }
                 for link in window.references.drain(..) {
                     chat_window.add_text(&link);
                 }
@@ -1975,6 +1978,9 @@ impl Ui {
                 requests.item_joins.extend(events.joins);
                 requests.item_splits.extend(events.splits);
                 requests.feedback.extend(events.feedback);
+                for line in events.told {
+                    chat_window.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, line));
+                }
                 // (a bag's use opens its window; the use of a bag whose window is up closes that window instead, and
                 // of one whose window was closed here shows it again: nothing is sent for either, the client knows
                 // what is in a bag it has opened. Worn or carried alike. Where the original closes a backpack on its

@@ -10353,3 +10353,55 @@ Pictures: `MAO_UI_PREVIEW=gear MAO_ENTRIES=<slot low high ql lines> MAO_COMPARE=
 MAO_HOVER=<x,y>` (the stat file must have an ability, stats 16 to 21). Tests: `missing::tests` (three) and, on
 the game's data, `gui::iteminfo::tests::a_tip_names_what_is_missing_to_wear_a_real_item`. Not tried in a live
 game.
+
+## Tidying a container: "By Kind" and "Join stacks" (2026-12-14)
+
+**This client's own additions** (`tidy.rs`), from the user's "modern client" list of 2026-11-28 ("inventory
+comfort"; "Sort and tidy" chosen 2026-12-14).
+
+**What was there already, from the original.** An item window's menu has `AutoArrange` (GUI.dll FUN_10041637;
+`loot::arrange_menu`): "Don't Auto Arrange", "Unsorted", "By Name", "By Count", "By Quality" and "Sort
+Ascending". The order is the client's own matter: an item's cell is kept in the container's file
+(`item_position_map`; `places.rs`) and nothing is sent when it changes. Two stacks become one only by hand, one
+let go on the other: `N3Msg_JoinItems` (Gamecode 0x1001bb2a, `CharacterAction` 0x35), for two items that both
+stack, of the same low and high template and quality, no more than 50000 together (`places::joins`); the stack
+in hand goes into the other when the server answers with the same action.
+
+**"By Kind"**, an entry of that sub-menu after the columns' (key `by:100`), in every window that has the
+sub-menu from `loot::arrange_menu`: the inventory, backpacks, the bank, corpses and chests. The rows carry one
+more sort key (`tidy::KIND_COLUMN`, 100: `tidy::kind_key`, the kind, then the name without its case, then the
+quality), which is no column of the list: `multilist::set_sort` takes a key from `KEY_ONLY` (100) on without a
+column. "Sort Ascending" turns it round as it does a column's order, and it is kept as the other orders are
+(`InventoryGridSort` and the containers' `...GridSort`, as 201 and 202). The kinds (`tidy::kind`,
+`GearItem::kind`, worked out in `gear::from_entries`):
+
+| | kind | how it is known |
+|---|---|---|
+| 0 | weapons | item class 1 (stat 76) with a hand among its places (stat 298, places 6 and 8) |
+| 1 | armour | item class 2 |
+| 2 | implants | item class 3, and 5 (spirits) |
+| 3 | weapon-page items | item class 1 with other places: belts, NCU memory, utilities, HUDs |
+| 4 | nano crystals | no such class, and its use list (0) has the upload spell 0xcf1b (as `iteminfo`'s `crystal_nano`) |
+| 5 | bags | the entry is a container (`Entry::is_bag`); a backpack's template is armour for the back |
+| 6 | the rest | |
+
+**"Join stacks"**, an entry of the inventory's menu (after "Bag rules") and of one's own backpack's (after
+"Rename"); dead while it runs. `tidy::Joiner` takes the container's items each frame (without a locked item and
+the one in hand), finds the first stack by place that another joins (`tidy::next_join`) and asks it of the
+server exactly as the hand's drop does: the inventory's `Events::joins` (`n3::join_items` with `(0x68, place)`)
+and a backpack's `Take::Join` (`(0x6b, handle << 16 | place)`). The next pair is asked only when the one that
+went away is gone from the items, that is when the server has answered; an item in hand or another request of
+the same frame waits. With no answer for three seconds (`tidy::ANSWER`) it stops. The end is said as a System
+line in the chat: "No stacks to join.", "Joined two stacks into one.", "Joined stacks N times.", or that it
+stopped. Not in the bank (its window joins no stacks by hand either) nor in another's container.
+
+**Not done:** the rest of "inventory comfort" (one view over all bags, filters); joining across containers (the
+game joins only within one); a step that fills the gaps left by joined stacks in a hand-placed grid (the cells
+stay as they are: "By Kind" or another order closes them).
+
+Pictures: `MAO_UI_PREVIEW=gear MAO_ENTRIES=<file> MAO_INV_SORT=201` (by kind; 0 for not arranged), with
+`MAO_CLICK=54,84` for the menu. Tests: `tidy::tests` (five, one on the game's data),
+`multilist::tests::a_key_of_the_rows_alone_orders_them`, `loot::tests::the_arrange_menu_follows_the_container`.
+Neither part has been tried in a live game. The joiner sends only the message a hand's join sends: the
+inventory's was taken by the server on 2026-11-13 (a small stack clicked onto a big one), a backpack's has not
+been tried.

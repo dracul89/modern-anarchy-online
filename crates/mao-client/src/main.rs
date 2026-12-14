@@ -181,6 +181,7 @@ mod shortcutbar;
 mod net;
 mod settings;
 mod theme;
+mod tidy;
 mod blobshadow;
 mod camera;
 mod effects;

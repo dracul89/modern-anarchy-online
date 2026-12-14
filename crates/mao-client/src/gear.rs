@@ -42,6 +42,8 @@ pub struct GearItem {
     pub effects: Vec<(u32, i64)>,
     /// What the item needs to be used, worn or wielded, at its quality (`derived::actions`).
     pub actions: Vec<mao_formats::item::Action>,
+    /// The item's kind for this client's order "By Kind" (`tidy::kind`).
+    pub kind: u8,
 }
 
 /// The inventory place of the item in hand (`u32::MAX` for none): other windows (an open bag) take drops from it.
@@ -347,6 +349,8 @@ pub struct GearEvents {
     pub splits: Vec<(u32, u32)>,
     /// Feedback lines to tell (the game's text names).
     pub feedback: Vec<&'static str>,
+    /// Lines of this client's own for the chat (`tidy.rs`).
+    pub told: Vec<String>,
 }
 
 /// How many places the backpack has.
@@ -472,7 +476,11 @@ pub fn from_entries(db: &ResourceDatabase, textures: &crate::Textures, entries: 
                     .or_insert_with(|| textures.get(item::ICON_TYPE, id).map(|t| Arc::new(Icon { id, width: t.width as usize, height: t.height as usize, rgba: t.rgba })))
                     .clone()
             });
+            // (a nano crystal: an item whose use uploads a program, spell 0xcf1b in its use list)
+            let crystal = !e.is_bag() && crate::derived::lists_at(db, e.low_id, e.high_id, e.quality).iter().filter(|(l, _)| *l == 0).flat_map(|(_, spells)| spells).any(|s| s.kind == 0xcf1b);
+            let kind = crate::tidy::kind(template.as_ref().and_then(|t| t.stat(76)).unwrap_or(0) as i32, template.as_ref().and_then(|t| t.stat(298)).unwrap_or(0), e.is_bag(), crystal);
             GearItem {
+                kind,
                 slot: e.slot,
                 item_id: e.low_id,
                 high_id: e.high_id,
@@ -599,7 +607,7 @@ impl GearWindow {
     /// The inventory and wear windows; what was done with the items.
     pub fn show(&mut self, ctx: &egui::Context, open: &mut bool, items: &[GearItem], stats: &std::collections::BTreeMap<u32, i64>, palette: &Palette) -> GearEvents {
         let e = self.windows.show(ctx, open, items, stats, palette, &mut self.textures);
-        GearEvents { moves: e.moves, uses: e.uses, deletes: e.deletes, infos: e.infos, trade_adds: e.trade_adds, combines: e.combines, use_ons: e.use_ons, references: e.references, joins: e.joins, splits: e.splits, feedback: e.feedback }
+        GearEvents { moves: e.moves, uses: e.uses, deletes: e.deletes, infos: e.infos, trade_adds: e.trade_adds, combines: e.combines, use_ons: e.use_ons, references: e.references, joins: e.joins, splits: e.splits, feedback: e.feedback, told: e.told }
     }
 
     /// The inspect window (opened by each new inspection); the info pages and chat links asked for.

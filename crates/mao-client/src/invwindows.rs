@@ -130,6 +130,8 @@ pub struct Events {
     pub splits: Vec<(u32, u32)>,
     /// What the game says of a join or a split it does not make (its texts' names).
     pub feedback: Vec<&'static str>,
+    /// Lines of this client's own for the chat (what a "Join stacks" came to, `tidy.rs`).
+    pub told: Vec<String>,
 }
 
 /// What an entry of an item's menu does ([`ItemWindows::item_menu`]).
@@ -176,6 +178,8 @@ pub struct ItemWindows {
     inv_popup: Option<crate::gui::popup::PopupMenu>,
     /// This client's "Find" in the inventory (`itemfind.rs`): the line over the items and what is looked for.
     inv_find: crate::itemfind::Find,
+    /// This client's "Join stacks" in the inventory (`tidy.rs`), while it runs.
+    inv_joiner: crate::tidy::Joiner,
     /// The height the wear window's tabs and grid took when last drawn docked: its rollup page is that tall
     /// (`rollup::set_fit`), so the five rows are all in view however wide the column makes the squares.
     wear_needs: Option<f32>,
@@ -250,6 +254,8 @@ fn entry(item: &GearItem, textures: &mut HashMap<u32, egui::TextureHandle>, ctx:
             (1, item.name.to_lowercase()),
             (2, format!("{:010}", item.count.max(1))),
             (4, format!("{:010}", item.quality)),
+            // (this client's order "By Kind", `tidy.rs`)
+            (crate::tidy::KIND_COLUMN, crate::tidy::kind_key(item.kind, &item.name, item.quality)),
         ],
         pos,
         // (an item whose use is locked, a stim while First Aid is: faded for the time left, as a locked action is)
@@ -749,8 +755,9 @@ impl ItemWindows {
                 let (arrange_keys, arrange) = crate::loot::arrange_menu(arranged, crate::loot::Arrange::Own);
                 // (this client's own entries, "Find" and "Bag rules", after the view's and before the frame's: `itemfind.rs`,
                 // `bagrules.rs`)
-                self.inv_menu = Some(vec![vec!["list".to_string()], arrange_keys, vec!["find".to_string()], vec!["bagrules".to_string()], vec!["close".to_string()]]);
-                self.inv_popup = Some(crate::chrome::menu_of(ctx, at, vec![Entry::marked(text("ListMode", "As a list"), true, in_list), Entry::submenu(text("AutoArrange", "Order"), !in_list, arrange), Entry::marked("Find".to_string(), true, self.inv_find.open), Entry::text("Bag rules".to_string(), true), Entry::text(crate::chrome::close_entry(), true)]));
+                // (and "Join stacks", `tidy.rs`)
+                self.inv_menu = Some(vec![vec!["list".to_string()], arrange_keys, vec!["find".to_string()], vec!["bagrules".to_string()], vec!["joinstacks".to_string()], vec!["close".to_string()]]);
+                self.inv_popup = Some(crate::chrome::menu_of(ctx, at, vec![Entry::marked(text("ListMode", "As a list"), true, in_list), Entry::submenu(text("AutoArrange", "Order"), !in_list, arrange), Entry::marked("Find".to_string(), true, self.inv_find.open), Entry::text("Bag rules".to_string(), true), Entry::text("Join stacks".to_string(), !self.inv_joiner.active()), Entry::text(crate::chrome::close_entry(), true)]));
             }
             if let Some(crate::chrome::Picked::Entry(path)) = crate::chrome::menu_path(ctx, palette, "inventory-menu", &mut self.inv_popup)
                 && let Some(keys) = self.inv_menu.take()
@@ -763,6 +770,8 @@ impl ItemWindows {
                     self.inv_find.toggle();
                 } else if chosen == "bagrules" {
                     crate::bagrules::ask_open();
+                } else if chosen == "joinstacks" {
+                    self.inv_joiner.start();
                 } else if chosen == "close" {
                     crate::chrome::close_next("Inventory");
                 } else if let Some(new) = crate::loot::arrange_choice(chosen, arranged) {
@@ -782,6 +791,18 @@ impl ItemWindows {
             }
         }
         *open = is_open;
+        // (this client's "Join stacks", `tidy.rs`: the inventory's stacks that join, a pair at a time, each asked of
+        // the server as a stack let go on another is (`events.joins`); a locked item and the one in hand are let be.
+        // It goes on with the window shut.)
+        if self.inv_joiner.active() {
+            let stacks: Vec<crate::places::Stack> = pack.iter().filter(|i| !crate::gear::locked(i.slot) && dragged != Some(i.slot)).map(|i| stack(i)).collect();
+            let step = self.inv_joiner.step(&stacks, dragged.is_some() || !events.joins.is_empty(), std::time::Instant::now());
+            if let crate::tidy::Step::Send(onto, held) = step {
+                events.joins.push((onto, held));
+            }
+            events.told.extend(crate::tidy::said(step));
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
 
         // The wear window.
         if self.wear_open {

@@ -1214,10 +1214,14 @@ pub fn fit_column(tree: &mut Tree, id: Id, column: i32) {
     }
 }
 
-/// `SetListSortColumn`: only a sortable column; the rows sorted at once.
+/// From this number on a sort "column" is a key of the rows alone, with no column of the list (this client's own
+/// orders: `tidy::KIND_COLUMN`).
+pub const KEY_ONLY: i32 = 100;
+
+/// `SetListSortColumn`: only a sortable column (or a key of the rows alone, [`KEY_ONLY`]); the rows sorted at once.
 pub fn set_sort(tree: &mut Tree, id: Id, column: i32, order: i32) {
     let cols = columns(tree, id);
-    if !cols.iter().any(|c| c.id == column && c.flags & SORTABLE != 0) {
+    if column < KEY_ONLY && !cols.iter().any(|c| c.id == column && c.flags & SORTABLE != 0) {
         return;
     }
     if let Some(l) = tree.control_mut::<MultiList>(id) {
@@ -1684,6 +1688,24 @@ mod tests {
         tree.signals.push((header, Signal::ColumnResized(1, 2.0)));
         take_signals(&mut tree);
         assert_eq!(columns(&tree, id)[1].width, 5.0);
+    }
+
+    #[test]
+    fn a_key_of_the_rows_alone_orders_them() {
+        // (this client's order by kind, `tidy.rs`: a key from `KEY_ONLY` on needs no column; a column's number
+        // without a sortable column is still refused)
+        let mut tree = Tree::default();
+        let id = create(&mut tree, "list");
+        add_column(&mut tree, id, 1, "Name", 96.0, 0xe);
+        let row = |id: i64, name: &str, kind: u8| Item { keys: vec![(1, name.into()), (crate::tidy::KIND_COLUMN, crate::tidy::kind_key(kind, name, 1))], ..item(id, name) };
+        set_items(&mut tree, id, vec![row(1, "rock", crate::tidy::OTHER), row(2, "sword", crate::tidy::WEAPON), row(3, "boots", crate::tidy::ARMOUR), row(4, "axe", crate::tidy::WEAPON)]);
+        set_sort(&mut tree, id, 7, 0);
+        assert_eq!(sort_state(&tree, id), (1, 0));
+        set_sort(&mut tree, id, crate::tidy::KIND_COLUMN, 0);
+        assert_eq!(sort_state(&tree, id), (crate::tidy::KIND_COLUMN, 0));
+        assert_eq!(items(&tree, id).iter().map(|i| i.id).collect::<Vec<_>>(), [4, 2, 3, 1]);
+        set_sort(&mut tree, id, crate::tidy::KIND_COLUMN, 1);
+        assert_eq!(items(&tree, id).iter().map(|i| i.id).collect::<Vec<_>>(), [1, 3, 2, 4]);
     }
 
     #[test]

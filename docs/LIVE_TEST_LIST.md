@@ -2285,3 +2285,15 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **2** The tips of items in a bag, in a corpse, in the bank and on another player (the inspect window) have the lines too, judged of your own character
 - [ ] **3** Untick "An item's tip names what you are short of to wear, wield or use it" in the options' Interface part: the lines are gone at once; the setting is kept over a restart
 - [ ] **3** Shift-click an item: the info window's page has no "Missing" lines
+
+## Tidying the inventory: By Kind, Join stacks (2026-12-14)
+
+- [ ] **1** With several split stacks of one item in the inventory (ammunition, stims at one quality): the inventory's menu, "Join stacks": the stacks become one within a second or two, one pair after another, and the chat says how many were joined
+- [ ] **1** The same in an open backpack of one's own (its menu, after Rename)
+- [ ] **1** Stacks of one item at different qualities, and two full stacks that would pass 50000 together: left as they are; with nothing to join the chat says "No stacks to join."
+- [ ] **1** After a join the server agrees: zone or relog, and the stacks are still joined with the right counts
+- [ ] **2** "Join stacks" with an item in hand: nothing happens until the item is put down, then it runs
+- [ ] **2** Inventory menu, Auto arrange, "By Kind": weapons first, then armour, implants, belts and NCU memory and HUD items, nano crystals, bags, the rest; each group by name; "Sort Ascending" turns it round; the choice is kept over a restart
+- [ ] **2** "By Kind" in a backpack, the bank and a corpse's window
+- [ ] **2** After "By Kind", "Don't Auto Arrange": the items stay where the order had them and can be moved by hand again
+- [ ] **3** "Join stacks" while the game is slow to answer (a busy zone): it finishes or says it stopped; it never joins the wrong items

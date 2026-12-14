@@ -6,6 +6,16 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Tidying the inventory
+
+- "Join stacks" in the menu of the inventory and of your own backpacks (the "i" at the window's title) makes one
+  stack of every two that would join by hand: the same item at the same quality, up to what a stack holds. They
+  are joined one pair at a time, as fast as the game answers, and a line in the chat says how many were joined.
+- The menu's Auto arrange has a new order, "By Kind": weapons, armour, implants, belts and other weapon-page
+  items, nano crystals, bags, then everything else, each by name and quality. Like the original's orders by
+  name, count and quality it only changes where the items are drawn; nothing is sent to the game. It is offered
+  in the inventory, backpacks, the bank and other containers.
+
 ### Item tips
 
 - An item's tip now says what you are short of to put it on or use it. Under the requirements, "Missing to wear",
