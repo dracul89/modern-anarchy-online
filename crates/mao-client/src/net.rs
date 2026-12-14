@@ -11631,13 +11631,25 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         Some(crate::combat::Candidate { id: *id, position: state.entities.get(id)?.0, side: i.side, mate: state.close_target_mate(*id, i.is_player()) })
                     })
                     .collect();
+                // Only those in sight (`TargetSelector_t`, FUN_10025d12): the playfield as the special attack's line of
+                // sight asks it (`camera::playfield_line_of_sight`).
+                let known = list.len();
+                let list = {
+                    let sight_terrain = terrain.clone().map(|t| (t, offset));
+                    let sight_ground = zones.clone().map(|z| crate::vehicle::Ground { zones: z, terrain: terrain.clone().map(|t| {
+                        let s = t.height_scale;
+                        (t, s)
+                    }), offset });
+                    let sight = |a: [f32; 3], b: [f32; 3]| crate::camera::playfield_line_of_sight(sight_ground.as_ref(), sight_terrain.as_ref(), Some(&*collision), interior.as_deref(), &rooms_shown, None, a, b);
+                    crate::combat::in_sight(position, target, list, &sight)
+                };
                 let own_side = state.stats.get(&33).copied().unwrap_or(0) as u8;
                 if std::env::var_os("MAO_COMBAT_LOG").is_some() {
                     eprintln!("combat: command {slot}: count {count}, {presses} presses");
                 }
                 let picked = crate::combat::close_target(position, own_side, target, &list, slot % 2 == 0, slot >= 2);
                 if std::env::var_os("MAO_COMBAT_LOG").is_some() {
-                    eprintln!("combat: tab key {slot}: own side {own_side}, {} characters, from {target:?} to {picked:?} {:?}", list.len(), picked.and_then(|p| state.names.get(&p).map(|n| n.0.clone())));
+                    eprintln!("combat: tab key {slot}: own side {own_side}, {} characters in sight of {known}, from {target:?} to {picked:?} {:?}", list.len(), picked.and_then(|p| state.names.get(&p).map(|n| n.0.clone())));
                 }
                 let Some(id) = picked else { continue };
                 target = Some(id);

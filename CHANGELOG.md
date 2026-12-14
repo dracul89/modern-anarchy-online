@@ -14,6 +14,8 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
   the leaf is clicked where it is now. Doors and machines that move are clicked where they are drawn.
 - With the original's "bounding box targeting" option off, a character is clicked by its body's own shape and not
   by the box round it.
+- Tab and the other targeting keys step only to characters you have a line of sight to, as in the original: a
+  monster behind a wall, a hill or a shut mission door is passed over until you can see it.
 
 ### Looking for team
 
