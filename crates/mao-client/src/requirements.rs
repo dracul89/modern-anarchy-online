@@ -123,6 +123,128 @@ pub trait Context {
         let _ = character;
         None
     }
+    /// The district the character stands in has land control: its playfield has district data for its zone whose
+    /// `GetLandControlMaxLevel` (`DistrictData_t` +0x48) is above 0 (operator 0x78).
+    fn land_control(&self, character: Holder) -> Option<bool> {
+        let _ = character;
+        None
+    }
+    /// The character's inventory names an item in use (its +0x190 finds an item, FUN_1004aba5: an item's action sets
+    /// it to the item before the action's check, FUN_10087cf0, and the use check clears it when it fails,
+    /// FUN_10081767: operators 0x50 and 0x53). [`InUse`] answers it for a check of an item's use.
+    fn item_in_use(&self, character: Holder) -> Option<bool> {
+        let _ = character;
+        None
+    }
+    /// `LandControlClient_t` +0x10 for the character (FUN_10129a4e): 0x28 without the playfield's district data for
+    /// its zone or its fight mode handler, 8 where the district's fight mode (FUN_1011fddd) is 1, else 0 (operator
+    /// 0x53's line).
+    fn shield_result(&self, character: Holder) -> Option<u32> {
+        let _ = character;
+        None
+    }
+}
+
+/// A context for the check of an item's use: the one it wraps, with the item in use ([`Context::item_in_use`]).
+pub struct InUse<'a>(pub &'a dyn Context);
+
+impl Context for InUse<'_> {
+    fn stat(&self, holder: Holder, stat: u32) -> Option<i64> {
+        self.0.stat(holder, stat)
+    }
+    fn is_own(&self, holder: Holder) -> bool {
+        self.0.is_own(holder)
+    }
+    fn pick(&self, holder: Holder, which: i32) -> Option<Option<Holder>> {
+        self.0.pick(holder, which)
+    }
+    fn caster(&self) -> Option<Holder> {
+        self.0.caster()
+    }
+    fn flying(&self, character: Holder) -> Option<bool> {
+        self.0.flying(character)
+    }
+    fn flying_forbidden(&self, character: Holder) -> Option<bool> {
+        self.0.flying_forbidden(character)
+    }
+    fn has_perk(&self, character: Holder, perk: u32) -> Option<bool> {
+        self.0.has_perk(character, perk)
+    }
+    fn server_time(&self) -> Option<u32> {
+        self.0.server_time()
+    }
+    fn wears(&self, character: Holder, template: u32, page: u32) -> Option<bool> {
+        self.0.wears(character, template, page)
+    }
+    fn knows_nano(&self, character: Holder, nano: u32) -> Option<bool> {
+        self.0.knows_nano(character, nano)
+    }
+    fn runs_nano(&self, character: Holder, nano: u32) -> Option<bool> {
+        self.0.runs_nano(character, nano)
+    }
+    fn runs_strain(&self, character: Holder, strain: u32) -> Option<bool> {
+        self.0.runs_strain(character, strain)
+    }
+    fn perk_locked(&self, character: Holder, lock: u32) -> Option<bool> {
+        self.0.perk_locked(character, lock)
+    }
+    fn free_places(&self, character: Holder) -> Option<i64> {
+        self.0.free_places(character)
+    }
+    fn land_control(&self, character: Holder) -> Option<bool> {
+        self.0.land_control(character)
+    }
+    fn item_in_use(&self, _: Holder) -> Option<bool> {
+        Some(true)
+    }
+    fn shield_result(&self, character: Holder) -> Option<u32> {
+        self.0.shield_result(character)
+    }
+}
+
+/// `LandControl_t` +8 (Gamecode FUN_10129acc): the name, in text category 0x1fb, of what a shield disabler's check
+/// found ([`Context::shield_result`], or the server's flags).
+pub fn shield_text(result: u32) -> &'static str {
+    match result {
+        0 => "DS_disabled",
+        r if r & 0x20 != 0 => "DS_DataError",
+        r if r & 0x10 != 0 => "DS_OtherOrg",
+        r if r & 2 != 0 => "DS_notEnabled",
+        r if r & 4 != 0 => "DS_districtQL",
+        r if r & 0x40 != 0 => "DS_2highLevel",
+        r if r & 8 != 0 => "DS_75pcGas",
+        _ => "DS_UnknownErr",
+    }
+}
+
+/// `LandControl_t` +4 (Gamecode FUN_10129b8f): the name, in text category 0x1fb, of a tower build's result flags.
+/// Nothing on the client asks it with flags of its own (its only caller, operator 0x50, gets 0 from the client's
+/// `LandControlClient_t`, FUN_10129b3e); kept with the shield's for the names.
+pub fn build_text(result: u32) -> &'static str {
+    const NAMES: [(u32, &str); 18] = [
+        (8, "NoLCinDistrict"),
+        (2, "Build2Close"),
+        (4, "2manyAreaEffects"),
+        (0x10, "AreaUnstable"),
+        (0x20, "MustBeOrgMember"),
+        (0x40, "OtherOrgControlsHere"),
+        (0x80, "2lowOrgRank"),
+        (0x100, "NoControllerHere"),
+        (0x400, "AlreadyControllerHere"),
+        (0x1000, "BadPosition"),
+        (0x4000, "TowerLimitHit"),
+        (0x200, "MustHave_ep2"),
+        (0x8000, "ControllerLimitHit"),
+        (0x10000, "ControllerTypeLimitHit"),
+        (0x20000, "PersonalLimitHit"),
+        (0x800, "ControllerLevelLimitsXY"),
+        (0x40000, "DistrictLevelLimitsErr"),
+        (0x80000, "ControllerSkillChkFail"),
+    ];
+    if result == 0 {
+        return "NewTowerBuildt";
+    }
+    NAMES.iter().find(|(bit, _)| result & bit != 0).map_or("UnknownError", |n| n.1)
 }
 
 /// What a failed comparison says when the evaluator is asked to tell (its feedback flag), each a text of the feedback
@@ -152,6 +274,9 @@ pub enum Told {
     /// combat mode, a controller, the shadowlands, the place behind or before the target, and the weapons that cannot be
     /// wielded).
     Plain(&'static str),
+    /// A text of category 0x1fb (land control) by its name: what a shield disabler's check found ([`shield_text`],
+    /// operator 0x53).
+    LandControl(&'static str),
 }
 
 /// The plain line of a failed "equal" on a character (FUN_100065d8 case 0, 0x10006a8c on): by the stat and the value
@@ -439,6 +564,34 @@ fn judge(criteria: &[Criterion], holder: Holder, ctx: &dyn Context, told: &mut V
                 }
                 allowed
             }
+            // (0x100081a8) in a land control area: a character (and the one whose criteria these are, the evaluator's
+            // third argument, taken to be there) whose district has a land control level; short of it false, and
+            // with the feedback flag `LCPvPRange`
+            0x78 => {
+                let inside = match character {
+                    Some(c) => ctx.land_control(c).ok_or(unknown)?,
+                    None => false,
+                };
+                if !inside {
+                    told.push(Told::Plain("LCPvPRange"));
+                }
+                inside
+            }
+            // (0x1000824c) the character's item in use, and nothing against building with it: the client's
+            // `LandControlClient_t` +0xc answers 0 whatever is asked (FUN_10129b3e), so it is "an item is in use"
+            0x50 => ctx.item_in_use(character.ok_or(unknown)?).ok_or(unknown)?,
+            // (0x100082db) an item in use; with the feedback flag what the shield check finds for the character is a
+            // line whichever way that goes (`LandControlClient_t` +0x10 named by +8)
+            0x53 => match character {
+                Some(c) => {
+                    let using = ctx.item_in_use(c).ok_or(unknown)?;
+                    if using {
+                        told.extend(ctx.shield_result(c).map(|r| Told::LandControl(shield_text(r))));
+                    }
+                    using
+                }
+                None => false,
+            },
             // (0x10008750) has the perk: needs a character; (0x100087c6) has not: passes without one
             0x5d => match character {
                 Some(c) => ctx.has_perk(c, value as u32).ok_or(unknown)?,
@@ -656,6 +809,50 @@ mod tests {
             }
         }
         assert_eq!(evaluate(&[(0, 0, 100), (410, 0, 2)], (CHARACTER, 9), &NoCaster), Ok(false));
+    }
+
+    /// The land control operators: 0x78 by the character's district, 0x50 and 0x53 by the item in use.
+    #[test]
+    fn land_control_operators() {
+        struct Lc(bool, u32);
+        impl Context for Lc {
+            fn stat(&self, _: Holder, _: u32) -> Option<i64> {
+                Some(0)
+            }
+            fn is_own(&self, holder: Holder) -> bool {
+                holder == ME
+            }
+            fn land_control(&self, _: Holder) -> Option<bool> {
+                Some(self.0)
+            }
+            fn shield_result(&self, _: Holder) -> Option<u32> {
+                Some(self.1)
+            }
+        }
+        let (inside, outside) = (Lc(true, 0), Lc(false, 8));
+        assert_eq!(evaluate_told(&[(0, 0, 0x78)], ME, &inside), (Ok(true), vec![]));
+        assert_eq!(evaluate_told(&[(0, 0, 0x78)], ME, &outside), (Ok(false), vec![Told::Plain("LCPvPRange")]));
+        assert_eq!(evaluate(&[(0, 0, 0x78)], (51017, 3), &inside), Ok(false), "no character");
+        // (no item in use is known outside a use's check)
+        assert_eq!(evaluate(&[(0, 0, 0x50)], ME, &inside), Err(Unknown { operator: 0x50 }));
+        assert_eq!(evaluate(&[(0, 0, 0x53)], ME, &inside), Err(Unknown { operator: 0x53 }));
+        assert_eq!(evaluate(&[(0, 0, 0x50), (0, 0, 0x53)], ME, &InUse(&inside)), Ok(true));
+        // (the shield's line is said when the list fails for another reason)
+        assert_eq!(evaluate_told(&[(0, 0, 0x53), (0, 0, 0x78)], ME, &InUse(&outside)), (Ok(false), vec![Told::LandControl("DS_75pcGas"), Told::Plain("LCPvPRange")]));
+        assert_eq!([0, 0x28, 0x10, 2, 4, 0x40, 8, 1].map(shield_text), ["DS_disabled", "DS_DataError", "DS_OtherOrg", "DS_notEnabled", "DS_districtQL", "DS_2highLevel", "DS_75pcGas", "DS_UnknownErr"]);
+        assert_eq!([0, 8, 0x4000, 0x800, 1].map(build_text), ["NewTowerBuildt", "NoLCinDistrict", "TowerLimitHit", "ControllerLevelLimitsXY", "UnknownError"]);
+        // (`MAO_GAME`: the game's texts have every name)
+        if let Some(game) = std::env::var_os("MAO_GAME") {
+            crate::theme::set_game_dir(&game.to_string_lossy());
+            let texts = crate::feedback::texts().expect("the game's texts");
+            assert!(texts.named(mao_formats::ldb::FEEDBACK, "LCPvPRange").is_some());
+            for r in [0, 0x20, 0x10, 2, 4, 0x40, 8, 1] {
+                assert!(texts.named(0x1fb, shield_text(r)).is_some(), "{}", shield_text(r));
+            }
+            for r in [0u32, 1].into_iter().chain((1..20).map(|b| 1 << b)) {
+                assert!(texts.named(0x1fb, build_text(r)).is_some(), "{}", build_text(r));
+            }
+        }
     }
 
     /// The operators that read the world through the context: the server's time (5, 6), who the character is (9), worn

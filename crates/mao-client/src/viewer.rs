@@ -185,6 +185,8 @@ pub struct Update {
     pub shots: Option<Vec<crate::effects::Shot>>,
     /// Flare effects made alone at a place (Z up), as a sprung mine's blast (template 2100).
     pub flares: Vec<([f32; 3], mao_formats::gfx::Flare)>,
+    /// Tracers made between two bodies' attach points (the tower sites' lightning).
+    pub bolts: Vec<crate::effects::Bolt>,
     /// Kind-1006 flares made alone at a place (Z up), their colour already set: the flash of a character switched to fly mode
     /// (template 2000, FUN_1006e4f8).
     pub flare1s: Vec<([f32; 3], mao_formats::gfx::Flare1)>,
@@ -453,6 +455,19 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
             }
         }
     }
+    // `MAO_BOLT=<effect id>` (with `MAO_GFX=<gfxtweak.bin>`, `MAO_BOLT_ENDS=x,y,z,x,y,z` for its two ends, Z up, and
+    // `MAO_AURA_TIME=seconds`): a tracer effect between two points, for pictures of it (70002 is the tower sites' lightning).
+    if let (Ok(id), Ok(file)) = (std::env::var("MAO_BOLT"), std::env::var("MAO_GFX")) {
+        let gfx = std::fs::read(&file).ok().and_then(|d| mao_formats::gfx::Gfx::parse(&d).ok());
+        let ends: Vec<f32> = std::env::var("MAO_BOLT_ENDS").unwrap_or_default().split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        let time: f32 = std::env::var("MAO_AURA_TIME").ok().and_then(|t| t.parse().ok()).unwrap_or(0.8);
+        if let (Some(visual), &[a, b, c, d, e, f]) = (gfx.and_then(|g| g.visual(id.parse().unwrap_or(0))), ends.as_slice()) {
+            let shot = crate::effects::Shot { from: [a, b, c], to: [d, e, f], tracer: Some(visual), hit: None };
+            let shells = shot.shells(time, [0.0; 3]);
+            eprintln!("bolt: {} shells, lasting {:.1} s", shells.len(), shot.lasts());
+            scene.shells.extend(shells);
+        }
+    }
     // `MAO_AURA=<effect id>` (with `MAO_GFX=<gfxtweak.bin>`, `MAO_AURA_AT=x,y,z` for the feet, `MAO_AURA_TIME=seconds`): the running
     // effect of a nano program round that point, for pictures of it.
     if let (Ok(id), Ok(file)) = (std::env::var("MAO_AURA"), std::env::var("MAO_GFX")) {
@@ -471,7 +486,11 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
                 let e = c.eye();
                 [e.x, e.y, e.z]
             };
-            for (m, at, t) in crate::effects::visual_meshes(&visual, crate::effects::Locator::feet(feet, 0.0), time, &|attach| crate::effects::Locator::attractor(attach, attractors)) {
+            let mut held = crate::effects::visual_meshes(&visual, crate::effects::Locator::feet(feet, 0.0), time, &|attach| crate::effects::Locator::attractor(attach, attractors));
+            // (and the wrecks it leaves, stood at the feet)
+            held.extend(crate::effects::visual_wrecks(&visual).into_iter().filter_map(|(w, start)| Some((w.as_mesh()?, crate::effects::Locator::feet(feet, 0.0), time - start))));
+            eprintln!("aura: {} meshes", held.len());
+            for (m, at, t) in held {
                 let Some(model) = m.mesh_file(atrox).and_then(|name| textures.mesh_named(name)) else { continue };
                 for part in &model.parts {
                     let Some(&key) = part.material.textures.first() else { continue };
@@ -1045,6 +1064,12 @@ struct App {
     bursts: Vec<(std::time::Instant, crate::effects::CastShow)>,
     shots: Vec<(std::time::Instant, crate::effects::Shot)>,
     flares: Vec<(std::time::Instant, [f32; 3], mao_formats::gfx::Flare)>,
+    /// The tracers between two bodies not yet made: the next frame drawn finds their ends on the posed bodies.
+    bolts: Vec<crate::effects::Bolt>,
+    /// The wrecks hits are to leave (kind 3010): when each is made, where its target stands, and the wreck; and those
+    /// standing: since when, where (world, Z up) and as which effect mesh.
+    wrecks_due: Vec<(std::time::Instant, [f32; 3], mao_formats::gfx::Wreck)>,
+    wrecks: Vec<(std::time::Instant, [f32; 3], mao_formats::gfx::EffectMesh)>,
     flare1s: Vec<(std::time::Instant, [f32; 3], mao_formats::gfx::Flare1, u32)>,
     /// The effects made alone at a place and when each began (`Update::placed`), with their object's turn.
     placed: std::collections::HashMap<u64, (std::time::Instant, [f32; 3], mao_formats::gfx::Visual, [[f32; 3]; 2])>,
@@ -1543,7 +1568,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), motes: Default::default(), breath: Default::default(), footprints: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), bolts: Vec::new(), wrecks_due: Vec::new(), wrecks: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), motes: Default::default(), breath: Default::default(), footprints: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -2777,12 +2802,22 @@ impl ApplicationHandler for App {
                         let shown = crate::prefs::effect_category_active;
                         for shot in u.shots.take().unwrap_or_default() {
                             if shown(crate::prefs::TRACERS) {
+                                // (a wreck in its hit is made as the hit lands, at its own start in the hit's sequence)
+                                let flight = if shot.from != shot.to { crate::effects::FLIGHT } else { 0.0 };
+                                for (wreck, start) in shot.hit.as_ref().map(crate::effects::visual_wrecks).unwrap_or_default() {
+                                    self.wrecks_due.push((std::time::Instant::now() + std::time::Duration::from_secs_f32((flight + start).max(0.0)), shot.to, wreck.clone()));
+                                }
                                 self.shots.push((std::time::Instant::now(), shot));
                             }
                         }
                         for cast in u.bursts.take().unwrap_or_default() {
                             if shown(crate::prefs::NANO) {
                                 self.bursts.push((std::time::Instant::now(), cast));
+                            }
+                        }
+                        for bolt in std::mem::take(&mut u.bolts) {
+                            if shown(crate::prefs::TRACERS) {
+                                self.bolts.push(bolt);
                             }
                         }
                         for (at, flare) in std::mem::take(&mut u.flares) {
@@ -2943,6 +2978,11 @@ impl ApplicationHandler for App {
                         // the same when the server sets the character down elsewhere in the playfield it is in, which is
                         // the playfield's message again and so the original's `SetMainDynel` again: until 2026-11-11 the
                         // old camera was left to find its way from where the character died)
+                        // (the wrecks standing in the playfield left are not this one's)
+                        if update.scene.is_some() && !update.keep_camera {
+                            self.wrecks.clear();
+                            self.wrecks_due.clear();
+                        }
                         if let (true, Some(p)) = ((update.scene.is_some() && !update.keep_camera) || update.new_camera, update.own) {
                             self.steering.create(p, self.heading);
                         }
@@ -3463,6 +3503,35 @@ impl ApplicationHandler for App {
                             for at in feet {
                                 sparks.extend(crate::effects::placed_particles(visual, *at, age, [eye.x, eye.y, eye.z]));
                             }
+                        }
+                    }
+                    // (the wrecks: each made where its attach point is on the target's posed body as the hit lands, at the target's
+                    // feet when the body is not drawn, on the ground under that with flag 0x100, its height over it; then it stands
+                    // there for its time whatever becomes of the target, as its control goes on without the dynel. A tower does
+                    // not move, so the place is taken once, where the original asks the locator each frame)
+                    let now = std::time::Instant::now();
+                    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.wrecks_due).into_iter().partition(|(at, _, _)| *at <= now);
+                    self.wrecks_due = later;
+                    for (began, feet, wreck) in due {
+                        let Some(mesh) = wreck.as_mesh() else { continue };
+                        let mut place = body_at(feet).and_then(|c| crate::effects::body_place(wreck.attach, &c.attractors, c.translation)).unwrap_or(feet);
+                        if wreck.flags & 0x100 != 0 {
+                            place[2] = ground(place[0], place[1]).unwrap_or(feet[2]);
+                        }
+                        place[2] += wreck.height;
+                        self.wrecks.push((began, place, mesh));
+                    }
+                    self.wrecks.retain(|(began, _, m)| began.elapsed().as_secs_f32() < m.duration);
+                    for (began, place, m) in &self.wrecks {
+                        meshes.push((m.clone(), crate::effects::Locator::feet(*place, 0.0), began.elapsed().as_secs_f32(), false));
+                    }
+                    // (the tracers between two bodies: each end where its attach point is on the posed body now, as the hit
+                    // location takes the two places once as it is made; with a body not drawn, or one with neither that point
+                    // nor a head's, none is made)
+                    for bolt in std::mem::take(&mut self.bolts) {
+                        let end = |feet: [f32; 3], attach: i32| body_at(feet).and_then(|c| crate::effects::body_place(attach, &c.attractors, c.translation));
+                        if let (Some(from), Some(to)) = (end(bolt.from, bolt.attach.0), end(bolt.to, bolt.attach.1)) {
+                            self.shots.push((std::time::Instant::now(), crate::effects::Shot { from, to, tracer: Some(bolt.visual), hit: None }));
                         }
                     }
                     self.shots.retain(|(began, shot)| began.elapsed().as_secs_f32() < shot.lasts());
@@ -4110,6 +4179,7 @@ impl ApplicationHandler for App {
                             // (this one is for the client itself)
                             crate::chatwindow::Out::Camp => self.keys.camp = self.keys.camp.wrapping_add(1),
                             crate::chatwindow::Out::Pet(line) => crate::net::pet_line(line),
+                            crate::chatwindow::Out::Tower(rest) => crate::net::tower_line(rest),
                             crate::chatwindow::Out::Duel(what) => {
                                 self.keys.duel = (self.keys.duel.0.wrapping_add(1), what);
                                 // (an answer, typed or pressed, takes the challenge's box down)

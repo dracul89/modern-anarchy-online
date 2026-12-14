@@ -633,9 +633,8 @@ pub fn reset_skill(character: u32, stat: u32) -> Frame {
     Message { kind: 0x5e477770, identity: (CHARACTER, character), data }.frame(character)
 }
 
-/// What an `InfoPacket` (`4d38242e`) says of a character or creature: after the flag byte and the type (64-71 characters, 80 a
-/// monster) come five bytes (a flag, the profession, the level, the title level, the look's profession), the side's experience (a
-/// short) and the health and its maximum (words). The level only means something for a character.
+/// What an `InfoPacket` (`4d38242e`) says of a character or creature: the health and its maximum, and for a character
+/// the profession and the level (a monster's level byte is 1 whatever its level). Read by [`InfoBody`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Info {
     pub monster: bool,
@@ -646,21 +645,158 @@ pub struct Info {
 }
 
 pub fn info_packet(data: &[u8]) -> Option<Info> {
-    let kind = *data.get(1)?;
-    if !matches!(kind, 64 | 65 | 67 | 71 | 80) {
-        return None;
-    }
-    let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()));
-    Some(Info { monster: kind == 80, profession: *data.get(3)?, level: *data.get(4)?, health: word(9)?, max_health: word(13)? })
+    let body = InfoBody::read(data)?;
+    Some(Info { monster: body.flags & 0x10 != 0, profession: body.bytes[0], level: body.bytes[1], health: body.words[0] as u32, max_health: body.words[1] as u32 })
 }
 
-/// What a character's info packet says beyond [`Info`]: the bytes after the flag and the type are a flag, the
-/// profession, the level, the title level and the look's profession; then the side's experience (a short), the health
-/// and its maximum and the breed's hostility (words); for a member of an organization (types 65, 67 and 71) the
-/// organization's id; the first name, the last name and the legacy title (each a `u16` length and the text) and a
-/// short; for a member the rank's name; then (types 64 and 65; the others list their towers first, which is not read)
-/// the city's playfield and the records: invaders killed, killed by invaders, the alien level, duels won and lost, a
-/// word, and the solo and team kills. The layout of a member's packet is the schema's, not yet seen in a capture.
+/// An organization's tower field as the info packet lists it (`GridDestination_t`, read by Gamecode FUN_1012905a: a
+/// word, an identity, the name, two words). The info view shows the names (`MastersOf`); what the numbers are was not
+/// read (the captured ones: 610, a 0xc354 identity, "Avid Crater", 132, 4).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GridDestination {
+    pub number: i32,
+    pub identity: (u32, u32),
+    pub name: String,
+    pub values: [i32; 2],
+}
+
+/// An `InfoPacket`'s body as Gamecode reads it (FUN_10045f6c), after the message's lead byte. Every one of the 251
+/// packets of the captures (flags 0x40, 0x41, 0x43, 0x50, 0x70) reads so to its last byte. In its order:
+/// * the flags; with 0x40 a byte (`+1`, else 0);
+/// * three bytes (`+0x32` the profession, `+0x33` the level, `+0x34` the title's level); when the `+1` byte is 0 a
+///   byte that is dropped; a byte (`+0x35`); a short (`+0x30`, the side's experience bonus);
+/// * four words (`+0x20`: the health, its maximum, a word, and for a member the organization's number);
+/// * four texts (`+0x48`, `+0x64`, `+0x80`, `+4`; each a `u16` length and the bytes);
+/// * with flag 1 a text (`+0x9c`, the rank in the organization), with flag 2 as well the organization's tower fields
+///   (FUN_1012916a: a count as `(n + 1) * 0x3f1`), then a word (`+0x38`);
+/// * with flag 4 the towers as items (FUN_10046894: a count the same way, each `GameData`'s `ACGItem_t`: the low and
+///   the high template, the quality, masked to 0x1ff when above it, and a word that is dropped; a high template of 0
+///   is the low one);
+/// * with flag 8 a word and a byte; with flag 0x20 twelve words (`+0xe0`);
+/// * three words (`+0x3c`); without flag 0x10 eight more (`+0x110`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InfoBody {
+    pub flags: u8,
+    pub bytes: [u8; 3],
+    pub side_xp: u16,
+    pub words: [i32; 4],
+    pub texts: [String; 4],
+    pub rank: Option<String>,
+    pub fields: Vec<GridDestination>,
+    pub towers: Vec<(u32, u32, u32)>,
+    pub three: [i32; 3],
+    pub eight: Option<[i32; 8]>,
+    /// Whether the body was there to its end (a cut packet keeps what was read).
+    pub whole: bool,
+}
+
+impl InfoBody {
+    pub fn read(data: &[u8]) -> Option<InfoBody> {
+        let mut at = 1usize;
+        let mut body = InfoBody::default();
+        // (the head, as far as the health and its maximum, has to be there; the rest is kept as far as it goes)
+        body.head(data, &mut at)?;
+        body.whole = body.rest(data, &mut at).is_some();
+        Some(body)
+    }
+
+    fn head(&mut self, data: &[u8], at: &mut usize) -> Option<()> {
+        self.flags = byte(data, at)?;
+        let one = if self.flags & 0x40 != 0 { byte(data, at)? } else { 0 };
+        self.bytes = [byte(data, at)?, byte(data, at)?, byte(data, at)?];
+        if one == 0 {
+            byte(data, at)?;
+        }
+        byte(data, at)?;
+        self.side_xp = u16::from_be_bytes(data.get(*at..*at + 2)?.try_into().ok()?);
+        *at += 2;
+        for w in &mut self.words[..2] {
+            *w = int(data, at)?;
+        }
+        Some(())
+    }
+
+    fn rest(&mut self, data: &[u8], at: &mut usize) -> Option<()> {
+        for w in &mut self.words[2..] {
+            *w = int(data, at)?;
+        }
+        for t in &mut self.texts {
+            *t = short_text(data, at)?;
+        }
+        let counted = |data: &[u8], at: &mut usize| -> Option<usize> {
+            let n = int(data, at)? as u32;
+            (n % 0x3f1 == 0 && n / 0x3f1 >= 1 && n / 0x3f1 - 1 < 0x7531).then(|| (n / 0x3f1 - 1) as usize)
+        };
+        if self.flags & 1 != 0 {
+            self.rank = Some(short_text(data, at)?);
+            if self.flags & 2 != 0 {
+                for _ in 0..counted(data, at)? {
+                    let number = int(data, at)?;
+                    let identity = (int(data, at)? as u32, int(data, at)? as u32);
+                    let name = short_text(data, at)?;
+                    self.fields.push(GridDestination { number, identity, name, values: [int(data, at)?, int(data, at)?] });
+                }
+            }
+            int(data, at)?;
+        }
+        if self.flags & 4 != 0 {
+            for _ in 0..counted(data, at)? {
+                let (low, high, quality) = (int(data, at)? as u32, int(data, at)? as u32, int(data, at)? as u32);
+                int(data, at)?;
+                self.towers.push((low, if high == 0 { low } else { high }, if quality > 0x1ff { quality & 0x1ff } else { quality }));
+            }
+        }
+        if self.flags & 8 != 0 {
+            int(data, at)?;
+            byte(data, at)?;
+        }
+        if self.flags & 0x20 != 0 {
+            for _ in 0..12 {
+                int(data, at)?;
+            }
+        }
+        for w in &mut self.three {
+            *w = int(data, at)?;
+        }
+        if self.flags & 0x10 == 0 {
+            let mut eight = [0i32; 8];
+            for w in &mut eight {
+                *w = int(data, at)?;
+            }
+            self.eight = Some(eight);
+        }
+        Some(())
+    }
+}
+
+fn byte(data: &[u8], at: &mut usize) -> Option<u8> {
+    let v = *data.get(*at)?;
+    *at += 1;
+    Some(v)
+}
+
+fn int(data: &[u8], at: &mut usize) -> Option<i32> {
+    let v = i32::from_be_bytes(data.get(*at..*at + 4)?.try_into().ok()?);
+    *at += 4;
+    Some(v)
+}
+
+fn short_text(data: &[u8], at: &mut usize) -> Option<String> {
+    let n = u16::from_be_bytes(data.get(*at..*at + 2)?.try_into().ok()?) as usize;
+    let s = String::from_utf8_lossy(data.get(*at + 2..*at + 2 + n)?).trim_end_matches('\0').to_string();
+    *at += 2 + n;
+    Some(s)
+}
+
+/// What a character's info packet says beyond [`Info`] (a packet without flag 0x10; [`InfoBody`] has the layout): the
+/// title's level, the side's experience bonus, the first name, the last name and the legacy title (the first three
+/// texts; every captured packet has them empty), for a member of an organization the rank and, when the packet has
+/// them, the organization's tower fields; the character's towers as items; and the records: the three words (invaders
+/// killed, killed by invaders, the alien level) and the eight after them (duels won and lost, a word, solo and team
+/// kills among them).
+///
+/// Until 2026-12-13 the texts of a character of no organization were read four bytes early (the fourth word was taken
+/// for a member's alone), and the lists were not read: a packet with them (flags 0x43, 0x47) gave no records.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CharacterInfo {
     pub profession: u8,
@@ -679,50 +815,29 @@ pub struct CharacterInfo {
     pub duel_losses: u32,
     pub solo_kills: u32,
     pub team_kills: u32,
+    /// The names of the organization's tower fields (`N3Msg_GetGridDestinationList`: the info view's `MastersOf`).
+    pub masters_of: Vec<String>,
+    /// The character's towers as items: low and high template and quality (`N3Msg_GetInfoPacketACGItemData`).
+    pub towers: Vec<(u32, u32, u32)>,
 }
 
 pub fn character_info(data: &[u8]) -> Option<CharacterInfo> {
-    fn word(data: &[u8], at: &mut usize) -> Option<u32> {
-        let v = u32::from_be_bytes(data.get(*at..*at + 4)?.try_into().ok()?);
-        *at += 4;
-        Some(v)
-    }
-    fn text(data: &[u8], at: &mut usize) -> Option<String> {
-        let n = u16::from_be_bytes(data.get(*at..*at + 2)?.try_into().ok()?) as usize;
-        let s = String::from_utf8_lossy(data.get(*at + 2..*at + 2 + n)?).trim_end_matches('\0').to_string();
-        *at += 2 + n;
-        Some(s)
-    }
-    let kind = *data.get(1)?;
-    if !matches!(kind, 64 | 65 | 67 | 71) {
+    let body = InfoBody::read(data)?;
+    if body.flags & 0x40 == 0 || body.flags & 0x10 != 0 {
         return None;
     }
-    let member = kind != 64;
-    let mut at = 21;
-    if member {
-        word(data, &mut at)?;
-    }
-    let (first, last, legacy) = (text(data, &mut at)?, text(data, &mut at)?, text(data, &mut at)?);
-    at += 2;
-    let rank = if member { Some(text(data, &mut at)?) } else { None };
-    let side_xp = u16::from_be_bytes(data.get(7..9)?.try_into().ok()?);
-    let mut info = CharacterInfo { profession: *data.get(3)?, level: *data.get(4)?, title_level: *data.get(5)?, side_xp, first, last, legacy, rank, ..Default::default() };
-    if matches!(kind, 64 | 65) {
-        at += 4;
-        let mut records = [0u32; 8];
-        for r in &mut records {
-            match word(data, &mut at) {
-                Some(v) => *r = v,
-                None => return Some(info),
-            }
-        }
-        info.invaders_killed = records[0];
-        info.killed_by_invaders = records[1];
-        info.ai_level = records[2];
-        info.duel_wins = records[3];
-        info.duel_losses = records[4];
-        info.solo_kills = records[6];
-        info.team_kills = records[7];
+    let [first, last, legacy, _] = body.texts.clone();
+    let mut info = CharacterInfo { profession: body.bytes[0], level: body.bytes[1], title_level: body.bytes[2], side_xp: body.side_xp, first, last, legacy, rank: body.rank.clone(), ..Default::default() };
+    info.masters_of = body.fields.iter().map(|f| f.name.clone()).collect();
+    info.towers = body.towers.clone();
+    if let Some(eight) = body.eight {
+        info.invaders_killed = body.three[0] as u32;
+        info.killed_by_invaders = body.three[1] as u32;
+        info.ai_level = body.three[2] as u32;
+        info.duel_wins = eight[0] as u32;
+        info.duel_losses = eight[1] as u32;
+        info.solo_kills = eight[3] as u32;
+        info.team_kills = eight[4] as u32;
     }
     Some(info)
 }
@@ -2119,6 +2234,13 @@ pub struct EntityInfo {
     /// pets the pet window gives a place of their own (`PetTypeToLocation`); the capture's two attack pets are 12
     /// and 10.
     pub pet_type: Option<u16>,
+    /// What kind of tower a creature is, 0 for none (the short after the pet's type, FUN_1007916d's `+0x10e`, which
+    /// the exec FUN_1007835c sets as stat 0x184, `TowerType`; `N3Msg_IsTower` 0x10016cef is that stat above 0).
+    /// Until 2026-12-13 it was read past.
+    pub tower_type: Option<u16>,
+    /// A tower built just now (the byte after a tower's type, FUN_1007916d's `+0x122`): FUN_1007835c makes the build
+    /// effect on it ([`tower_build_effect`]).
+    pub tower_built: bool,
     /// The movement mode a creature is announced in: after its template, scale and two more fields the update has a
     /// counted block (28 bytes, which Gamecode's reader FUN_1007916d copies out whole with FUN_10067b62), whose
     /// byte 12 it is. In the captures: 1 for the NPCs that never move (shopkeepers, terminals, turrets), 2 and 3 for
@@ -2338,6 +2460,8 @@ struct Creature {
     /// The level (a byte, a short with the flags' bit 0x1000), which the exec FUN_1007835c sets as the `Level` stat (54).
     level: u16,
     pet_type: u16,
+    tower_type: u16,
+    tower_built: bool,
     health: (u32, u32),
     template: Option<u32>,
     scale: Option<u16>,
@@ -2362,13 +2486,13 @@ fn creature_fields(d: &[u8], mut at: usize, flags: u32) -> Option<Creature> {
     for (k, bit) in [17, 19, 25].into_iter().enumerate() {
         three[k] = take(if flags >> bit & 1 != 0 { 1 } else { 2 })? as u16;
     }
-    if take(2)? as i16 > 0 {
-        take(1)?;
-    }
+    // (the tower's type, and for a tower a byte: whether it was built just now, +0x122)
+    let tower = take(2)? as i16;
+    let tower_built = tower > 0 && take(1)? != 0;
     let level = take(if flags & 0x1000 != 0 { 2 } else { 1 })? as u16;
     let max = take(if flags & 0x800 != 0 { 2 } else { 4 })?;
     let health = if flags & 0x4000 != 0 { max.saturating_sub(take(1)?) } else { take(if flags & 0x800 != 0 { 2 } else { 4 })? };
-    let mut creature = Creature { family: three[0], level, pet_type: three[2], health: (health, max), ..Creature::default() };
+    let mut creature = Creature { family: three[0], level, pet_type: three[2], tower_type: tower.max(0) as u16, tower_built, health: (health, max), ..Creature::default() };
     // (the rest, as far as the message goes)
     let mut rest = || -> Option<()> {
         creature.template = Some(take(4)?);
@@ -2491,6 +2615,19 @@ pub fn set_monster(data: &[u8], name: &str, playfield: u32, position: [f32; 3], 
     out.extend_from_slice(&value.to_be_bytes()[4 - health_width..]);
     out.extend_from_slice(&data[health_at + health_width..]);
     Some(out)
+}
+
+/// The effect made on a tower that was built just now, by its type (Gamecode FUN_1007835c: `CreateEffect2` on the
+/// dynel): 1 the controller's, 2, 4, and 3, 5 and 6 together their own; none for another type or a tower that stood.
+/// Each is a sequence (kind 3004) of the same cone, column, two highlights and two spirals, with its own sound.
+pub fn tower_build_effect(tower_type: u16, built: bool) -> Option<i32> {
+    match (built, tower_type) {
+        (true, 1) => Some(61092),
+        (true, 2) => Some(61093),
+        (true, 3 | 5 | 6) => Some(61091),
+        (true, 4) => Some(61090),
+        _ => None,
+    }
 }
 
 impl EntityInfo {
@@ -2893,8 +3030,10 @@ impl Message {
         let run_speed = creature.as_ref().and_then(|c| c.run_speed).or(player_run_speed);
         let refuses = d.last().is_some_and(|&b| b != 0);
         let (family, pet_type, health) = creature.as_ref().map_or((None, None, None), |c| (Some(c.family), Some(c.pet_type), Some(c.health)));
+        let tower_type = creature.as_ref().map(|c| c.tower_type);
+        let tower_built = creature.as_ref().is_some_and(|c| c.tower_built);
         let level = creature.as_ref().map(|c| c.level);
-        Some(EntityInfo { version, flags, playfield, fighting, position, rotation, breed, sex, side, fatness, name, flags2, unknown_a0: model, textures, clothes, meshes, template, scale, monster, kept_scale, robe, health, family, pet_type, move_mode, move_status, run_speed, level, natural_weapons, refuses })
+        Some(EntityInfo { version, flags, playfield, fighting, position, rotation, breed, sex, side, fatness, name, flags2, unknown_a0: model, textures, clothes, meshes, template, scale, monster, kept_scale, robe, health, family, pet_type, tower_type, tower_built, move_mode, move_status, run_speed, level, natural_weapons, refuses })
     }
 }
 
@@ -2975,15 +3114,14 @@ mod entity_tests {
 
     #[test]
     fn a_characters_info_packet_is_read() {
-        // (a character of no organization: the header, then names, the city and the records)
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        // (a character of no organization: the head, the four words, the four texts, the records)
         let mut data = vec![0, 64, 1, 4, 27, 3, 4, 0x04, 0xe2];
-        data.extend([0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0]);
-        for name in ["Zachary", "", "Old hand"] {
+        data.extend([0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        for name in ["Zachary", "", "Old hand", ""] {
             data.extend((name.len() as u16).to_be_bytes());
             data.extend(name.bytes());
         }
-        data.extend([0, 0]);
-        data.extend(0u32.to_be_bytes());
         for v in [7u32, 1, 12, 5, 2, 0, 9, 4, 0, 0, 0] {
             data.extend(v.to_be_bytes());
         }
@@ -2992,12 +3130,46 @@ mod entity_tests {
         assert_eq!((info.first.as_str(), info.last.as_str(), info.legacy.as_str(), info.rank.clone()), ("Zachary", "", "Old hand", None));
         assert_eq!((info.invaders_killed, info.killed_by_invaders, info.ai_level, info.duel_wins, info.duel_losses, info.solo_kills, info.team_kills), (7, 1, 12, 5, 2, 9, 4));
         assert_eq!(info_packet(&data).map(|i| (i.health, i.max_health)), Some((512, 768)));
+        assert!(InfoBody::read(&data).unwrap().whole);
         // (a monster's is not a character's; a short one keeps what was read)
         data[1] = 80;
         assert_eq!(character_info(&data), None);
+        assert_eq!(info_packet(&data).map(|i| (i.monster, i.health)), Some((true, 512)));
         data[1] = 64;
         data.truncate(50);
         assert_eq!(character_info(&data).map(|i| (i.first, i.invaders_killed)), Some(("Zachary".to_string(), 0)));
+        // (captured, 2026-11-08: a member whose organization holds two tower fields, flags 0x43; the lists are a
+        // count of (n + 1) * 0x3f1)
+        let member = hex("0143010374070301a30000147500001475000000000000120600000000000000000005476f6f6e730000");
+        assert_eq!(character_info(&member).map(|i| i.rank), Some(Some("Goons".to_string())), "cut after the rank, before the fields' count");
+        let mut whole = member[..member.len() - 2].to_vec();
+        whole.extend((3u32 * 0x3f1).to_be_bytes());
+        for (number, id, name, values) in [(610u32, 4812834u32, "Avid Crater", [132u32, 4]), (570, 4988957, "South of Sabulum", [178, 5])] {
+            whole.extend(number.to_be_bytes());
+            whole.extend(0xc354u32.to_be_bytes());
+            whole.extend(id.to_be_bytes());
+            whole.extend((name.len() as u16).to_be_bytes());
+            whole.extend(name.bytes());
+            whole.extend(values[0].to_be_bytes());
+            whole.extend(values[1].to_be_bytes());
+        }
+        whole.extend(6010u32.to_be_bytes());
+        // (and its towers as items, flag 4: a high template of 0 is the low one, a quality past 0x1ff is masked)
+        whole[1] |= 4;
+        whole.extend((3u32 * 0x3f1).to_be_bytes());
+        for item in [[201345u32, 0, 0x2c8, 9], [201334, 201335, 120, 9]] {
+            for w in item {
+                whole.extend(w.to_be_bytes());
+            }
+        }
+        for v in [34451u32, 35, 30, 1, 0, 0, 2, 81, 0, 0, 0] {
+            whole.extend(v.to_be_bytes());
+        }
+        let info = character_info(&whole).unwrap();
+        assert_eq!(info.masters_of, ["Avid Crater", "South of Sabulum"]);
+        assert_eq!(info.towers, [(201345, 201345, 0xc8), (201334, 201335, 120)]);
+        assert_eq!((info.invaders_killed, info.ai_level, info.duel_wins, info.solo_kills, info.team_kills), (34451, 30, 1, 2, 81));
+        assert!(InfoBody::read(&whole).unwrap().whole);
     }
 
     /// A `GameTime` message from a capture of the original (2026-11-08 18:11): 2:54 into the game's day, period 3,
@@ -3036,6 +3208,9 @@ mod entity_tests {
         // (NPC-018: read in FUN_1007916d's order: the family a byte (flag 0x20000), two more bytes, a short of 0, the level
         // 20 a byte, the maximum 559 a short (0x800), no damage (0x4000), then the template, the scale 99 and the block)
         assert_eq!((info.family, info.health, info.template, info.scale, info.pet_type), (Some(0x89), Some((559, 559)), Some(0x65da), Some(99), Some(0)));
+        assert_eq!((info.tower_type, info.tower_built), (Some(0), false));
+        assert_eq!([tower_build_effect(1, true), tower_build_effect(2, true), tower_build_effect(3, true), tower_build_effect(4, true), tower_build_effect(6, true)], [Some(61092), Some(61093), Some(61091), Some(61090), Some(61091)]);
+        assert_eq!([tower_build_effect(1, false), tower_build_effect(0, true), tower_build_effect(7, true)], [None; 3]);
     }
 
     /// The start of a monster's entity message from a capture.

@@ -103,18 +103,39 @@ pub fn step(text: &str) -> Step {
 /// for each lock whose time is not this very second, with its playfield's name (or that it is not known), the
 /// playfield's number, the lock's second number and the time left in hours, minutes and seconds: the lock's time
 /// less the server's time now, taken as a number without sign, so a lock that has run out shows a very long time,
-/// as in the original. The words are this client's own (the original's are in its program, not in the game's texts).
+/// as in the original. The words are the original's, which are in its program and not in the game's texts
+/// (`No raid locks.`, `Raid locks:`, `<name>(<number>): <number> - <h>h <m>m <s>s`, `Unknown`); until 2026-12-13
+/// they were this client's own.
 pub fn lock_lines(locks: &[((u32, u32), (u32, u32), u32)], now: u32, playfield: impl Fn(u32) -> Option<String>) -> Vec<String> {
     if locks.is_empty() {
-        return vec!["You have no raid locks.".to_string()];
+        return vec!["No raid locks.".to_string()];
     }
-    let mut lines = vec!["Your raid locks:".to_string()];
+    let mut lines = vec!["Raid locks:".to_string()];
     for (a, b, until) in locks {
         let left = until.wrapping_sub(now);
         if left != 0 {
-            let name = playfield(a.1).unwrap_or_else(|| "An unknown place".to_string());
-            lines.push(format!("{name} ({}), {}: {} h {} min {} s", a.1, b.1, left / 3600, left % 3600 / 60, left % 3600 % 60));
+            let name = playfield(a.1).unwrap_or_else(|| "Unknown".to_string());
+            lines.push(format!("{name}({}): {} - {}h {}m {}s", a.1, b.1, left / 3600, left % 3600 / 60, left % 3600 % 60));
         }
+    }
+    lines
+}
+
+/// What `/raid listlocal` says (Gamecode FUN_10066446), a line each: nothing outside a team; `Team members:` and
+/// the own team's names in a team; in a raid `Team members:`, then for each of the six places `Team <place>
+/// members:` (the place from 0, as the original counts it there) and its members' names behind a space.
+pub fn local_list(team: &crate::team::Team) -> Vec<String> {
+    if team.members.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec!["Team members:".to_string()];
+    if team.in_raid() {
+        for place in 0..6 {
+            lines.push(format!("Team {place} members:"));
+            lines.extend(team.raid_team(place).iter().map(|m| format!(" {}", m.name)));
+        }
+    } else {
+        lines.extend(team.members.iter().map(|m| m.name.clone()));
     }
     lines
 }
@@ -160,8 +181,21 @@ mod tests {
     #[test]
     fn the_lock_list_is_told_lock_by_lock() {
         let name = |id: u32| (id == 4365).then(|| "Somewhere".to_string());
-        assert_eq!(lock_lines(&[], 1000, name), ["You have no raid locks."]);
+        assert_eq!(lock_lines(&[], 1000, name), ["No raid locks."]);
         let locks = [((0xc79d, 4365), (0, 12), 1000 + 3 * 3600 + 4 * 60 + 5), ((0xc79d, 9), (0, 1), 1000), ((0xc79d, 9), (0, 2), 1061)];
-        assert_eq!(lock_lines(&locks, 1000, name), ["Your raid locks:", "Somewhere (4365), 12: 3 h 4 min 5 s", "An unknown place (9), 2: 0 h 1 min 1 s"]);
+        assert_eq!(lock_lines(&locks, 1000, name), ["Raid locks:", "Somewhere(4365): 12 - 3h 4m 5s", "Unknown(9): 2 - 0h 1m 1s"]);
+    }
+
+    #[test]
+    fn the_local_list_has_the_six_teams_in_a_raid() {
+        use crate::team::{Mate, Team};
+        let mate = |id: u32, name: &str| Mate { id, name: name.to_string(), ..Mate::default() };
+        let mut team = Team { own: 1, ..Team::default() };
+        assert!(local_list(&team).is_empty());
+        team.members = vec![mate(1, "Own"), mate(2, "Mate")];
+        assert_eq!(local_list(&team), ["Team members:", "Own", "Mate"]);
+        team.raid = Some(1);
+        team.others[0] = vec![mate(7, "Other")];
+        assert_eq!(local_list(&team), ["Team members:", "Team 0 members:", " Other", "Team 1 members:", " Own", " Mate", "Team 2 members:", "Team 3 members:", "Team 4 members:", "Team 5 members:"]);
     }
 }

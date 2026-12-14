@@ -1965,6 +1965,77 @@ impl Tracer5 {
     }
 }
 
+/// A kind-1013 template as `_GfxControlTracer_t` reads it (made by `CreateGfxControlTracer` FUN_100d176c through FUN_100fe22f
+/// with two points, or by `CreateGfxControl` FUN_100d19b0 through FUN_100fe2a4 with a hit location's two ends; FUN_100fdbef
+/// the words, FUN_100fdedb the frame along the line, FUN_100fdcaa the `GfxVisualCylinderLaser`, FUN_100fe201 / FUN_100fddab
+/// the run): a round beam along the line. Word 8 how long it lasts (the control's own time, `_GfxControl_t::Process`; no
+/// end by time when not above 0), word 10 the speed of the beam's near end along the line (at most five lengths of the line
+/// a second), word 11 how far the beam reaches beyond that end, word 12 its radius, words 13–16 the colour (alpha, red,
+/// green, blue, from 0 to 1), words 17 and 18 the laser's first and last pass, word 19 its black near edge without a cap.
+/// Word 9 is a material asked only for its sheet's columns and rows: the laser is made with no material and draws
+/// untextured. Words 1–7 (the locator's shift, turn and attach point on the line's frame, FUN_10106903) are zero in both
+/// of the game's templates (70003, 70004: the tower sites' lightning) and are not kept.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tracer {
+    pub flags: u32,
+    pub duration: f32,
+    pub speed: f32,
+    pub reach: f32,
+    pub radius: f32,
+    /// ARGB, packed as FUN_100fdedb packs words 13–16 (each times 255, rounded).
+    pub colour: u32,
+    /// The laser's passes: from the first down to the last (its +0x1c0 and +0x1c4).
+    pub passes: (i32, i32),
+    pub black: bool,
+}
+
+impl Tracer {
+    pub fn read(r: &Record) -> Option<Tracer> {
+        if r.payload.len() < 20 {
+            return None;
+        }
+        let byte = |k: usize| ((r.float(k) * 255.0 - 0.49999).round() as i32 as u32) & 0xff;
+        Some(Tracer {
+            flags: r.int(0) as u32,
+            duration: r.float(8),
+            speed: r.float(10),
+            reach: r.float(11),
+            radius: r.float(12),
+            colour: byte(13) << 24 | byte(14) << 16 | byte(15) << 8 | byte(16),
+            passes: (r.int(17), r.int(18)),
+            black: r.int(19) != 0,
+        })
+    }
+
+    /// The speed along a line `length` long (FUN_100fdedb keeps it to five lengths a second).
+    fn speed_along(&self, length: f32) -> f32 {
+        self.speed.min(length * 5.0)
+    }
+
+    /// The beam `age` seconds after it was made on a line `length` long: how far along the line its near and far ends are
+    /// (FUN_100fddab: the near end `speed × age`, the far end `reach` beyond that and at most the line's end); none on a
+    /// line shorter than 0.01 (FUN_100fdedb ends the control at once), past its duration, or once the near end is at the
+    /// line's end.
+    pub fn span(&self, length: f32, age: f32) -> Option<(f32, f32)> {
+        if length < 0.01 || age < 0.0 || (self.duration > 0.0 && age > self.duration) {
+            return None;
+        }
+        let run = self.speed_along(length) * age;
+        let near = run.max(0.0);
+        (near < length).then_some((near, (self.reach + run).min(length)))
+    }
+
+    /// How long the beam runs on a line `length` long: its duration, or the time its near end takes to the line's end
+    /// when that comes first; a beam with neither is ended by the control's own rule (60 seconds unseen,
+    /// `_GfxControl_t::Process`), taken here as 60 seconds.
+    pub fn lasts(&self, length: f32) -> f32 {
+        let speed = self.speed_along(length);
+        let flight = if speed > 0.0 { length / speed } else { f32::INFINITY };
+        let timed = if self.duration > 0.0 { self.duration } else { f32::INFINITY };
+        flight.min(timed).min(60.0)
+    }
+}
+
 /// A kind-3024 template as `GfxControlBParticle_t` reads it (the dynel and point constructors FUN_1010ad28 / FUN_1010ac00;
 /// FUN_1010a644 the words, FUN_1010a412 the `GfxVisualBParticle` (displaysystem `gfxbparticle.rs`), FUN_1010a909 the run):
 /// word 0 the flags (0x100 flipped, 0x200 added, 0x400 the point on the ground, 0x1000 opaque), word 7 the attach point, word 8
@@ -2250,6 +2321,87 @@ pub struct EffectMesh {
     pub scale: [f32; 3],
     pub effect: i32,
     pub opacity: Vec<(f32, f32)>,
+    /// The mesh's file when it is not word 10's (a wreck's, see [`Wreck::as_mesh`]).
+    pub file: Option<&'static str>,
+}
+
+/// The meshes of `_GfxControlMesh_t` by its word 9 (FUN_100e53eb): the wrecks of destroyed towers.
+pub const WRECK_MESHES: [&str; 4] = ["tower_destroyed_buff&debuff.abiff", "tower_destroyed_buff&debuff_LL.abiff", "tower_destroyed_controller.abiff", "tower_destroyed_guard.abiff"];
+
+/// A kind-3010 template as `_GfxControlMesh_t` reads it (the dynel constructor FUN_100e5637; FUN_100e5502 the words,
+/// FUN_100e53eb the mesh, FUN_100e52f3 the run): the wreck a destroyed tower leaves, a `VisualMesh_t` of one of four meshes
+/// by name ([`WRECK_MESHES`], word 9; none for another number, and the control ends). Word 0 the flags (the locator's 1, 2
+/// and 4; 0x100 on the ground under the point; 0x200 going on when the locator's dynel is gone), words 1–7 the locator's
+/// (word 7 the attach point), word 8 the duration, word 10 the seconds it fades in over, word 11 those it fades out over
+/// at the end, word 12 its height over the point, word 13 its turn about the up axis a second. Each frame the mesh is put
+/// at the locator's point (the ground under it with flag 0x100) plus the height, turned by `word 13 × time` about up and
+/// by nothing else, and its `SetTransparency` is `time / word 10` while the time is under word 10, then 1, and from
+/// `duration − word 11` on `1 − (time − (duration − word 11)) / word 11`. The game's four (61041–61044, in the hit
+/// effects of the programs Destruction 1 to 4): 20 seconds (the controller's 300), in over 0.2, out over 1, on the
+/// ground, at attach point 2013.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wreck {
+    pub flags: u32,
+    pub attach: i32,
+    pub duration: f32,
+    pub mesh: i32,
+    pub rise: f32,
+    pub fall: f32,
+    pub height: f32,
+    pub spin: f32,
+}
+
+impl Wreck {
+    pub fn read(r: &Record) -> Option<Wreck> {
+        if r.payload.len() < 14 {
+            return None;
+        }
+        Some(Wreck { flags: r.int(0) as u32, attach: r.int(7), duration: r.float(8), mesh: r.int(9), rise: r.float(10), fall: r.float(11), height: r.float(12), spin: r.float(13) })
+    }
+
+    /// The mesh's file (FUN_100e53eb).
+    pub fn file(&self) -> Option<&'static str> {
+        WRECK_MESHES.get(usize::try_from(self.mesh).ok()?).copied()
+    }
+
+    /// How solid the mesh is `t` seconds in (FUN_100e52f3's `SetTransparency`).
+    pub fn opacity(&self, t: f32) -> f32 {
+        if self.rise <= t {
+            let falling = self.duration - self.fall;
+            if falling <= t { 1.0 - (t - falling) / self.fall } else { 1.0 }
+        } else {
+            t / self.rise
+        }
+    }
+
+    /// The wreck as an effect mesh for the client to draw at the place it stands (see the client's `effects::
+    /// effect_mesh_shells`): the file, the duration, the turn about up, and the fading as a curve over the duration's
+    /// fraction. The place (the attach point, the ground, the height) is the caller's; none without a mesh or without a
+    /// duration above 0 (the original's then never ends by time and fades from the start: none of the game's).
+    pub fn as_mesh(&self) -> Option<EffectMesh> {
+        let (file, d) = (self.file()?, self.duration);
+        if d <= 0.0 {
+            return None;
+        }
+        Some(EffectMesh {
+            flags: 0,
+            place: [0.0; 3],
+            turn: [0.0; 3],
+            attach: 0,
+            duration: d,
+            motion: 0,
+            mesh: -1,
+            offset: [0.0; 3],
+            velocity: [0.0; 3],
+            acceleration: [0.0; 3],
+            axis: [0.0, 1.0, 0.0],
+            spin: [0.0, self.spin, 0.0],
+            scale: [1.0, 0.0, 0.0],
+            effect: 0,
+            opacity: vec![(0.0, self.opacity(0.0)), (self.rise / d, 1.0), ((d - self.fall) / d, 1.0), (1.0, 0.0)],
+            file: Some(file),
+        })
+    }
 }
 
 /// Where an effect mesh is `t` seconds in (see [`EffectMesh::pose`]).
@@ -2285,11 +2437,15 @@ impl EffectMesh {
             scale: v(28),
             effect: r.int(31),
             opacity,
+            file: None,
         })
     }
 
     /// The mesh's file (FUN_1010d457): an Atrox's hoverbike circle with flag 0x10000, else word 10's.
     pub fn mesh_file(&self, atrox: bool) -> Option<&'static str> {
+        if self.file.is_some() {
+            return self.file;
+        }
         if self.flags & 0x10000 != 0 && atrox {
             match self.mesh {
                 0x14 => return Some("hoverbike_a_effect_circle_atrox.abiff"),
@@ -2493,6 +2649,10 @@ pub enum Visual {
     BParticle(BParticle),
     /// A thin streak running from the caster to the target (kind 1025, `_GfxControlTracer5_t`).
     Tracer5(Tracer5),
+    /// A round beam along the line from one point to another (kind 1013, `_GfxControlTracer_t`).
+    Tracer(Tracer),
+    /// The wreck a destroyed tower leaves (kind 3010, `_GfxControlMesh_t`).
+    Wreck(Wreck),
     /// A little model of streaks flying from the caster to the target (kind 1019, `_GfxControlTracer1_t`).
     Tracer1(Tracer1),
     /// A stream of sprites from its point (kind 1007, `_GfxControlNano0_t`).
@@ -2751,6 +2911,8 @@ impl Gfx {
             1029 => VulcanRocks::read(r).map(Visual::VulcanRocks),
             3024 => BParticle::read(r).map(Visual::BParticle),
             1025 => Tracer5::read(r).map(Visual::Tracer5),
+            1013 => Tracer::read(r).map(Visual::Tracer),
+            3010 => Wreck::read(r).map(Visual::Wreck),
             1019 => Tracer1::read(r).map(Visual::Tracer1),
             1007 => Nano::read(r).map(Visual::Nano),
             3020 => TParticle::read(r).map(Visual::TParticle),

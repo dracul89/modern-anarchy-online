@@ -604,6 +604,7 @@ pub fn requirement(told: &crate::requirements::Told) -> String {
         Told::SideNot(v) => one("Feedback_TargetSideMustNotBe", text(2005, v), v),
         Told::ProfessionNot(v) => one("Feedback_ThisEffectCantBeUtilitizedBy", text(2004, v), v),
         Told::Plain(name) => line(name, &[]),
+        Told::LandControl(name) => texts().and_then(|t| t.named(0x1fb, name)).unwrap_or(name).to_string(),
     }
 }
 

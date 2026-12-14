@@ -11,7 +11,7 @@ rows were brought up to date on the day this was saved. A few gaps listed here m
 
 - City terminal.
 - Petitions.
-- Reclaim.
+- (Reclaim is not a gap: it has been removed from the game, the user said on 2026-12-13. It is left out for good.)
 - Notum Wars: tower build menu, laser target, airstrike, battle station, signup terminal, mech select, teleport
   target.
 - (Not a gap any more, 2026-11-16: the organization module's boxes for leaving, disbanding, invitations,
@@ -61,11 +61,13 @@ over the whole of Gamecode: a write through another path would change this.
 
 ## Waiting for a new capture of the original client
 
-- Raid: no raid messages were captured, so Convert To Raid and Raid Locks send nothing and the raid bar is not
-  drawn.
-- Looking for team: the list lives on the chat server and was not captured, so Search finds nobody.
+- Raid: no raid messages were captured. Everything the original's raid window and raid bars do is ported from
+  the code (2026-11-18 the teams and buttons, 2026-12-13 the menu, the move between teams and the bars); a
+  capture of a raid would check the wire layouts.
+- (Not waiting any more, 2026-12-13: looking for team. Its packets are the chat library's and were read from
+  GUI.dll: Search, the list, Invite, Tell and the box all work from the code, none seen live yet.)
 - Team invite and kick from the team window, and the partner's items in a player trade.
-- City terminal, towers and reclaim, as above.
+- City terminal and towers, as above.
 
 ## Done, or close to it
 

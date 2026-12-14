@@ -27,9 +27,16 @@
 //! * The menu closes when its item is gone (FUN_1005aa52).
 //!
 //! None of its messages is in a capture: the checklist's request and answer are the decompile's. An item's low
-//! and high template and its quality are taken for the three stats the original sends (702, 703, 701). Not ported:
-//! the answer for an item that is not one's own (a "simulated check"; the menu only takes one's own here), the
-//! mark the inventory puts on the item that is in the menu, the lock following an item that is moved.
+//! and high template and its quality are taken for the three stats the original sends (702, 703, 701).
+//!
+//! Not ported: the answer for an item that is not one's own (`N3Msg_IsItemMine` false: the list with
+//! `OnlySimulatedCheck` under it and no Build). The original's menu takes any item list's drag (a shop's, a trade's);
+//! this client's drags carry inventory items only, so nothing that is not one's own reaches the menu.
+//!
+//! Two things this header named as missing until 2026-12-13 are not the original's: FUN_10042cb4(1, item) is the
+//! menu's own slot taking the item's picture (its +0x12c view, FUN_10040ead), not a mark in the inventory; and the
+//! menu does not follow an item that is moved, it closes (FUN_1005aa52: the inventory's signal for the place the
+//! menu holds), as it does here.
 
 use std::sync::Mutex;
 
@@ -239,10 +246,12 @@ impl TowerWindow {
     /// The server's answer to a check.
     pub fn set_flags(&mut self, flags: u32) -> Option<String> {
         let held = self.item.as_ref()?;
-        let (html, failed, unknown) = checklist(held.kind, flags, &|name| text(name, name));
+        let (html, failed, _unknown) = checklist(held.kind, flags, &|name| text(name, name));
         self.text = html;
         self.build_on = !failed;
-        (!failed && flags != 0).then(|| format!("The checklist's answer has marks this menu does not know: {unknown:08x}."))
+        // (the original's own words, in its program, with the whole answer: GUI.dll FUN_1005ac9a. Until 2026-12-13
+        // a sentence of this client's with only the marks the list does not name.)
+        (!failed && flags != 0).then(|| format!("All checks are ok, but some data checks failed. This should not happen, please report a bug with your current position. And the value ({flags:08x}). You will fail to build here."))
     }
 
     /// The item of an inventory place, for the previews.

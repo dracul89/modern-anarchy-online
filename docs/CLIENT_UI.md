@@ -10027,3 +10027,230 @@ before):
   for as long as the bar shows, which leaves a view just wide enough for its columns one short with a bar.
 - Pictures: `MAO_FIT_START=<wide>x<high>` starts every such window at that size, `MAO_UNDOCK=<window>,<window>` starts
   rollup pages as free windows, `MAO_FIT_TRACE=1` prints each window's measures and limits. Tests: `gridfit::tests`.
+
+## Looking for team (2026-12-13)
+
+The user, 2026-12-13, of the windows still waiting: "Raid, looking-for-team, organization, towers, you can omit
+reclaim it's been removed from the game". The looking-for-team window had been left at "the list lives on the chat
+server and was not captured". It needs no capture: the chat library is inside GUI.dll, and its packets are read there.
+
+- **The window** is `LFTWindow_c`, made by FUN_100f0d2e on `Views/LFTView.xml`: `Rect(200, 180, 850, 700)`, moved to
+  the middle, one tab (the text 100 "Team Search"), a `MultiListView_c` in list mode laid over `CandidateView` with
+  six columns, each resizable, movable and sortable (flags 0xe): the texts 100 "Name" (120 wide), the stats' names 54,
+  33 and 60 of the texts 2003 (level 30, side 50, profession 60), and the texts 100 "Location" and "Description"
+  (180 each). The widths are kept in `LFTWindowConfig` (here through `multilist::Keeper`, as the mail's).
+- **The drop-downs** (the same function): the side has the sides 0, 1 and 2 by the texts 2005 and "any" with the
+  number 7, chosen unless `SelectedSide` says otherwise; the place has "this playfield" (0), "anywhere" (1),
+  "Rubi-Ka" (2, the first choice) and "Shadowlands" (3); the profession has 1 to 15 without 13 by the texts 2004 and
+  the text 100 "any" with the number 16, the first choice. FUN_100f04ca writes the three back as the window goes
+  (`lft::KEPT`, in the layout's file).
+- **Search** is FUN_100f0245: nothing while `+0x7c` is set (a list is coming) or the timer at `+0x80` runs
+  (`Start(3000000)`: three seconds, started by each search), nor when the chat module has no connection; else the
+  list is cleared and FUN_1016cb4e sends the chat server's packet **1502**, `IIII`: the side (-1 for 7), `1 <<
+  profession` (-1 for 16), the place's index and -1. (`lft::query`, `mao_net::chat::lft_query_packet`.)
+- **The answers** are packet **1501**, read by the chat library's FUN_1016d6f4 as `BISIIBBS` (the parse call at
+  0x1016f04f names the fields): a byte for what it is, the character's id, its name, its level, its playfield, its
+  side and its profession as a byte each, and its description. `ChatGUIModule_c::HandleLFTMessage` (0x10087594)
+  hands on a 0 as it is and a 2 as the character 0 with empty texts, and drops anything else; the window's
+  FUN_100f077e takes the character 0 as the end of the list (`+0x7c` cleared) and makes a row of any other
+  (`LFTCandidateItem_c`, FUN_100f1d89): the name, the level, the texts 2005 of the side and 2004 of the profession,
+  `N3Msg_GetPFName` of the playfield or "Not found", and the description. (`lft::found`, `lft::row`.) The library
+  keeps the name with the id, so the tell window needs no lookup.
+- **Invite to team** is FUN_100f08c8: nothing in a team one does not lead; else `N3Msg_TeamJoinRequest` for the
+  identity (50000, the row's id) and, when that sent, the text 100 "JoinTeamRequestSentTo" with the name in the
+  chat. FUN_100f043d greys the button in a team one does not lead. (`team::Command::Ask`.) **Send tell** is
+  FUN_100f0388: the row's tell window. A click on a row selects it (FUN_100f0400).
+- **The box and the description**: FUN_100f0c46 reads both and calls FUN_100f0ad6, which queues the chat module's
+  action 10 (ticked) or 11; FUN_1008a2c1 sends them as packet **1500** with the description (`S`, FUN_1016cb14) or
+  packet 1501 with nothing in it (FUN_1016cb3a). A key in the description starts the timer at `+0xa0` unless it
+  runs (three seconds again, LAB_100f0417), read as calling the same FUN_100f0c46 when it ends. The mark is a
+  static of the program's (DAT_10276640), off at the start, and the box is set from it as the window opens.
+
+None of the three packets is in a capture and none was sent to a server. Not as the original: the description is
+kept while the client runs, not in `LFTWindowConfig`'s `TeamDesc`. `MAO_UI_PREVIEW=lft` shows the window with three
+made-up characters.
+
+## Raid: the menu, moving members, raid bars (2026-12-13)
+
+The same request ("Raid, looking-for-team, organization, towers"). The raid window had its teams and two buttons
+(2026-11-18); the rest of `RaidWindow_c` (FUN_10103127) and the module's raid bars are read from GUI.dll and
+Gamecode now. No capture has a raid and none of this has met a server.
+
+- **A line pressed** (FUN_10102740): left, the line gets 0x88aadd behind it (`ViewSurface_c`), an empty line too,
+  one at a time; nobody is selected by it and a double click is nothing more. Right, only when
+  `N3Msg_IsTeamLeader` of one's own character: a menu with the text 10000 "MakeXLeader" (the name put in) on the
+  lines of the raid's first team only (the compare at 0x1010290f), which is `N3Msg_TransferTeamLeadership`,
+  `CharacterAction` 0x19, and "Kick_" with the name on every member's line, `N3Msg_KickTeamMember`, 0x16.
+  (`raid::line_menu`.)
+- **The drag** (FUN_101024b0): armed by the left press, started by five pixels of movement on a member's line,
+  with no test of who leads; the name is carried as a 100 by 20 text held by its middle. The original's drags end
+  on a *press* over a window (`WindowController_c::HandleMouseUp` 0x10157f13 only ends one let go over the world),
+  so the drop is FUN_10102e77, the press on a team's box (`team<n>`, any button; a line's press reaches its box
+  too): the member's own team nothing; a list of six the error box with the text 110 "Feedback_TargetTeamFull";
+  else `N3Msg_MoveRaidMember`, the raid command 4 whose one identity is the member's number and the team's place
+  from 0 (Gamecode 0x10018454). (`raid::drop_on`.) This client's own: Escape, a press outside the window and
+  closing it end the carry.
+- **Raid bars** (`raidbars.rs`): letting the carried member go over the world is FUN_10102335, a
+  `RaidBarWindowt<team>p<slot>` there (FUN_1010141f, `RaidBar.xml`: `profession_icon`, `health_bar`, `nano_bar`).
+  A bar is a place's, not a character's. Once a second (FUN_10100cab): outside a raid or with nobody at its
+  place it goes; a member the client has is solid, the health bar at health over maximum with the name and the
+  health less the maximum as labels, the nano bar likewise; one it has not is at 0.3 with empty bars and "0". A
+  left press selects the member and holds the bar for moving unless `LockRaidBars` (the option panel has it); a
+  right press offers "Close". Whether a bar is wanted is `RaidBarConfig`'s `t<team>p<slot>Enabled` (here in the
+  layout's file), true until closed by its menu; wanted bars come back when the raid is made (the first team) and
+  as a member joins (`RaidViewModule_c` 0x10101afe, 0x10101b3c). Not as the original: the health and nano are what
+  the server tells of the member (`TeamMemberInfo`), where the original asks the character's own stats, and a
+  wanted bar also comes back when one logs into a raid.
+- **The teams' places** (`Team::set_place`): the six lists are plain places in Gamecode and only the own place's
+  number changes when the server names one's own character at another (FUN_10066361). Until now the old team
+  mates were taken along to the new place.
+- **Chat**: the lock list is in the original's words (`Raid locks:`, `No raid locks.`, `<name>(<number>):
+  <number> - <h>h <m>m <s>s`, `Unknown`; FUN_100430c2), and `/raid listlocal` in a raid lists `Team 0 members:`
+  to `Team 5 members:` with the names behind a space (FUN_10066446).
+
+Not known from the client: what the server sends when a member is moved or a raid ends, and what answers
+`/raid list`. `MAO_UI_PREVIEW=raid` shows the window with a made-up raid and three bars.
+
+## Organization: what the original has, and the differences mended (2026-12-13)
+
+The original has **no organization window**: GUI.dll's `OrganizationGUIModule_c` is six question boxes (all here
+since 2026-11-16), and neither DLL nor the skin has a roster, a rank, vote, election or bank window, or an
+organization entry in any menu. Ranks, bank, tax, debt and votes are the server's chat lines answering `/org`.
+What differed and is mended:
+
+- `/org stopvote` sends its text (the call at Gamecode 0x100415ea pushes the same text as `vote`'s); `/org bank`
+  reads two words, `add` or `remove` in small letters and one word after it, which alone is sent, and says
+  `OrgCommandHelp` otherwise; `/org vote` asks for the information only when the whole text is `info`; `&amp;`
+  is `&` in the text of `create` and `name` (the message's constructor FUN_101266b4).
+- The leave box has the original's words, which are in GUI.dll (`LeaveOrg` 0x10052c90), not in the game's texts.
+- The yes to an invitation waits for the character's lock 5 and says the wait line instead
+  (`N3Msg_OrgInvitationAccepted` 0x1001ac33).
+- `OrgInfoPacket` with an empty name takes the old name away (FUN_10076469 keeps whatever name comes).
+
+Left: using the contract's container (organization command 4) and the rule for moving items into it;
+`CharacterAction` 0x2e's text; the last byte of `OrgServer` type 6 (read as taking a benefit away, which is a
+guess); the info view's `OwnersOfCity` and `MastersOf` lines.
+
+## Towers: /tower (2026-12-13)
+
+- `/tower` is GUI.dll FUN_100b375a: alone, nothing; the whole rest of the line `create` in any case sends
+  Fanatic's `tower create`; `terminate` with `N3Msg_IsTower` of the target sends `tower terminate`; anything else
+  goes to Gamecode's text interpreter, whose `tower` word (FUN_1003fe10 at 0x1004205e) is `/pet`'s branch with
+  the tower word 1 in `PetCommandIIR_c`: no pet, `Feedback_YouHaveNoServiceTower`; not a pet command,
+  `Feedback_InvalidTowerCommand`. (`net::tower_step`.) A service tower is a pet of type 15.
+- `N3Msg_IsTower` is stat 0x184 above 0, which comes in a creature's full update as the short after the pet's
+  type (FUN_1007916d's `+0x10e`); it was read past and is kept now (`EntityInfo::tower_type`).
+- The build menu's line for an answer with marks but nothing failed is the original's literal text with the whole
+  answer (GUI.dll FUN_1005ac9a).
+
+The "War" view is the same build menu in its shield-disabler mode; there is no placement preview, the server
+decides.
+
+## Towers: the parts read and left on 2026-12-13, ported the same day
+
+The user, 2026-12-13: "Port tower leftovers". What the paragraph above this one used to list as read and not
+ported, each from the original's code. None of it has been in a live game.
+
+**Why an attack is refused.** `CharacterAction` 0x76 to one's own character (Gamecode FUN_1005d61f at
+0x1005de72) ends the attack on its way and says the reason in its second parameter, by the table at 0x1005f62e:
+fourteen texts, three of them the towers' (`Feedback_DefenseShieldEnabled`,
+`Feedback_YouCannotAttackThisTowerTooFarAwayInLevel`, `Feedback_TowersCanOnlyBeAttackedWhenGaslevelBelow75`); a
+number past the fourteen says nothing (`net::attack_refusal`).
+
+**What a tower changes elsewhere** (`N3Msg_IsTower`: stat 388 above 0, kept from the full update):
+
+- The target-of-target button (`N3Msg_CanClickTargetTarget`, Gamecode 0x100164b9): not clickable when both
+  characters are on a player's side (not an NPC, or a pet), nor when the one shown is a tower. Until this day every
+  character with a full update counted as a player's here, which left almost nothing clickable.
+- `/assist` on a tower does nothing and says nothing (`N3Msg_AssistFight`, 0x100274f0).
+- An item for a friend used with a tower selected is not used: `Feedback_MolecularStructurePreventsUse`
+  (FUN_10081767; only that term of the branch is here).
+
+**The site's stand-in.** `LandControlClient_t`'s update each frame (FUN_10129d6f): a site whose tower is no
+character here shows the site's own CAT mesh (`TowerProxyBase_t` +0x20) playing action 0x78 of the animation
+record at +0x28 at the scale at +0x2c, hidden within 35 m of one's own character and once the tower itself is
+here (`net::tower_stand_ins`, drawn in `overlay_model`). `mao_net::landcontrol::Tower::record` is that record: it
+was named `destroyed_mesh` and taken for a wreck's model. The original sets the stand-in's texture `op1_side_beam`
+to the side's beam picture (FUN_1012b657); none of the captured sites' meshes has a texture of that name, so
+nothing is set here. This client's own bound: no stand-in past 600 m, where the original leaves it to the far
+plane. `net <game> towers-preview <dump.txt> <playfield> <out.png>` pictures a playfield's sites from a logged
+list; `MAO_CREATURE_PARTS=1` with the `creature` tool prints a mesh's materials, textures and attractors.
+
+**The build effect.** A full update of a tower that was built just now (FUN_1007835c) makes an effect on it by
+its type: 1 the controller's, 2, 4, and 3, 5 and 6 together their own (`n3::tower_build_effect`), each a sequence
+of a cone, a column, two highlights and two spirals with its sound. It runs with the character's other effects;
+this client keeps it 8 seconds (its last timed part ends at 7.5).
+
+**The lightning between towers.** The same update, all through each fifth second of its clock
+(`ftol(clock) % 5 == 0`): every site whose tower is a character here rolls (`rand() / 32767 × 99 + 1 < 10`), and
+under that rolls again for each other such site; with both under and the two towers less than 50 m apart, effect
+70002 is made from the one's attach point 2013 (`Attractor14_destroyed`; the captured sites' mesh 201334 has it) to
+the other's, in the tracers' category (`TracersFX`). The original rolls each frame; this client sixty times a second
+(`net::tower_lightning`). 70002 is a bundle of two kind-1013 effects and a sound (80014, played at the first
+tower). Kind 1013 is `_GfxControlTracer_t` (Gamecode FUN_100fe22f / FUN_100fe2a4, FUN_100fdedb, FUN_100fddab),
+which this client did not read before (`mao_formats::gfx::Tracer`): a `GfxVisualCylinderLaser` along the line,
+its near end `speed × time` along it (at most five lengths a second), its far end `reach` beyond, ended at its
+duration or when the near end is at the line's end. 70004 is the standing beam (the whole line for 10 seconds,
+radius 0.02), 70003 the pulse along it (half a metre at 10 m a second, radius 0.05). The laser
+(DisplaySystem FUN_10010472, the drop-in's `gfxbeams.rs`) is a 16-sided cylinder with a fan at each end, drawn
+once a pass with narrowing radii; both templates have pass 0 alone, the whole radius in the colour a quarter as
+bright, untextured, added to the scene (`effects::tracer_shells`). `MAO_BOLT=70002 MAO_GFX=<gfxtweak.bin>
+MAO_BOLT_ENDS=x,y,z,x,y,z` pictures it offline. Not kept: the template's words 1–7 (a shift on the line's frame,
+zero in both templates), and pass 7's half-dimming of what is behind it (in neither template).
+
+**The info packet** (kind 4d38242e, Gamecode FUN_10045f6c) is read whole now (`n3::InfoBody`): all 251 captured
+packets, of five flag bytes, read to their last byte. Flags: 0x40 a character's byte, 1 the organization's rank,
+2 with it the grid destinations (a list of number, identity, name and two words), 4 a list of items (low id,
+high id, quality), 8 a word and a byte, 0x20 twelve words, 0x10 a monster's (without the last eight words). Until
+this day a packet with flags 0x70 was not read at all and a non-member's four texts were read four bytes early.
+No captured packet has the item list: that part is from the code alone.
+
+- **A character's page** (GUI.dll FUN_1003482c) has, after the rank, `MastersOf` with the grid destinations'
+  names, and before the inspect link `PersonalTowerModifiers`: for each item of the list whose tower gives its
+  owner anything (the item's list 26), the item's name under `Tower`, its tower type and those modifiers
+  (`iteminfo::owned_tower`). 237 of the game's 285 tower items have such a list.
+- **A creature's page** (FUN_10034173) was a headline and a health line here. Now: the headline, `Level`,
+  `DangerLevel` by the consider ratio (the original's seven steps: at or under 0, under 0.2, 0.49, 0.51, 0.7,
+  0.9, and above), `Alignment` by side (none for side 3), and for a tower (stat 388) the tower item's type and its
+  lists 24, 25 and 26 (`charinfo::creature_page`). Not there: `AttackOnSight` (it reads the target's stat 204,
+  which this client does not have for other characters), the faction's own line and the creature's info string
+  (two messages not read); the headline is in `CCInfoHeadline`, where the original picks a colour by the
+  creature's rarity.
+
+**Criteria 0x78, 0x50, 0x53** (Gamecode FUN_100065d8 at 0x100081a8, 0x1000824c, 0x100082db):
+
+- 0x78: the district's land control maximum level (`DistrictData_t` +0x48) above 0; false with the feedback
+  `LCPvPRange`.
+- 0x50: an item is in use (the inventory's +0x190, set by an item's action before its check); the land control's
+  own answer after that is a stub on the client that always passes.
+- 0x53: an item is in use; with it the land control's line (text category 0x1fb) for the shield's state: 0x28
+  without a district, 8 in a district whose fight mode is 1, else 0 (`requirements::shield_text`).
+
+They are judged for one's own character; 0x50 and 0x53 only inside an item's use check (`requirements::InUse`),
+elsewhere they are unknown as before.
+
+**The build menu's leftovers.** Two things the notes of the first reading called missing are not the original's:
+the "mark in the inventory" (FUN_10042cb4) is the menu's own slot taking the item's picture, and the menu does not
+follow a moved item, it closes (FUN_1005aa52). What is left is the simulated check for an item that is not one's
+own (`N3Msg_IsItemMine`, the line `OnlySimulatedCheck` and no Build button): this client's drags only carry
+inventory items, so no such item reaches the menu.
+
+**The wreck a destroyed tower leaves.** Effect kind 3010 is `_GfxControlMesh_t` (Gamecode FUN_100e5637;
+FUN_100e5502 its words, FUN_100e53eb its mesh, FUN_100e52f3 its run), which this client did not read
+(`mao_formats::gfx::Wreck`): one of four meshes by name (`tower_destroyed_buff&debuff`, `..._LL`,
+`..._controller`, `..._guard`), put at its attach point, on the ground under it with flag 0x100 and its word 12
+over that, turned only by its own spin about up, fading in over word 10 seconds and out over the last word 11 of
+its duration, and going on when its dynel is gone (flag 0x200). No code makes one: the four templates
+(61041–61044) are in the hit effects (stat 361) of the four nano programs "Destruction 1" to "Destruction 4"
+(202509–202512), each a sequence with an explosion, smoke, sparks and sounds at attach point 2013. So a wreck is
+made here as any hit is, when the server casts such a program on a tower (`CastNanoSpell`): the frame stands it
+where the target's attach point 2013 is as the hit lands (the target's feet when its body is not drawn), on the
+ground, and keeps it its 20 seconds (the controller's 300) whatever becomes of the tower, until the playfield is
+left (`viewer`'s `wrecks`, drawn through `effects::effect_mesh_shells`, so unlit as this client's other effect
+meshes are). The place is taken once, where the original asks the locator each frame: a tower does not move. The
+rest of the hit (smoke, sparks) keeps to the ten seconds this client gives any hit, where the original's parts
+run their own 20 or 300. `MAO_AURA=61043 MAO_GFX=<gfxtweak.bin>` with the `creature` tool pictures a wreck. No
+capture has a tower destroyed, so that the server announces it with those programs is read from the data alone.
+
+Left: effect kind 2015 (`_GfxControlNotum_t`, three templates with empty payloads; nothing ties it to towers but
+its name), trading with a tower, the rest of the item-on-target branch.

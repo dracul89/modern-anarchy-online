@@ -5,7 +5,7 @@
 //! forward-spinning one).
 
 use mao_formats::gfx::{colour_curve, curve, unpack_argb, BParticles, Cast, Cords, Deform, Emitter, Flare, Flare1, GlobalSmoke, Helix, Smoke, Sparks, Sprite, Stars, Visual, VolGrid};
-use mao_formats::gfx::{EffectMesh, Nano, Shield, Shield2, ShockWave, Suns, Trail2, Tracer1, Tracer3, Tracer5, VulcanRocks};
+use mao_formats::gfx::{EffectMesh, Nano, Shield, Shield2, ShockWave, Suns, Trail2, Tracer, Tracer1, Tracer3, Tracer5, VulcanRocks, Wreck};
 use mao_render::{Particle, Shell, ShellVertex, NO_SPRITE};
 
 /// The wind the effects are pushed by, Z up: the effect handler's wind (+0x24, Sparks) and its smoothed copy (+0x30, Smoke).
@@ -3553,6 +3553,106 @@ pub fn visual_tracers(v: &Visual) -> Vec<&Tracer5> {
     }
 }
 
+/// The wrecks a visual leaves, each with the seconds into its run it is made at (itself, a bundle's children's, a
+/// sequence's at their starts): `_GfxControlMesh_t`, kind 3010.
+pub fn visual_wrecks(v: &Visual) -> Vec<(&Wreck, f32)> {
+    match v {
+        Visual::Wreck(w) => vec![(w, 0.0)],
+        Visual::Meta(children) => children.iter().flat_map(visual_wrecks).collect(),
+        Visual::Delayed(child, start) => visual_wrecks(child).into_iter().map(|(w, t)| (w, t + start)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The beams a tracer visual draws (itself, or a bundle's children's).
+pub fn visual_beams(v: &Visual) -> Vec<&Tracer> {
+    match v {
+        Visual::Tracer(t) => vec![t],
+        Visual::Meta(children) => children.iter().flat_map(visual_beams).collect(),
+        Visual::Delayed(child, _) => visual_beams(child),
+        _ => Vec::new(),
+    }
+}
+
+/// The radius and the colour (red, green, blue) of one pass of `GfxVisualCylinderLaser`'s draw (FUN_10010472, displaysystem
+/// `gfxbeams.rs`): passes 0 to 5 the radius by 8 to 3 eighths in the colour a quarter as bright, pass 6 a quarter of the
+/// radius and pass 7 an eighth in the colour itself, any other the radius in the quarter colour.
+pub fn laser_pass(radius: f32, colour: u32, pass: i32) -> (f32, [f32; 3]) {
+    let channels = |c: u32| [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff].map(|x| x as f32 / 255.0);
+    let quarter = channels((colour >> 2) & 0x3f3f3f);
+    match pass {
+        0..=5 => (radius * (8 - pass) as f32 * 0.125, quarter),
+        6 => ((radius + radius) * 0.125, channels(colour)),
+        7 => (radius * 0.125, channels(colour)),
+        _ => (radius, quarter),
+    }
+}
+
+/// `_GfxControlTracer_t`'s beam `age` seconds after it was made, from `from` to `to` (world, Z up), as FUN_100fddab places
+/// its `GfxVisualCylinderLaser` and that draws itself (FUN_10010472): a cylinder of 16 sides about the line, from the
+/// beam's near end to its far end (`Tracer::span`), once for each pass from the first down to the last ([`laser_pass`]: a
+/// narrower pass is as much shorter at either end as its radius is smaller), with a fan closing each end (the near end's
+/// edge black and its fan left out with the template's word 19). Untextured and added to the scene: the original draws
+/// with the source whole and the destination by one less the source's alpha, the passes' alpha 0 (pass 7's is a half,
+/// which dims what is behind it by as much: added here like the others; neither of the game's templates has that pass).
+pub fn tracer_shells(t: &Tracer, from: [f32; 3], to: [f32; 3], age: f32) -> Vec<Shell> {
+    const SIDES: usize = 16;
+    let d = [0, 1, 2].map(|k| to[k] - from[k]);
+    let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    let Some((near, far)) = t.span(length, age) else { return Vec::new() };
+    let dir = d.map(|c| c / length);
+    // (the frame across the line, any two directions square to it: `_GfxControl_t::FindPerpendicular`)
+    let up = if dir[2].abs() < 0.99 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+    let unit = |v: [f32; 3]| {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        v.map(|c| c / l.max(1e-9))
+    };
+    let x = unit([dir[1] * up[2] - dir[2] * up[1], dir[2] * up[0] - dir[0] * up[2], dir[0] * up[1] - dir[1] * up[0]]);
+    let z = [dir[1] * x[2] - dir[2] * x[1], dir[2] * x[0] - dir[0] * x[2], dir[0] * x[1] - dir[1] * x[0]];
+    let ring: Vec<(f32, f32)> = (0..=SIDES).map(|k| (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos()).collect();
+    let mut out = Vec::new();
+    // (from the first pass down to the last; a template's own numbers, so no more than the eight passes the draw tells apart
+    // and one of any other)
+    for pass in (t.passes.1.max(-1)..=t.passes.0.min(8)).rev() {
+        let (r, tone) = laser_pass(t.radius, t.colour, pass);
+        let given = t.radius - r;
+        let (lo, hi) = (near + given, far - given);
+        let colour = [tone[0], tone[1], tone[2], 1.0];
+        let edge = if t.black { [0.0, 0.0, 0.0, 1.0] } else { colour };
+        let at = |k: usize, s: f32| {
+            let (sin, cos) = ring[k];
+            [0, 1, 2].map(|i| from[i] + dir[i] * s + (x[i] * cos + z[i] * sin) * r)
+        };
+        let on_line = |s: f32| [0, 1, 2].map(|i| from[i] + dir[i] * s);
+        let vertex = |position: [f32; 3], colour: [f32; 4]| ShellVertex { position, uv: [0.0, 0.0], colour };
+        let mut strip = Vec::with_capacity(SIDES * 2 + 2);
+        for k in 0..=SIDES {
+            strip.push(vertex(at(k, lo), edge));
+            strip.push(vertex(at(k, hi), colour));
+        }
+        let mut vertices = strip_triangles(&strip);
+        for s in [lo, hi].into_iter().skip(usize::from(t.black)) {
+            for k in 0..SIDES {
+                vertices.extend([vertex(on_line(s), colour), vertex(at(k, s), colour), vertex(at(k + 1, s), colour)]);
+            }
+        }
+        out.push(Shell { sprite: NO_SPRITE, additive: true, vertices });
+    }
+    out
+}
+
+/// A tracer made between two bodies, each end at an attach point of its body (the hit location of
+/// `_EffectHandler_t::NewHitLocation`, FUN_10105320: a locator on each dynel at its attach point, their places taken once
+/// as it is made): `from` and `to` are where the two stand (world, Z up), `attach` their attach points, `visual` the
+/// effect. The frame finds the points on the posed bodies and flies it as a [`Shot`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bolt {
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub attach: (i32, i32),
+    pub visual: Visual,
+}
+
 /// The streak models a tracer visual flies (itself, or a bundle's children's).
 pub fn visual_tracer1s(v: &Visual) -> Vec<&Tracer1> {
     match v {
@@ -3670,6 +3770,10 @@ impl Shot {
             return Vec::new();
         }
         let mut out: Vec<Shell> = visual_tracers(tracer).into_iter().filter_map(|t| tracer5_shell(t, self.from, self.to, age, eye)).collect();
+        // (the round beams, which run their own time: see `lasts`)
+        for t in visual_beams(tracer) {
+            out.extend(tracer_shells(t, self.from, self.to, age));
+        }
         // (the streak models flown along the line over the client's flight, gone on landing)
         if age < FLIGHT {
             let d = [0, 1, 2].map(|k| self.to[k] - self.from[k]);
@@ -3697,7 +3801,11 @@ impl Shot {
                 _ => 0.0,
             }
         }
-        FLIGHT + LANDING.max(self.hit.as_ref().map_or(0.0, |h| rings(h).min(10.0)))
+        // (a round beam runs its own time, kind 1013: the tower sites' lightning stands ten seconds)
+        let d = [0, 1, 2].map(|k| self.to[k] - self.from[k]);
+        let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        let beams = self.tracer.as_ref().map_or(0.0, |t| visual_beams(t).iter().map(|b| b.lasts(length)).fold(0.0, f32::max));
+        (FLIGHT + LANDING.max(self.hit.as_ref().map_or(0.0, |h| rings(h).min(10.0)))).max(beams)
     }
 
     /// The sparks of the shot `age` seconds after it was cast; `body` is the target's posed surface when it is known (the hits
@@ -3775,7 +3883,9 @@ pub fn visual_particles_on(v: &Visual, feet: [f32; 3], time: f32, reach: Reach, 
         Visual::VolGrid(g) => volgrid_particles(g, feet, time, feet[0].to_bits() ^ feet[1].to_bits().rotate_left(13)),
         Visual::BParticles(b) => bparticles(b, on(b.attach), time),
         // (a streak along a shot's line: see `tracer5_shell`, `tracer1_shells`, `tracer3_particles`)
-        Visual::Tracer5(_) | Visual::Tracer1(_) | Visual::Tracer3(_) => Vec::new(),
+        Visual::Tracer5(_) | Visual::Tracer1(_) | Visual::Tracer3(_) | Visual::Tracer(_) => Vec::new(),
+        // (a mesh the frame stands where the hit landed: see `visual_wrecks`)
+        Visual::Wreck(_) => Vec::new(),
         // (crossed strips and cones: see `tparticle_shells`, `skyflash_shells`)
         Visual::TParticle(_) | Visual::SkyFlash(_) | Visual::CrazyCone(_) | Visual::Spiral2(_) | Visual::TParticle2 { .. } | Visual::GroundGrid(_) => Vec::new(),
         // (strips climbing from the point, ribbons back along where it has been: see `vein_shells`, `trail_shells`)
@@ -3959,7 +4069,8 @@ pub fn pulse_timing(v: &Visual) -> (f32, f32, i32) {
         Visual::Cords(c) => (4.0, if c.duration > 0.0 { c.duration } else { 1.0 }, -1),
         Visual::VolGrid(g) => (if g.duration > 0.0 { g.duration } else { 3.0 }, if g.duration > 0.0 { g.duration } else { 3.0 }, -1),
         // (a burst lives its longest life; a stream runs its duration and that life, or for ever)
-        Visual::Tracer5(_) | Visual::Tracer1(_) | Visual::Tracer3(_) => (600.0, 1.0, 1),
+        Visual::Tracer5(_) | Visual::Tracer1(_) | Visual::Tracer3(_) | Visual::Tracer(_) => (600.0, 1.0, 1),
+        Visual::Wreck(w) => (600.0, w.duration.max(0.05), 1),
         Visual::TParticle(p) => if p.duration >= 0.0 { (600.0, p.duration.max(0.05), 1) } else { (600.0, 600.0, -1) },
         Visual::SkyFlash(s) => (600.0, s.length().max(0.05), 1),
         Visual::CrazyCone(c) => (600.0, c.length().max(0.05), 1),
@@ -5157,6 +5268,70 @@ mod tests {
         assert_eq!(resolve_toggles(&once, 2.5 * life, &still, pf), one);
     }
 
+    /// A destroyed tower's wreck (kind 3010) as 61043 has it: in over 0.2 s, solid, out over the last second of 300; as an
+    /// effect mesh it is its file, unturned, with that fading.
+    #[test]
+    fn a_wreck_fades_in_stands_and_fades_out() {
+        let w = Wreck { flags: 771, attach: 2013, duration: 300.0, mesh: 2, rise: 0.2, fall: 1.0, height: 0.0, spin: 0.0 };
+        assert_eq!(w.file(), Some("tower_destroyed_controller.abiff"));
+        assert_eq!((w.opacity(0.0), w.opacity(0.2), w.opacity(150.0), w.opacity(299.0)), (0.0, 1.0, 1.0, 1.0));
+        assert!((w.opacity(0.1) - 0.5).abs() < 1e-6 && (w.opacity(299.5) - 0.5).abs() < 1e-4);
+        let m = w.as_mesh().unwrap();
+        assert_eq!((m.mesh_file(false), m.mesh_file(true)), (Some("tower_destroyed_controller.abiff"), Some("tower_destroyed_controller.abiff")));
+        for t in [0.0, 0.05, 0.1, 0.2, 10.0, 299.0, 299.25, 299.9] {
+            let p = m.pose(t).unwrap();
+            assert!((p.opacity - w.opacity(t)).abs() < 1e-3, "{t}: {} against {}", p.opacity, w.opacity(t));
+            assert_eq!((p.offset, p.angle, p.scale), ([0.0; 3], 0.0, 1.0));
+        }
+        assert!(m.pose(300.0).is_none());
+        // (another mesh number is no mesh; a sequence's wreck is made at its start)
+        assert!(Wreck { mesh: 4, ..w.clone() }.as_mesh().is_none());
+        let hit = Visual::Meta(vec![Visual::Delayed(Box::new(Visual::Wreck(w.clone())), 1.5), Visual::Wreck(w.clone())]);
+        assert_eq!(visual_wrecks(&hit).iter().map(|(w, t)| (w.mesh, *t)).collect::<Vec<_>>(), [(2, 1.5), (2, 0.0)]);
+    }
+
+    /// The tower sites' lightning, as its two kind-1013 templates read (70004 the standing beam, 70003 the pulse along
+    /// it): the beam is the whole line for ten seconds, the pulse half a metre running at ten metres a second.
+    #[test]
+    fn a_round_beam_runs_along_its_line() {
+        let beam = Tracer { flags: 2, duration: 10.0, speed: 0.0, reach: 100.0, radius: 0.02, colour: 0x3333_7fff, passes: (0, 0), black: false };
+        let pulse = Tracer { flags: 3, duration: -1.0, speed: 10.0, reach: 0.5, radius: 0.05, colour: 0x337f_7fff, passes: (0, 0), black: false };
+        assert_eq!(beam.span(40.0, 3.0), Some((0.0, 40.0)));
+        assert_eq!(beam.span(40.0, 10.5), None);
+        assert_eq!((beam.lasts(40.0), pulse.lasts(40.0)), (10.0, 4.0));
+        assert_eq!(pulse.span(40.0, 1.0), Some((10.0, 10.5)));
+        assert_eq!(pulse.span(40.0, 3.98).map(|s| s.1), Some(40.0));
+        assert_eq!(pulse.span(40.0, 4.0), None);
+        // (at most five lengths of the line a second; nothing on a line under a centimetre)
+        assert_eq!(pulse.span(1.0, 0.1), Some((0.5, 1.0)));
+        assert_eq!(pulse.span(0.005, 0.0), None);
+        // (pass 0: the whole radius, the colour a quarter as bright; the narrow passes the colour itself)
+        assert_eq!(laser_pass(0.02, 0x3333_7fff, 0), (0.02, [12.0 / 255.0, 31.0 / 255.0, 63.0 / 255.0]));
+        assert!((laser_pass(0.08, 0x3333_7fff, 3).0 - 0.05).abs() < 1e-6);
+        assert_eq!(laser_pass(0.08, 0x3333_7fff, 6).1, [51.0 / 255.0, 127.0 / 255.0, 1.0]);
+        assert!((laser_pass(0.08, 0x3333_7fff, 6).0 - 0.02).abs() < 1e-6);
+        assert!((laser_pass(0.08, 0x3333_7fff, 7).0 - 0.01).abs() < 1e-6);
+        // (16 sides and two fans, about the line from the near end to the far end)
+        let shells = tracer_shells(&pulse, [0.0, 0.0, 5.0], [40.0, 0.0, 5.0], 1.0);
+        assert_eq!(shells.len(), 1);
+        assert!(shells[0].additive && shells[0].sprite == NO_SPRITE);
+        assert_eq!(shells[0].vertices.len(), 16 * 2 * 3 + 2 * 16 * 3);
+        for v in &shells[0].vertices {
+            assert!((10.0 - 1e-4..=10.5 + 1e-4).contains(&v.position[0]), "{:?}", v.position);
+            assert!((v.position[1].hypot(v.position[2] - 5.0)) <= 0.05 + 1e-4);
+        }
+        // (a black near edge has no near fan; two passes are two shells, the second narrower and shorter)
+        let two = Tracer { passes: (1, 0), black: true, ..pulse.clone() };
+        let shells = tracer_shells(&two, [0.0, 0.0, 5.0], [40.0, 0.0, 5.0], 1.0);
+        assert_eq!(shells.iter().map(|s| s.vertices.len()).collect::<Vec<_>>(), [16 * 2 * 3 + 16 * 3; 2]);
+        let least = |s: &Shell| s.vertices.iter().map(|v| v.position[0]).fold(f32::MAX, f32::min);
+        assert!((least(&shells[0]) - (10.0 + 0.05 / 8.0)).abs() < 1e-4 && (least(&shells[1]) - 10.0).abs() < 1e-4);
+        // (a shot of them lives as long as the longer one)
+        let shot = Shot { from: [0.0, 0.0, 5.0], to: [40.0, 0.0, 5.0], tracer: Some(Visual::Meta(vec![Visual::Tracer(beam), Visual::Tracer(pulse)])), hit: None };
+        assert_eq!(shot.lasts(), 10.0);
+        assert_eq!((shot.shells(1.0, [0.0; 3]).len(), shot.shells(5.0, [0.0; 3]).len(), shot.shells(10.5, [0.0; 3]).len()), (2, 1, 0));
+    }
+
     #[test]
     fn a_tracer5_streak_runs_from_the_caster_to_the_target() {
         // (template 45689: white, 50 a second, the lead half a unit ahead, 0.025 wide)
@@ -5344,6 +5519,7 @@ mod tests {
             scale: [2.0, 10.0, 20.0],
             effect: 4,
             opacity: vec![(0.0, 0.0), (0.1, 1.0), (1.0, 0.0)],
+            file: None,
         };
         assert_eq!(m.mesh_file(false), Some("EP03_EMP_blast.abiff"));
         let p = m.pose(0.5).unwrap();

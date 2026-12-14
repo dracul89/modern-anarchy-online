@@ -85,6 +85,11 @@ pub enum Packet {
     /// A numbered line of the server's with its fill-ins (37): the character it is about (0 for none), the chat
     /// window it is for (0 for none), the text's number in the game's category 20000, and what is fed into it.
     SystemText { character: u32, window: u32, message: u32, fills: Vec<Fill> },
+    /// An answer to a search for characters looking for a team (1501, `S2C_LFT_QUERY_RESULT`, read by GUI.dll's
+    /// FUN_1016d6f4 as `BISIIBBS`): what it is (0 a character found, 2 the end of the list; `ChatGUIModule_c::
+    /// HandleLFTMessage` 0x10087594 takes no other), then the character's id, name, level, playfield, side and
+    /// profession and the description it gave. Built from the disassembly: no capture has one.
+    LftResult { result: u8, id: u32, name: String, level: u32, playfield: u32, side: u8, profession: u8, description: String },
     Other { kind: u16, data: Vec<u8> },
 }
 
@@ -169,6 +174,7 @@ pub fn parse(kind: u16, data: &[u8]) -> Packet {
             }
             58 => Packet::PrivateRefused { owner: c.u32()?, character: c.u32()? },
             36 => Packet::System { text: c.text()? },
+            1501 => Packet::LftResult { result: c.u8()?, id: c.u32()?, name: c.text()?, level: c.u32()?, playfield: c.u32()?, side: c.u8()?, profession: c.u8()?, description: c.text()? },
             37 => {
                 let (character, window, message, data) = (c.u32()?, c.u32()?, c.u32()?, c.blob()?);
                 let mut f = Cursor { data: &data, at: 0 };
@@ -304,6 +310,32 @@ pub fn info_request_packet(target: u32) -> Vec<u8> {
         payload.extend_from_slice(value.as_bytes());
     }
     framed(110, payload)
+}
+
+/// Marks the character as looking for a team, with its description (1500, one text: GUI.dll FUN_1016cb14 packs it
+/// as `S`). The looking-for-team window sends it for its ticked box (FUN_100f0ad6 queues the chat module's action
+/// 10, FUN_1008a2c1 sends it). Built from the disassembly: no capture has one.
+pub fn lft_on_packet(description: &str) -> Vec<u8> {
+    let mut payload = Vec::new();
+    str16(&mut payload, description);
+    framed(1500, payload)
+}
+
+/// Takes the looking-for-team mark off (1501, nothing in it: FUN_1016cb3a; the chat module's action 11).
+pub fn lft_off_packet() -> Vec<u8> {
+    framed(1501, Vec::new())
+}
+
+/// Asks for the characters looking for a team (1502, four numbers: FUN_1016cb4e packs them as `IIII`). The
+/// window's Search (FUN_100f0245) gives the side (0 neutral, 1 clan, 2 Omni-Tek; -1 for any), the professions as a
+/// set of bits (`1 << profession`; -1 for any), the place (0 this playfield, 1 anywhere, 2 Rubi-Ka, 3 the
+/// Shadowlands) and -1. The answers are [`Packet::LftResult`]s, the last one saying the list has ended.
+pub fn lft_query_packet(side: i32, professions: i32, location: u32) -> Vec<u8> {
+    let mut payload = Vec::new();
+    for n in [side as u32, professions as u32, location, u32::MAX] {
+        payload.extend_from_slice(&n.to_be_bytes());
+    }
+    framed(1502, payload)
 }
 
 /// The character `/name` writes to.
@@ -568,6 +600,18 @@ mod tests {
         assert_eq!(parse(58, &hex("0000000700000009")), Packet::PrivateRefused { owner: 7, character: 9 });
         assert_eq!((private_join_packet(7)[..2].to_vec(), private_leave_packet(7)[..2].to_vec()), (vec![0, 52], vec![0, 53]));
         assert_eq!(private_message_packet(7, "hi")[..2], [0, 57]);
+        // (looking for team, as the original packs and reads it: the kind in two bytes, the length, then the fields)
+        assert_eq!(lft_on_packet("hi"), [0x05, 0xdc, 0, 4, 0, 2, b'h', b'i']);
+        assert_eq!(lft_off_packet(), [0x05, 0xdd, 0, 0]);
+        assert_eq!(lft_query_packet(-1, 1 << 10, 2), [0x05, 0xde, 0, 16, 0xff, 0xff, 0xff, 0xff, 0, 0, 4, 0, 0, 0, 0, 2, 0xff, 0xff, 0xff, 0xff]);
+        assert_eq!(
+            parse(1501, &hex("00000000070003416263000000dc0000028f020a0002686f")),
+            Packet::LftResult { result: 0, id: 7, name: "Abc".into(), level: 220, playfield: 655, side: 2, profession: 10, description: "ho".into() }
+        );
+        // (the end of the list: every number -1 and both texts empty, as the original hands it on)
+        assert!(matches!(parse(1501, &hex("0200000000000000000000000000000000000000")), Packet::LftResult { result: 2, id: 0, .. }));
+        // (a cut one is not read)
+        assert!(matches!(parse(1501, &hex("0000000007")), Packet::Other { kind: 1501, .. }));
         assert_eq!(private_message_packet(7, "hi")[4..], [0, 0, 0, 7, 0, 2, b'h', b'i', 0, 1, 0]);
         assert_eq!(parse(40, &[0, 9, 33, 53, 0, 0, 0, 1, 0, 1, 1]), Packet::Buddy { id: 598325, online: true, kind: "\u{1}".into() });
         assert_eq!(parse(5, &[]), Packet::LoginOk);

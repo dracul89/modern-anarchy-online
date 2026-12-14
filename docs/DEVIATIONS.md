@@ -4463,6 +4463,7 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Where: `crates/mao-client/src/raid.rs:6`; `crates/mao-client/src/raid.rs:5`; `docs/GUI_DLL_PARITY.md:92`
 - Decision: [x] port  [ ] leave
 - Done (2026-11-18): the two buttons send the raid command (`N3Msg_CreateRaid` for a team's leader, `N3Msg_RequestRaidLocks`), "Convert To Raid" is enabled in a team that is no raid, and in a raid all six teams are shown from the server's lists (`team.rs`: the world-entry message's raid part, `TeamMember`'s place, 0x20's place, `RaidIIR_c` type 0); outside a raid the teams are empty, as the original's. Found and mended: zoning in a team emptied the perk list (the world-entry message's team flags were misread), and a team member's profession was read wrongly. No capture has a raid: its data is the code's alone. Not ported: a line's menu, dragging a member to another team, the raid bars.
+- More (2026-12-13): the line's mark and menu, moving a member to another team by the mouse, the raid bars (`raidbars.rs`), the lock list in the original's words and `/raid listlocal` with the six teams; a member moved alone no longer takes the old team along (`Team::set_place`).
 
 #### `CHT-050` Friends list: no flashing row for unread tells, no red folders, tell windows not under Chat Windows, no tell-window menu
 
@@ -4524,7 +4525,8 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: the command is listed but falls to Unsupported; the client has no reclaim window
 - A player notices: /reclaim does nothing
 - Where: `crates/mao-client/src/chat_commands.rs:621`; `docs/LIVE_TEST_LIST.md:527`; `docs/SLASH_COMMANDS_STATUS.md:14`
-- Decision: [ ] port  [ ] leave
+- Decision: [ ] port  [x] leave
+- Left (2026-12-13, the user): "you can omit reclaim it's been removed from the game". Not to be ported.
 - Looked at, left (2026-11-20, long tail): `/reclaim` toggles the reclaim window (N3Msg_ToggleReclaim) at a reclaim terminal; the client has no reclaim window, and what the window shows (the items to reclaim and their messages) is in no capture, so the window cannot be ported or tested here.
 - Looked at, left (2026-11-19, overnight): The client has no reclaim window; /reclaim (N3Msg_ToggleReclaim) needs that window ported first. Left.
 
@@ -4545,8 +4547,10 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: both parse as an unsupported command; /tower <word> and /terminate do nothing (docs also list /option beyond /setoption as missing)
 - A player notices: typing /tower or /terminate does nothing useful
 - Where: `crates/mao-client/src/chat_commands.rs:416`; `crates/mao-client/src/chat_commands.rs:759`; `docs/GUI_DLL_PARITY.md:170`; `docs/LIVE_TEST_LIST.md:498`; `docs/SLASH_COMMANDS_STATUS.md:13`; `crates/mao-client/src/chat_commands.rs:621` and 2 more
-- Decision: [ ] port  [ ] leave
+- Decision: [x] port  [ ] leave
 - Looked at, left (2026-11-19, overnight): /tower runs a script at a service tower and /terminate asks in a box first (FUN_100b375a, FUN_100b3a69); both need the Notum Wars towers, not testable without the live game. Left.
+- Done in part (2026-12-13): `/tower` is carried out as FUN_100b375a and the interpreter's `tower` word do it (`net::tower_step`): `create`, and `terminate` with a tower selected (the tower type is kept from the full update now, stat 0x184), send the server's command; anything else is `/pet`'s commands with the tower word for the service towers, with the texts `Feedback_YouHaveNoServiceTower` and `Feedback_InvalidTowerCommand`. A script is sent as `/pet`'s is, not read from a `scripts` file. Not met a tower site.
+- More (2026-12-13, "Port tower leftovers"): the server's attack refusals (`CharacterAction` 0x76), the sites' stand-ins, the build effect, the lightning between towers (effect kind 1013 read for it), a destroyed tower's wreck (kind 3010), the tower lists of the info pages and the creature's page, and criteria 0x78, 0x50, 0x53 (`docs/CLIENT_UI.md`, "Towers: the parts read and left"). Left: the build menu's simulated check.
 
 #### `CHT-058` Away does not leave a battle station queue; AFK box title is the client's
 
@@ -6266,7 +6270,8 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: none
 - A player notices: no reclaim
 - Where: `docs/GUI_DLL_PARITY.md:105`
-- Decision: [ ] port  [ ] leave
+- Decision: [ ] port  [x] leave
+- Left (2026-12-13, the user): "you can omit reclaim it's been removed from the game". Not to be ported.
 - Looked at, left (2026-11-19, overnight): Notes only: the reclaim window (reclaim_window, /reclaim) shows the reclaim container (identity type 0xdeae, see INV-072 in NOTES) whose items no capture holds; a window without data to test is left.
 
 #### `WIN-139` Research window: the research blink is not cleared and requirement text differs
@@ -6339,8 +6344,9 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Client: not ported (the looking-for-team window's Search, Invite, Tell send nothing)
 - A player notices: missing menus, Invite does nothing
 - Where: `docs/ORIGINAL_AUDIT.md:105`; `crates/mao-client/src/lft.rs:86`
-- Decision: [ ] port  [ ] leave
+- Decision: [x] port  [ ] leave
 - Looked at, left (2026-11-19, overnight): The raid window's menu and the team search's Search/Invite/Tell send messages none of the captures hold (the looking-for-team server traffic is not in the captures); porting them blind would invent message layouts. Needs a capture.
+- Done (2026-12-13): both read from the code, no capture needed. The raid window's menu (FUN_10102740: make leader on the first team's lines, kick, for one who leads their team), the member drag and its drop on a team (`N3Msg_MoveRaidMember`) and the raid bars are in `raid.rs` and `raidbars.rs`; the team search's Search, list, Invite, Tell and its box are the chat library's packets 1500 to 1502 (`lft.rs`). None has met a server.
 
 #### `WIN-146` Team: team side message 0x36, leader's own button, grey of members away not done
 

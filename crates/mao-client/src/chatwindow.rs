@@ -292,6 +292,8 @@ pub enum Out {
     Perf,
     /// A command to the pets (`/pet`, `chat_commands::pet_line`).
     Pet(crate::chat_commands::PetLine),
+    /// `/tower`'s rest of the line.
+    Tower(String),
     /// A command the server carries out (`/stuck` and the like): its text.
     Server(String),
     /// `/fxscript`: the line for the effect scripts' engine.
@@ -1610,6 +1612,7 @@ impl ChatWindow {
                 line.text = self.expand(&line.text);
                 Some(Out::Pet(line))
             }
+            Parsed::Tower { rest } => Some(Out::Tower(rest)),
             Parsed::Perf => Some(Out::Perf),
             // (FUN_100b285d: its `%` arguments put in)
             Parsed::Server { text } => Some(Out::Server(self.expand(&text))),
@@ -1693,16 +1696,12 @@ impl ChatWindow {
                 crate::orgcommands::Step::Nothing => None,
             },
             // (`/raid`: `raidcommands.rs`. `listlocal` says the team's members here and sends nothing (FUN_10066446:
-            // nothing at all outside a team; the six teams of a raid it would list are not kept by this client))
+            // nothing at all outside a team; in a raid the six teams, each under its place))
             Parsed::RaidCommand { text } => match crate::raidcommands::step(&self.expand(&text)) {
                 crate::raidcommands::Step::Nothing => None,
                 crate::raidcommands::Step::ListLocal => {
-                    let names = crate::team::with(|t| t.members.iter().map(|m| m.name.clone()).collect::<Vec<_>>());
-                    if !names.is_empty() {
-                        self.tell("Team members:");
-                        for name in names {
-                            self.tell(&name);
-                        }
+                    for line in crate::team::with(|t| crate::raidcommands::local_list(t)) {
+                        self.tell(&line);
                     }
                     None
                 }
@@ -2629,8 +2628,8 @@ mod tests {
         let said = w.lines.len();
         assert_eq!(w.run("/team loot all"), None);
         assert_eq!((w.lines.len(), w.lines.last().unwrap().text.clone()), (said + 1, crate::feedback::plain("Feedback_YouAreNotMemberOfTeam")));
-        assert_eq!(w.run("/tower info"), None);
-        assert!(w.lines.last().unwrap().text.contains("not carried out"));
+        // (`/tower` with words goes to the game loop, which knows the target and the pets; alone it is nothing)
+        assert_eq!((w.run("/tower info"), w.run("/tower")), (Some(Out::Tower("info".into())), None));
         assert_eq!(w.run("/dvalue AutoAFK"), Some(Out::DValue { name: "AutoAFK".into(), value: None }));
         assert_eq!(w.run("/char&viewdist 50 9000"), Some(Out::ViewDist(9000.0 * 0.01f32)));
         assert_eq!(w.outs, vec![Out::CharDist(50)]);

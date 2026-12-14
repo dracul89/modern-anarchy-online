@@ -109,6 +109,7 @@ mod storms;
 mod sway;
 mod lft;
 mod raid;
+mod raidbars;
 mod help;
 mod helpwindow;
 mod launcher;

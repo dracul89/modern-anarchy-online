@@ -1447,7 +1447,7 @@ mod tests {
         let known = |id: u32| id == 1;
         assert_eq!(looter_entries(&team, None, &known), [FreeForAll, RandomLooter, Member(1, "Own".into(), true), Member(2, "Mate".into(), false)]);
         assert_eq!(Member(2, "Mate".into(), false).label(), ("Mate".to_string(), false));
-        team.set_place(Some(1));
+        team.raid = Some(1);
         team.others[4] = vec![mate(9, "Far")];
         assert_eq!(looter_entries(&team, None, &known), [FreeForAll, RandomLooter, Team(1), Team(4)]);
         assert_eq!(looter_entries(&team, Some(4), &known), [Member(9, "Far".into(), false)]);
