@@ -250,6 +250,20 @@ static PLAYED: Mutex<Option<(String, String)>> = Mutex::new(None);
 /// The window asked for the bags to be looked into.
 static SCAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// A window is up that shows the record as it changes (`allbags.rs`).
+static WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Says that the record is being watched (each frame of the window that shows it).
+pub fn watch() {
+    WATCHED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the record was watched since the last asking (the network thread's question: it then looks at the
+/// character's things twice a second and not every three).
+pub fn take_watched() -> bool {
+    WATCHED.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Asks for the bags to be looked into (the window's button; a test script's step).
 pub fn ask_scan() {
     SCAN.store(true, std::sync::atomic::Ordering::Relaxed);

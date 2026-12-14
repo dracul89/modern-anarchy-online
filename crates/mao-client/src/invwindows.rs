@@ -755,9 +755,9 @@ impl ItemWindows {
                 let (arrange_keys, arrange) = crate::loot::arrange_menu(arranged, crate::loot::Arrange::Own);
                 // (this client's own entries, "Find" and "Bag rules", after the view's and before the frame's: `itemfind.rs`,
                 // `bagrules.rs`)
-                // (and "Join stacks", `tidy.rs`)
-                self.inv_menu = Some(vec![vec!["list".to_string()], arrange_keys, vec!["find".to_string()], vec!["bagrules".to_string()], vec!["joinstacks".to_string()], vec!["close".to_string()]]);
-                self.inv_popup = Some(crate::chrome::menu_of(ctx, at, vec![Entry::marked(text("ListMode", "As a list"), true, in_list), Entry::submenu(text("AutoArrange", "Order"), !in_list, arrange), Entry::marked("Find".to_string(), true, self.inv_find.open), Entry::text("Bag rules".to_string(), true), Entry::text("Join stacks".to_string(), !self.inv_joiner.active()), Entry::text(crate::chrome::close_entry(), true)]));
+                // (and "Join stacks", `tidy.rs`, and "All bags", `allbags.rs`)
+                self.inv_menu = Some(vec![vec!["list".to_string()], arrange_keys, vec!["find".to_string()], vec!["bagrules".to_string()], vec!["joinstacks".to_string()], vec!["allbags".to_string()], vec!["close".to_string()]]);
+                self.inv_popup = Some(crate::chrome::menu_of(ctx, at, vec![Entry::marked(text("ListMode", "As a list"), true, in_list), Entry::submenu(text("AutoArrange", "Order"), !in_list, arrange), Entry::marked("Find".to_string(), true, self.inv_find.open), Entry::text("Bag rules".to_string(), true), Entry::text("Join stacks".to_string(), !self.inv_joiner.active()), Entry::text("All bags".to_string(), true), Entry::text(crate::chrome::close_entry(), true)]));
             }
             if let Some(crate::chrome::Picked::Entry(path)) = crate::chrome::menu_path(ctx, palette, "inventory-menu", &mut self.inv_popup)
                 && let Some(keys) = self.inv_menu.take()
@@ -772,6 +772,8 @@ impl ItemWindows {
                     crate::bagrules::ask_open();
                 } else if chosen == "joinstacks" {
                     self.inv_joiner.start();
+                } else if chosen == "allbags" {
+                    crate::allbags::ask_open();
                 } else if chosen == "close" {
                     crate::chrome::close_next("Inventory");
                 } else if let Some(new) = crate::loot::arrange_choice(chosen, arranged) {
@@ -793,7 +795,8 @@ impl ItemWindows {
         *open = is_open;
         // (this client's "Join stacks", `tidy.rs`: the inventory's stacks that join, a pair at a time, each asked of
         // the server as a stack let go on another is (`events.joins`); a locked item and the one in hand are let be.
-        // It goes on with the window shut.)
+        // It goes on while either item window is up: with both shut nothing here runs, and it ends at their next
+        // showing if the answer did not come meanwhile.)
         if self.inv_joiner.active() {
             let stacks: Vec<crate::places::Stack> = pack.iter().filter(|i| !crate::gear::locked(i.slot) && dragged != Some(i.slot)).map(|i| stack(i)).collect();
             let step = self.inv_joiner.step(&stacks, dragged.is_some() || !events.joins.is_empty(), std::time::Instant::now());

@@ -10405,3 +10405,54 @@ Pictures: `MAO_UI_PREVIEW=gear MAO_ENTRIES=<file> MAO_INV_SORT=201` (by kind; 0 
 Neither part has been tried in a live game. The joiner sends only the message a hand's join sends: the
 inventory's was taken by the server on 2026-11-13 (a small stack clicked onto a big one), a backpack's has not
 been tried.
+
+## All bags in one window (2026-12-14)
+
+**This client's own addition** (`allbags.rs`), the rest of "inventory comfort" on the user's "modern client"
+list: one view over all bags, and a filter. The original shows each backpack in a window of its own and has
+nothing over them together.
+
+**Where its items come from.** Not from the bags' windows but from what the item finder writes down for the
+character played (`itemindex.rs`, `itemindex::played()`): the inventory as it is now, and each backpack as it was
+when last looked into. The server only tells a bag's contents when the bag is used, and after a zoning it no
+longer counts a bag as open (the client drops the bags' lists then, `net.rs`), so the bags' own lists would
+empty the view at every zoning; the record does not, and it also holds the bags the finder's "Look into my bags"
+used without a window. The record is read anew twice a second while the window is up, and the network thread,
+which otherwise looks at the character's things every three seconds, does so twice a second while the window
+says it is watched (`itemindex::watch`, `take_watched`). A bag is known in the record by its place in the
+inventory and its template: a bag moved to another place is "not looked into" until it is opened again. What
+is worn and what is in the bank are not shown.
+
+**What is drawn** (`AllBagsWindow::show`; a window of the client's own chrome, name "All bags"):
+
+- A line to type in (it has the keys when the window opens): an item is shown when every word typed is in its
+  name, whatever the case (`allbags::matches`).
+- The kind buttons: All, Weapons, Armour, Implants, Utilities, Crystals, Other (`allbags::KINDS`, the kinds of
+  `tidy::kind`; bags are the groups and have no button). One pressed shows that kind alone, together with the
+  words typed. `tidy::kind_of` gives the kind of an item known by its templates alone, and the icon is the
+  template's (`gui::pictures`, `rdb://<icon>`); both are kept by template and quality.
+- A line saying how many items there are in how many places, or how many of them are shown.
+- A group for the inventory and one for each backpack, by the bags' places (`allbags::groups`). The heading
+  (`allbags::heading`): the name, "N of 30 places" (the inventory, its bags counted) or "N of 21 places" (a
+  backpack), "K of M shown" while narrowed, and for a bag when it was seen; "not looked into" for a bag never
+  opened. Under it the items as 40-point cells with their icons and, for a stack, its count, ordered by kind,
+  then name, then quality (`tidy::kind_key`). The inventory's group leaves out the backpacks themselves. While
+  the view is narrowed a group with nothing to show is left out.
+- With bags not looked into: the finder's "Look into my bags (n)" button (`itemindex::ask_scan`).
+
+**What it does.** An item's tip is the item windows' tip (`iteminfo::item_tip`, with what is missing to wear
+it); a click on an item opens its page in the info view. A click on a heading shows that place's window
+(`Deed::Inventory`, `Deed::Open(place)`, carried out in `ui.rs`): the inventory's window, a bag's window that
+is there, or, for a bag whose list the client does not have, the bag's use (`requests.item_uses`), which opens
+it as a right click on it does. Nothing else is sent: the view moves nothing.
+
+**Opened by** the inventory's menu ("All bags", after "Join stacks"), `/allbags` (`/open allbags`, also "all
+bags", "carried"), and the search bar's windows.
+
+**Not done:** moving, taking out or putting in from the view (drag and drop, a right click's use); the bank and
+its bags; a list mode; "Find" in a backpack's own window (the inventory and the bank have it).
+
+Pictures: `MAO_UI_PREVIEW=allbags MAO_BAGS=<file>` with `MAO_BAGS_FIND=<text>`, `MAO_BAGS_KIND=<n>`,
+`MAO_HOVER=x,y`; the file's lines are `bag <place> <template> [unseen]` and `<inv or a bag's place> <low> <high>
+<quality> [count]` (`allbags::preview_from`). Tests: `allbags::tests` (five), `tidy::tests::real_items_have_their_kinds`
+(the kinds by templates alone), `/allbags` in `chat_commands`. Not tried in a live game.

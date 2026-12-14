@@ -149,6 +149,7 @@ pub const WINDOWS: &[(&str, &str, &str, Option<Action>)] = &[
     // (this client's own tools, `extras.rs`)
     ("Damage meter", "damage", "dps fights", None),
     ("Find items", "find", "where characters bank bags", None),
+    ("All bags", "allbags", "inventory carried backpacks everything one view filter", None),
     ("Tradeskill guide", "crafting", "recipes craft", None),
     ("Implant designer", "implants", "clusters twinking twink ladder treatment", None),
     ("Help assistant", "assistant", "ask guides question", None),

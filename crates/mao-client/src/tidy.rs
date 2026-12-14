@@ -47,6 +47,14 @@ pub fn kind(class: i32, places: u32, bag: bool, crystal: bool) -> u8 {
     }
 }
 
+/// An item's kind from the game's database, for an item known by its templates alone (`allbags.rs`): as
+/// `gear::from_entries` works it out for an item in hand.
+pub fn kind_of(db: &mao_formats::resource::ResourceDatabase, low: u32, high: u32, quality: u32, bag: bool) -> u8 {
+    let template = db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: low }).ok().flatten().and_then(|d| mao_formats::item::Item::parse(&d));
+    let crystal = !bag && crate::derived::lists_at(db, low, high, quality).iter().filter(|(l, _)| *l == 0).flat_map(|(_, spells)| spells).any(|s| s.kind == 0xcf1b);
+    kind(template.as_ref().and_then(|t| t.stat(76)).unwrap_or(0) as i32, template.as_ref().and_then(|t| t.stat(298)).unwrap_or(0), bag, crystal)
+}
+
 /// The key a row is ordered by under "By Kind": the kind, then the name without its case, then the quality.
 pub fn kind_key(kind: u8, name: &str, quality: u32) -> String {
     format!("{kind:02}{}\u{1}{quality:010}", name.to_lowercase())
@@ -182,6 +190,8 @@ mod tests {
             println!("{} {} kind {}", i.item_id, i.name, i.kind);
         }
         assert_eq!(items.iter().map(|i| i.kind).collect::<Vec<_>>(), [WEAPON, ARMOUR, IMPLANT, UTILITY, UTILITY, CRYSTAL, BAG, OTHER]);
+        // (and the same by the templates alone, as the view over all bags asks)
+        assert_eq!(ids.iter().map(|&(id, quality)| kind_of(&db, id, id, quality, id == 157692)).collect::<Vec<_>>(), [WEAPON, ARMOUR, IMPLANT, UTILITY, UTILITY, CRYSTAL, BAG, OTHER]);
     }
 
     #[test]

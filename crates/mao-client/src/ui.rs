@@ -1798,6 +1798,22 @@ impl Ui {
             for url in extras.show(&ctx, palette) {
                 info_view.show_url(&url);
             }
+            // (the view over all bags, a click on a heading: the inventory's window, or a bag's: one whose list the client has is
+            // shown, another is used as a right click on it uses it, which opens it)
+            for deed in extras.allbags.asked.drain(..) {
+                match deed {
+                    crate::allbags::Deed::Inventory => *gear_open = true,
+                    crate::allbags::Deed::Open(place) => {
+                        let bag = hud.gear.iter().find(|g| g.slot == place && g.bag).map(|g| g.container);
+                        match bag.filter(|c| hud.bags.iter().any(|b| b.identity == *c)).and_then(|c| bag_windows.get_mut(&c)) {
+                            Some(window) => window.open = true,
+                            None if bag.is_some() => requests.item_uses.push(place),
+                            None => {}
+                        }
+                    }
+                    crate::allbags::Deed::Info(_) => {}
+                }
+            }
             if extras.implants.open {
                 let worn: Vec<(u32, Vec<(u32, i64)>)> = hud.gear.iter().filter(|g| (0x21..=0x2d).contains(&g.slot)).map(|g| (g.slot, g.effects.clone())).collect();
                 extras.implants.show(&ctx, palette, &hud.stats, &worn);
