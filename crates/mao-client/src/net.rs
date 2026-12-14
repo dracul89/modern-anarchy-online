@@ -619,6 +619,13 @@ struct World {
     towers: BTreeMap<u32, Vec<mao_net::landcontrol::Tower>>,
     tower_playfield: u32,
     towers_changed: bool,
+    /// The tower sites' lightning (`tower_lightning`): the land control's clock, the time gathered for the next round of
+    /// rolls, the rolls' numbers, the pairs of towers a bolt is to be made between, and the bolts made, for the frame.
+    tower_clock: f32,
+    tower_roll_due: f32,
+    tower_rand: crate::audio::Rand,
+    tower_bolts_made: Vec<(u32, u32)>,
+    tower_bolts: Vec<crate::effects::Bolt>,
     /// The playfield's land-control map (`LandControlMap_t`, 0xf4248, loaded with its districts) and the character's
     /// district name and land control level range (`N3Msg_GetLCDistrictInfo`), with whether the map should be told.
     land_map: Option<std::sync::Arc<mao_formats::landcontrolmap::LandControlMap>>,
@@ -676,6 +683,8 @@ struct World {
     laser_tags: Option<Vec<mao_net::notum::LaserTag>>,
     battle_events: Vec<crate::battlestation::Event>,
     checklist: Option<u32>,
+    /// The server refused the attack sent (`CharacterAction` 0x76): the loop's mark of an attack on its way goes.
+    attack_refused: bool,
     /// The usable objects the server announces (doors, mail terminals, booths: identity type
     /// 0xc76a, message `4f474e05`) with their positions; targeted with Ctrl+Tab and used with E.
     objects: BTreeMap<u32, [f32; 3]>,
@@ -1397,6 +1406,82 @@ pub fn pet_line(line: crate::chat_commands::PetLine) {
     PET_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(line);
 }
 
+/// How long a new tower's build effect is kept (the last of its timed parts, a highlight from 3 s for 4.5 s, ends at
+/// 7.5 s).
+const TOWER_BUILD_SECONDS: f32 = 8.0;
+/// The tower sites' lightning (Gamecode FUN_10129d6f): the effect (DAT_102c7218), the attach point on both towers
+/// (DAT_102c721c), how far apart the two may stand (DAT_102c7220), which seconds of the clock roll (DAT_102c7228: each
+/// fifth) and what a roll from 1 to 100 has to stay under (DAT_102c7224).
+const TOWER_BOLT_EFFECT: i32 = 70002;
+const TOWER_BOLT_ATTACH: i32 = 2013;
+const TOWER_BOLT_REACH: f32 = 50.0;
+const TOWER_BOLT_EVERY: i32 = 5;
+const TOWER_BOLT_UNDER: f64 = 10.0;
+/// The rounds of rolls a second: the original makes one each frame it draws; this client's own figure, whatever the pace
+/// of its loop.
+const TOWER_BOLT_ROUNDS: f32 = 60.0;
+/// A tower site's stand-in is hidden within this of one's own character (Gamecode DAT_10171910).
+const STAND_IN_NEAR: f32 = 35.0;
+/// No stand-in is drawn farther than this (this client's own bound).
+const STAND_IN_REACH: f32 = 600.0;
+
+/// The feedback text of the server's reason for refusing an attack (`CharacterAction` 0x76's second parameter;
+/// Gamecode FUN_1005d61f at 0x1005de72, the table at 0x1005f62e). Three are the towers': the defence shield, the
+/// tower's level and the gas.
+pub fn attack_refusal(reason: u32) -> Option<&'static str> {
+    Some(match reason {
+        1 => "Feedback_CombatIsNotPossibleInThisDistrict",
+        2 => "Feedback_AttackNotAllowedSinceYouAreOnSameSide",
+        3 => "Feedback_YouCannotAttackThisPlayerTooFarAwayInLevel",
+        4 => "Feedback_YouCannotAttackYourPet",
+        5 => "Feedback_NotAllowedToAttackTeamMembers",
+        6 => "Feedback_PvpNotAllowedInThisDistrict",
+        7 => "Feedback_PvpNotAllowedSinceYouAreNeutral",
+        8 => "Feedback_PvpNotAllowedSinceYourTeamIsNeutral",
+        9 => "Feedback_CantAttackTargetIsInPvpGrace",
+        10 => "Feedback_DefenseShieldEnabled",
+        11 => "Feedback_YouCannotAttackThisTowerTooFarAwayInLevel",
+        12 => "Feedback_CantAttackTargetYouAreInMixedTeam",
+        13 => "Feedback_TowersCanOnlyBeAttackedWhenGaslevelBelow75",
+        14 => "Feedback_CantAttackTargetYouAreInMixedTeamBattlestation",
+        _ => return None,
+    })
+}
+
+/// The `/tower` lines typed (their rest), for the game loop.
+static TOWER_LINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub fn tower_line(rest: String) {
+    TOWER_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(rest);
+}
+
+/// What a `/tower` line does (GUI.dll FUN_100b375a, then Gamecode's text interpreter FUN_1003fe10 at 0x1004205e).
+#[derive(Clone, Debug, PartialEq)]
+pub enum TowerStep {
+    /// `create`, and `terminate` with a tower selected: the server's own command (`FanaticIIR_t`), the line
+    /// without its slash.
+    Server(&'static str),
+    /// A feedback text's name: no service tower, or not a tower command.
+    Say(&'static str),
+    /// The interpreter's `tower` word: `/pet`'s commands with the tower word set, for the service towers.
+    Command(crate::chat_commands::PetLine),
+}
+
+/// `rest`: the line after `/tower `; `tower_selected`: `N3Msg_IsTower` of the target; `pets`: whether the
+/// character has any pet (a service tower is one, of pet type 15).
+pub fn tower_step(rest: &str, tower_selected: bool, pets: bool) -> TowerStep {
+    // (`String::CompareNoCase` with the whole rest of the line)
+    if rest.eq_ignore_ascii_case("create") {
+        TowerStep::Server("tower create")
+    } else if tower_selected && rest.eq_ignore_ascii_case("terminate") {
+        TowerStep::Server("tower terminate")
+    } else if !pets {
+        TowerStep::Say("Feedback_YouHaveNoServiceTower")
+    } else {
+        crate::chat_commands::pet_line(rest).map_or(TowerStep::Say("Feedback_InvalidTowerCommand"), TowerStep::Command)
+    }
+}
+
 /// The raid's commands asked for by `/raid` (`n3::raid_command`), sent by the game loop.
 static RAID_COMMANDS: std::sync::Mutex<Vec<(u32, [(u32, u32); 3])>> = std::sync::Mutex::new(Vec::new());
 
@@ -1499,6 +1584,17 @@ impl crate::requirements::Context for World {
     }
     fn flying_forbidden(&self, _: crate::requirements::Holder) -> Option<bool> {
         Some(self.no_flying)
+    }
+    fn land_control(&self, character: crate::requirements::Holder) -> Option<bool> {
+        // (one's own district as the map's land-control view has it; where another character stands is not judged)
+        self.is_own(character).then(|| self.lc_district.as_ref().is_some_and(|d| d.2 > 0))
+    }
+    fn shield_result(&self, character: crate::requirements::Holder) -> Option<u32> {
+        self.is_own(character).then(|| match self.own_fight_mode {
+            None => 0x28,
+            Some(1) => 8,
+            Some(_) => 0,
+        })
     }
     fn server_time(&self) -> Option<u32> {
         Some(self.game_clock.server_time() as u32)
@@ -1645,6 +1741,12 @@ impl crate::requirements::Context for Stripped<'_> {
     fn flying_forbidden(&self, character: crate::requirements::Holder) -> Option<bool> {
         self.world.flying_forbidden(character)
     }
+    fn land_control(&self, character: crate::requirements::Holder) -> Option<bool> {
+        self.world.land_control(character)
+    }
+    fn shield_result(&self, character: crate::requirements::Holder) -> Option<u32> {
+        self.world.shield_result(character)
+    }
     fn server_time(&self) -> Option<u32> {
         self.world.server_time()
     }
@@ -1711,11 +1813,92 @@ impl World {
     /// side" when it is not an NPC (byte +0x21c, the NPC byte) or it is a pet (stat 196 `PetMaster`); when both are, it
     /// is never clickable (one player cannot pick another's target that way); else it is, unless `who` is a tower (stat
     /// 388 not 0). Here an NPC is a name not marked a player's (`names`), a pet one of one's own (`pets`): the client
-    /// keeps no other character's stat 196 (another player's pet counts as an NPC), nor another dynel's stat 388 (no
-    /// tower is refused).
+    /// keeps no other character's stat 196 (another player's pet counts as an NPC). Until 2026-12-13 every character
+    /// with a full update counted as a player's, which left nothing clickable but what had none.
     pub(crate) fn can_click_target_target(&self, who: u32, of: u32) -> bool {
-        let players_side = |id: u32| id == self.own || self.names.get(&id).is_some_and(|n| n.1) || self.infos.contains_key(&id) || self.pets.values().any(|p| p.1 == id);
-        !(players_side(who) && players_side(of))
+        !(self.players_side(who) && self.players_side(of)) && !self.is_tower(who)
+    }
+
+    /// "A player's side" as `N3Msg_CanClickTargetTarget` and `N3Msg_AssistFight` ask it: not an NPC (byte +0x21c), or
+    /// a pet (stat 196); here one's own character, a name marked a player's, or a pet of one's own.
+    fn players_side(&self, id: u32) -> bool {
+        id == self.own || self.names.get(&id).is_some_and(|n| n.1) || self.pets.values().any(|p| p.1 == id)
+    }
+
+    /// Whether a character is a tower (`N3Msg_IsTower`, Gamecode 0x10016cef: its `TowerType`, stat 388, above 0, which
+    /// the full update sets, FUN_1007835c).
+    pub(crate) fn is_tower(&self, id: u32) -> bool {
+        self.infos.get(&id).and_then(|i| i.tower_type).unwrap_or(0) > 0
+    }
+
+    /// The tower sites drawn as their stand-in (`LandControlClient_t`'s update each frame, Gamecode FUN_10129d6f): a
+    /// site whose tower is no character here (FUN_1012b79c makes and shows its mesh; with the tower here FUN_1012b74b
+    /// hides it), and not within 35 m of one's own character (DAT_10171910, all three directions). Each is (a number
+    /// for its pose, the animation record, the place, the scale). This client's own bound: none past [`STAND_IN_REACH`],
+    /// where the original leaves it to the view's far plane.
+    fn tower_stand_ins(&self) -> Vec<(u32, u32, [f32; 3], f32)> {
+        let Some(own) = self.position_of(self.own) else { return Vec::new() };
+        let away = |p: [f32; 3]| ((p[0] - own[0]).powi(2) + (p[1] - own[1]).powi(2) + (p[2] - own[2]).powi(2)).sqrt();
+        let Some(towers) = self.towers.get(&self.tower_playfield).filter(|_| self.tower_playfield == self.playfield) else { return Vec::new() };
+        towers
+            .iter()
+            .filter(|t| t.record != 0 && !self.entities.contains_key(&t.tower.1))
+            .filter(|t| (STAND_IN_NEAR..=STAND_IN_REACH).contains(&away(t.position)))
+            .map(|t| (t.tower.1 | 0x8000_0000, t.record, t.position, t.scale))
+            .collect()
+    }
+
+    /// The lightning between towers (`LandControlClient_t`'s update each frame, Gamecode FUN_10129d6f): its clock runs
+    /// on, and all through each fifth second of it (`ftol(clock) % 5 == 0`) every site whose tower is a character here
+    /// rolls, and under the bound rolls again for each other such site; with that roll under the bound too and the two
+    /// towers less than 50 m apart, effect 70002 is made from the one's attach point 2013 to the other's
+    /// (`NewHitLocation`, then `CreateEffect2` in the tracers' category). A roll is `rand() / 32767 × 99 + 1 < 10`. The
+    /// original makes a round of rolls each frame of that second, this client [`TOWER_BOLT_ROUNDS`] a second; the pairs
+    /// go to `tower_bolts_made`.
+    fn tower_lightning(&mut self, dt: f32) {
+        self.tower_clock += dt;
+        self.tower_roll_due += dt;
+        let step = 1.0 / TOWER_BOLT_ROUNDS;
+        if self.tower_roll_due < step {
+            return;
+        }
+        // (one round however long the pass took)
+        self.tower_roll_due = (self.tower_roll_due - step).min(step);
+        if self.tower_clock as i32 % TOWER_BOLT_EVERY != 0 {
+            return;
+        }
+        let Some(towers) = self.towers.get(&self.tower_playfield).filter(|_| self.tower_playfield == self.playfield) else { return };
+        let here: Vec<(u32, [f32; 3])> = towers.iter().filter_map(|t| Some((t.tower.1, self.entities.get(&t.tower.1)?.0))).collect();
+        let rand = &mut self.tower_rand;
+        let mut roll = || f64::from(rand.next()) / 32767.0 * 99.0 + 1.0 < TOWER_BOLT_UNDER;
+        for &(a, at) in &here {
+            if !roll() {
+                continue;
+            }
+            for &(b, other) in &here {
+                if b == a || !roll() {
+                    continue;
+                }
+                let d = [0, 1, 2].map(|k| other[k] - at[k]);
+                if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() < TOWER_BOLT_REACH {
+                    self.tower_bolts_made.push((a, b));
+                }
+            }
+        }
+    }
+
+    /// Whether `/assist` on `who`, who fights `opponent`, does nothing and says nothing (`N3Msg_AssistFight`,
+    /// Gamecode 0x100274f0, once the opponent is a character here): both on a player's side, or `who` a tower.
+    fn assist_is_nothing(&self, who: u32, opponent: u32) -> bool {
+        (opponent == self.own || self.infos.contains_key(&opponent)) && (self.players_side(who) && self.players_side(opponent) || self.is_tower(who))
+    }
+
+    /// An item for a friend (its `Can`, stat 30, has 0x200000 and not 0x800000, oneself only) used with a tower
+    /// selected is not used: `Feedback_MolecularStructurePreventsUse` (Gamecode FUN_10081767, the branch at
+    /// "NeedTargetForItem": the target's stat 388 at 1 or more). The rest of that branch is not here (`use_refusal`).
+    fn use_on_tower(&self, entry: &inventory::Entry, db: &ResourceDatabase, target: Option<u32>) -> bool {
+        let can = db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: entry.low_id }).ok().flatten().as_deref().and_then(mao_formats::item::Item::parse).and_then(|i| i.stat(30)).unwrap_or(0);
+        can & 0x80_0000 == 0 && can & 0x20_0000 != 0 && target.is_some_and(|t| self.is_tower(t))
     }
 
     /// Why an item cannot go to a wear place, as Gamecode's `N3Msg_IsItemPossibleToWear` (0x10026c57) decides before
@@ -1817,7 +2000,8 @@ impl World {
     fn use_refusal(&self, entry: &inventory::Entry, db: &ResourceDatabase) -> Option<Vec<Say>> {
         let actions = crate::derived::actions(db, entry);
         let action = actions.iter().find(|a| a.kind == 3)?;
-        if crate::requirements::evaluate(&action.criteria, (crate::requirements::CHARACTER, self.own), self) != Ok(false) {
+        // (the item is the one in use while its check runs: the land control operators, 0x50 and 0x53, ask for it)
+        if crate::requirements::evaluate(&action.criteria, (crate::requirements::CHARACTER, self.own), &crate::requirements::InUse(self)) != Ok(false) {
             return None;
         }
         let mut says = vec![Say::Named("Feedback_UnableToPerformThisAction")];
@@ -3797,8 +3981,13 @@ impl World {
         }
         if m.kind == 0x2e2a4a6b {
             if let Ok(p) = mao_net::schema::Schema::global().parse_n3(m.kind, &m.data) {
+                // (Gamecode's handler FUN_10076469 keeps the name whatever it is, FUN_1003f765: an empty one takes the
+                // old name away, as when the character left its organization. Until 2026-12-13 an empty name was
+                // dropped and the old one stayed under the name tag.)
                 if let Some(mao_net::schema::Value::Str(name)) = p.value.get("Name") {
-                    if !name.is_empty() {
+                    if name.is_empty() {
+                        self.orgs.remove(&m.identity.1);
+                    } else {
                         self.orgs.insert(m.identity.1, name.clone());
                     }
                 }
@@ -4100,6 +4289,14 @@ impl World {
         if m.kind == 0x5e477770 && m.identity.1 == self.own && m.data.len() >= 25 {
             let word = |at: usize| u32::from_be_bytes(m.data[at..at + 4].try_into().unwrap());
             match m.data[4] {
+                // (the server refuses the attack, FUN_1005d61f's case at 0x1005de72: the attack on its way is no
+                // more, and the reason in the second parameter is said; a number past the fourteen says nothing)
+                0x76 => {
+                    self.attack_refused = true;
+                    if let Some(name) = attack_refusal(word(21)) {
+                        self.game_lines.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, crate::feedback::plain(name)));
+                    }
+                }
                 // (`SpecialUsed`, case 60: FUN_10064fb4 does nothing for a skill that is locked already, and the lock
                 // runs for the seconds FUN_10063de2 makes of the server's: `actions::lock_seconds`. Until 2026-11-18 a
                 // second telling started the lock anew and the seconds were taken as told.)
@@ -4306,9 +4503,21 @@ impl World {
                                 own: id == self.own,
                                 side_xp: detail.side_xp as u32,
                                 stats: if id == self.own { self.stats.clone() } else { BTreeMap::new() },
+                                masters_of: detail.masters_of,
+                                // (each of its towers whose personal list writes something)
+                                towers: item_db().map_or_else(String::new, |db| detail.towers.iter().filter_map(|&(low, high, ql)| crate::gui::iteminfo::owned_tower(&db, low, high, ql, &self.stats)).collect()),
                             })
                         }
-                        None => format!("<font color=CCInfoHeadline>{name}</font><br><br>Health: {} / {}<br>", info.health, info.max_health),
+                        // (a creature: the original's page, FUN_10034173; a tower's has the item it was built from, the
+                        // packet's first, when its tower type, stat 388, is set)
+                        None => {
+                            let id = m.identity.1;
+                            let level = self.levels.get(&id).map_or(0, |l| *l as i64);
+                            let ratio = crate::nametag::consider(self.stats.get(&54).copied().unwrap_or(1), self.stats.get(&275).copied(), level);
+                            let item = if self.is_tower(id) { mao_net::n3::InfoBody::read(&m.data).and_then(|b| b.towers.first().copied()) } else { None };
+                            let tower = item.zip(item_db()).and_then(|((low, high, ql), db)| crate::gui::iteminfo::tower_sections(&db, low, high, ql, &self.stats)).unwrap_or_default();
+                            crate::charinfo::creature_page(&name, level, ratio, false, self.infos.get(&id).map(|e| e.side as i64), &tower)
+                        }
                     };
                     self.info_urls.push(format!("text://{page}"));
                 }
@@ -5552,6 +5761,11 @@ impl World {
             }
             // (stat 194 is set only as the dynel is made: a full update again for one already here leaves it)
             self.in_play.entry(m.identity.1).or_insert(info.flags & 2 != 0);
+            // (a tower built just now: the build effect of its type on it, FUN_1007835c. The sequence's own end was not
+            // read: it is kept for `TOWER_BUILD_SECONDS`, past the last of its timed parts.)
+            if let Some(effect) = mao_net::n3::tower_build_effect(info.tower_type.unwrap_or(0), info.tower_built) {
+                self.spell_effects_made.push((m.identity.1, effect, Some(TOWER_BUILD_SECONDS)));
+            }
             // (and so is +0x21d, from the update's last byte, FUN_1007835c)
             self.control.entry(m.identity.1).or_insert_with(|| crate::spelllist::Control::new(info.refuses));
             self.infos.insert(m.identity.1, info);
@@ -8374,6 +8588,22 @@ pub(crate) fn creature_preview(db: Arc<ResourceDatabase>, template: u32, out: &s
     // (`MAO_CREATURE_CLOTHES=<part>:<texture instance>,...` in decimal, as a screenshot's notes list them: what it wears)
     let clothes: Vec<(String, u32)> = std::env::var("MAO_CREATURE_CLOTHES").unwrap_or_default().split(',').filter_map(|c| Some((c.split(':').next()?.trim().to_string(), c.split(':').nth(1)?.trim().parse().ok()?))).collect();
     let parts = chars.creature_parts(0, template, action, 0.0, 1.0, &[], &clothes, None, held, None, &gear).ok_or("that template has no mesh")?;
+    // (`MAO_CREATURE_PARTS`: each part's material and its textures, to find the name a texture is set by)
+    if std::env::var_os("MAO_CREATURE_PARTS").is_some() {
+        eprintln!("template {template}: mesh {:?}", chars.set_of(template).and_then(|t| t.mesh));
+        for p in &parts {
+            eprintln!("  part {:?}: textures {:x?}", p.material.name, p.material.textures);
+        }
+        if let Some(Some((_, mesh, _))) = chars.creatures.get(&template) {
+            for m in &mesh.materials {
+                eprintln!("  material {:?}: its texture {:?}", m.name, m.texture);
+            }
+            for t in &mesh.textures {
+                eprintln!("  listed texture {:?}: {}", t.name, t.value1);
+            }
+            eprintln!("  attractors: {:?}", mesh.groups.iter().flat_map(|g| &g.attractors).map(|a| a.name.as_str()).collect::<Vec<_>>());
+        }
+    }
     let swap =[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
     let model = Model { instances: (0..parts.len()).map(|i| (i, swap)).collect(), parts, water: None, lod_groups: Vec::new() };
     crate::viewer::headless(&model, &crate::Textures::new(db), out)
@@ -8471,6 +8701,22 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             let k = look.scale as f32 / 100.0;
             let place = model::multiply(&[k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, 1.0], &model::multiply(&model::trs_matrix(*position, look.rotation, [1.0; 3]), &swap));
             push_character(&mut model, &mut casters, &mut ranges, id, parts, place, false, chars.frames.get(&id), chars.cat_parts.get(&id).copied());
+        }
+    }
+    // (the tower sites whose tower is not here: the site's mesh by its animation record, standing in the record's idle
+    // (action 0x78) at the site's scale, FUN_1012b79c. Not a character: no shadow of the original's blob kind, nothing
+    // to select. FUN_1012b657 would set a texture named `op1_side_beam` to the side's beam picture: none of the eight
+    // meshes the captured sites name has a texture of that name, so nothing is set.)
+    if statels && !world.grid && let Some(chars) = characters.as_mut() {
+        for (id, record, at, scale) in world.tower_stand_ins() {
+            if let Some(parts) = chars.creature_parts(id, record, mao_formats::appearance::Action::Idle, 0.0, 1.0, &[], &[], None, None, None, &[]) {
+                let place = model::multiply(&[scale, 0.0, 0.0, 0.0, 0.0, scale, 0.0, 0.0, 0.0, 0.0, scale, 0.0, 0.0, 0.0, 0.0, 1.0], &model::multiply(&model::trs_matrix(at, [0.0, 0.0, 0.0, 1.0], [1.0; 3]), &swap));
+                let base = model.parts.len();
+                for (k, p) in parts.into_iter().enumerate() {
+                    model.parts.push(p);
+                    model.instances.push((base + k, place));
+                }
+            }
         }
     }
     for (&id, &(position, _)) in &world.entities {
@@ -9307,6 +9553,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     let mut chat = mao_net::chat::Chat::connect(server.as_str())?;
                     chat.login(own, &user, &password)?;
                     logged_in = true;
+                    crate::lft::set_connected(true);
                     if again {
                         // (what was typed while there was no connection waits and goes out now, as the original's
                         // requests wait in ChatGUIModule_c's queue until the socket is open again [FUN_1008a2c1] and
@@ -9600,6 +9847,17 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                     }
                                 }
                             }
+                            // (a character looking for a team, or the end of a search's list: the looking-for-team
+                            // window's. The chat library keeps the name with the id as it does for any it is told
+                            // [FUN_1016d6f4], so the tell window opens without asking for it.)
+                            Some(Packet::LftResult { result, id, name, level, playfield, side, profession, description }) => {
+                                if id != 0 && !name.is_empty() {
+                                    ids.insert(name.to_lowercase(), id);
+                                    names.insert(id, name.clone());
+                                }
+                                crate::lft::found(result, crate::lft::Candidate { id, name, level, playfield, side, profession, description });
+                                None
+                            }
                             Some(Packet::Other { kind, data }) => {
                                 eprintln!("chat packet {kind}: {}", data.iter().map(|b| format!("{b:02x}")).collect::<String>());
                                 None
@@ -9610,6 +9868,16 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         // parser read; the packets this client cannot read are `Other` and make no line)
                         if let Some(line) = line {
                             CHAT_LINES.lock().unwrap().push(line);
+                        }
+                        // (the looking-for-team window's requests, as ChatGUIModule_c's queue sends them
+                        // [FUN_1008a2c1: actions 10 and 11] and the window's Search does at once [FUN_100f0245])
+                        for ask in crate::lft::take_asks() {
+                            eprintln!("chat: looking for team {ask:?}");
+                            chat.send(&match ask {
+                                crate::lft::Ask::Mark { looking: true, description } => mao_net::chat::lft_on_packet(&description),
+                                crate::lft::Ask::Mark { looking: false, .. } => mao_net::chat::lft_off_packet(),
+                                crate::lft::Ask::Search { side, professions, location } => mao_net::chat::lft_query_packet(side, professions, location),
+                            })?;
                         }
                         while let Ok(out) = out_rx.try_recv() {
                             match out {
@@ -9640,7 +9908,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                         chat.send(&mao_net::chat::lookup_packet(&name))?;
                                     }
                                 },
-                                Out::Camp | Out::Perf | Out::Pet(_) | Out::Duel(_) | Out::PetDuel(_) | Out::Server(_) | Out::FxScript(_) | Out::Quit | Out::Follow | Out::Inspect | Out::Window { .. } | Out::ToggleWindow { .. } | Out::Assist { .. } | Out::Waypoint { .. } | Out::SelectSelf | Out::SetOption { .. } | Out::DValue { .. } | Out::TextCommand { .. } | Out::OrgCommand { .. } | Out::RaidCommand { .. } | Out::RolePlay | Out::ViewDist(_) | Out::CharDist(_) => {}
+                                Out::Camp | Out::Perf | Out::Pet(_) | Out::Tower(_) | Out::Duel(_) | Out::PetDuel(_) | Out::Server(_) | Out::FxScript(_) | Out::Quit | Out::Follow | Out::Inspect | Out::Window { .. } | Out::ToggleWindow { .. } | Out::Assist { .. } | Out::Waypoint { .. } | Out::SelectSelf | Out::SetOption { .. } | Out::DValue { .. } | Out::TextCommand { .. } | Out::OrgCommand { .. } | Out::RaidCommand { .. } | Out::RolePlay | Out::ViewDist(_) | Out::CharDist(_) => {}
                                 Out::Befriend { name } => match ids.get(&name.to_lowercase()) {
                                     Some(&id) => {
                                         chat.send(&mao_net::chat::buddy_add_packet(id, false))?;
@@ -9746,6 +10014,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         }
                     }
                 })();
+                crate::lft::set_connected(false);
                 if let Err(e) = result {
                     eprintln!("chat: {e}");
                     CHAT_LINES.lock().unwrap().push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, format!("The chat connection ended: {e}")));
@@ -10747,6 +11016,23 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     let _ = connection.send(&n3::pet_command_full(own, 1, line.command, line.value, &pets, false, &line.text));
                 }
             }
+            for rest in std::mem::take(&mut *TOWER_LINES.lock().unwrap_or_else(|e| e.into_inner())) {
+                let tower_selected = target.is_some_and(|t| state.is_tower(t));
+                match tower_step(&rest, tower_selected, !state.pets.is_empty()) {
+                    TowerStep::Server(text) => {
+                        let at = target.map_or((0, 0), |t| (state.types.get(&t).copied().unwrap_or(n3::CHARACTER), t));
+                        eprintln!("[{:6.1}] server command {text:?}", clock.elapsed().as_secs_f32());
+                        let _ = connection.send(&n3::server_command(own, 0, at, text));
+                    }
+                    TowerStep::Say(name) => state.game_lines.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, crate::feedback::plain(name))),
+                    TowerStep::Command(line) => {
+                        if let Some(pets) = state.pets_named(&line.names, target, line.command) {
+                            eprintln!("[{:6.1}] tower command {} ({}) to {pets:x?} {:?}", clock.elapsed().as_secs_f32(), line.command, line.value, line.text);
+                            let _ = connection.send(&n3::pet_command_full(own, 1, line.command, line.value, &pets, true, &line.text));
+                        }
+                    }
+                }
+            }
             // The team window's answers.
             // (the server tells the other members' health and nano, `TeamMemberInfo`; none came for oneself in the live
             // team of 2026-11-10, so one's own bars are filled from the character's own stats: this client's reading, the
@@ -10800,6 +11086,17 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         }
                         Ok(())
                     }
+                    // (the looking-for-team window's invitation, GUI.dll FUN_100f08c8: the request by the character's
+                    // id and the same line; `N3Msg_TeamJoinRequest` sends nothing, and the window says nothing, for
+                    // one already in the team)
+                    crate::team::Command::Ask(id, name) => {
+                        if id != own && !crate::team::with(|team| team.members.iter().any(|m| m.id == id)) {
+                            let _ = connection.send(&n3::team_invite(own, id));
+                            let said = crate::gui::xml::ldb_named(100, "JoinTeamRequestSentTo", "Asked to join your team: ");
+                            state.game_lines.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, format!("{said}{name}")));
+                        }
+                        Ok(())
+                    }
                 };
             }
             // Skills raised in the Skills window.
@@ -10828,6 +11125,8 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     (None, None) => {}
                     (Some(who), _) => match state.fighting.get(&who).copied().filter(|&t| t != 0 && t != own) {
                         None => pending_messages.push(crate::feedback::plain("Feedback_TargetIsNotInFight")),
+                        // (a player fighting a player, and a tower: nothing, and not a word)
+                        Some(opponent) if state.assist_is_nothing(who, opponent) => {}
                         Some(opponent) => {
                             target = Some(opponent);
                             let _ = connection.send(&n3::select_target(own, opponent));
@@ -10871,6 +11170,14 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     crate::orgboxes::At::Target => target.map_or((0, 0), |t| (state.types.get(&t).copied().unwrap_or(n3::CHARACTER), t)),
                     crate::orgboxes::At::Identity(identity) => identity,
                 };
+                // (the yes to an invitation waits for the character's lock 5: `N3Msg_OrgInvitationAccepted` 0x1001ac33
+                // asks FUN_1006414f(5) and says the wait line that names nothing instead, FUN_10064847)
+                if command == 0xf
+                    && let Some(left) = state.skill_lock_left(5)
+                {
+                    state.game_lines.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, crate::feedback::unable_to_perform_plain(left)));
+                    continue;
+                }
                 eprintln!("[{:6.1}] organization command {command:#x} at {:x}:{:x} {text:?} {flag}", clock.elapsed().as_secs_f32(), at.0, at.1);
                 let _ = connection.send(&n3::org_command(own, command, at, 0, &text, flag));
             }
@@ -11965,7 +12272,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                 let items: Vec<(u32, u32)> = d.slots[..d.count as usize].iter().map(|&s| (0x68, s)).collect();
                 let _ = connection.send(&n3::market_send(own, d.credits, &items));
             }
-            if state.fighting.contains_key(&own) {
+            if state.fighting.contains_key(&own) || std::mem::take(&mut state.attack_refused) {
                 attack_sent = None;
             }
             // A click on something in the world selects it; a double click uses it.
@@ -12508,6 +12815,9 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         Some(says) => eprintln!("items: the use of place {} (item {}) is refused before any move: {says:?}", e.slot, e.low_id),
                         None => eprintln!("items: the use of place {} (item {}) is a move: {:?}", e.slot, e.low_id, wear_by_use),
                     }
+                } else if item.as_ref().is_some_and(|e| state.use_on_tower(e, &gear_db, target)) {
+                    eprintln!("items: the use of place {} is refused: a friend's item at a tower", keys.fire.1);
+                    state.game_lines.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, crate::feedback::plain("Feedback_MolecularStructurePreventsUse")));
                 } else if let Some(says) = item.as_ref().and_then(|e| state.use_refusal(e, &gear_db)) {
                     // (the item's own check before its use, Gamecode FUN_10081767: short of the use's requirements the
                     // client says so and sends nothing)
@@ -13200,6 +13510,8 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
             state.rotations.insert(own, n3::pitched_rotation(heading, elevation));
             // (the creatures the server walks: along their paths, after their targets)
             state.walk_paths(dt, position);
+            // (the tower sites' lightning rolls)
+            state.tower_lightning(dt);
             // (and the other characters between their movement messages)
             state.move_others(dt, &|x, z| terrain.as_ref().map(|t| t.height_at(x, z, t.height_scale)));
             // (and the others fighting turn the same way, between the server's rotations)
@@ -13328,6 +13640,18 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                 }
                 // (the deformer hits run their course: the control ends at its duration)
                 state.deforms.retain(|_, (d, at)| d.duration <= 0.0 || at.elapsed().as_secs_f32() < d.duration);
+                // The tower sites' lightning: the effect's sound controls at the first tower, its beams for the frame, which
+                // finds the two attach points on the towers' bodies.
+                for (a, b) in std::mem::take(&mut state.tower_bolts_made) {
+                    let Some(g) = gfx.as_ref() else { continue };
+                    let (Some(from), Some(to)) = (state.shown_place(a), state.shown_place(b)) else { continue };
+                    for s in crate::sounds::effect_sounds(g, TOWER_BOLT_EFFECT) {
+                        crate::audio::with(|m| m.play_sound_command(s.id, from, s.velocity, s.volume, s.range, s.delay, s.defer, s.pitch));
+                    }
+                    if let Some(visual) = g.visual(TOWER_BOLT_EFFECT) {
+                        state.tower_bolts.push(crate::effects::Bolt { from: [from[0], from[2], from[1]], to: [to[0], to[2], to[1]], attach: (TOWER_BOLT_ATTACH, TOWER_BOLT_ATTACH), visual });
+                    }
+                }
                 // The spell lists' effects (`spelllist`): each made on its character with its sound controls; a flare (kind 1005,
                 // `_GfxControlFlare_t`) burns where the character stood, as the mines' blasts do, any other runs on the character
                 // with its running programs. The same effect made again starts again.
@@ -13671,6 +13995,8 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                             .entities
                             .iter()
                             .filter(|(id, (p, _))| **id != own && ((p[0] - position[0]).powi(2) + (p[2] - position[2]).powi(2)).sqrt() <= 500.0)
+                            // (a tower is no dot, its stat 388 not 0: the map draws the towers from their own list)
+                            .filter(|(id, _)| !state.is_tower(**id))
                             .filter_map(|(id, (p, _))| {
                                 let info = state.infos.get(id)?;
                                 let kind = if target == Some(*id) { crate::automap::PfKind::Selected } else { crate::automap::PfKind::of(info.side, team.contains(id)) };
@@ -13814,6 +14140,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                             (*key, [at[0], at[2], at[1]], [[x[0], x[2], x[1]], [z[0], z[2], z[1]]], visual)
                         })
                         .collect(),
+                    bolts: std::mem::take(&mut state.tower_bolts),
                     flares: state
                         .placed_effects
                         .iter()
@@ -14619,6 +14946,23 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 }
             }
             eprintln!("{} entities, {} with equipment", world.entities.len(), world.equipment.len());
+            show_world(game, pf, &world, Some(out))
+        }
+        // `net <game dir> towers-preview <capture dump.txt> <playfield> <out.png>`: the playfield with the stand-ins of
+        // the tower sites a capture's `PlayfieldAllTowers` lists for it, one's own character 60 m from the first
+        // (`MAO_OWN_AT=x,y,z` for another place; `MAO_CAMERA` for the view).
+        [game, word, dump, pf, out] if word == "towers-preview" => {
+            let pf: u32 = pf.parse().map_err(|_| "bad playfield")?;
+            let text = std::fs::read_to_string(dump).map_err(|e| e.to_string())?;
+            let identity = format!("identity (9c50,{pf:x}) ");
+            let hex = |h: &str| (0..h.len() / 2).filter_map(|i| u8::from_str_radix(h.get(2 * i..2 * i + 2)?, 16).ok()).collect::<Vec<u8>>();
+            let towers = text.lines().filter(|l| l.contains(" kind 55220726 ") && l.contains(&identity)).find_map(|l| mao_net::landcontrol::all_towers(&hex(l.split("bytes: ").nth(1)?))).ok_or("no tower list for that playfield in the dump")?;
+            let first = towers.first().ok_or("the list is empty")?.position;
+            let at: Vec<f32> = std::env::var("MAO_OWN_AT").unwrap_or_default().split(',').filter_map(|n| n.trim().parse().ok()).collect();
+            let own_at = if let [x, y, z] = at[..] { [x, y, z] } else { [first[0] + 60.0, first[1], first[2]] };
+            let mut world = World { own: 1, playfield: pf, tower_playfield: pf, ..World::default() };
+            world.entities.insert(1, (own_at, 0));
+            eprintln!("{} sites, {} stand-ins from ({:.0}, {:.0}, {:.0}); the first site at ({:.0}, {:.0}, {:.0})", towers.len(), { world.towers.insert(pf, towers); world.tower_stand_ins().len() }, own_at[0], own_at[1], own_at[2], first[0], first[1], first[2]);
             show_world(game, pf, &world, Some(out))
         }
         [game, word, log] if word == "inventory" => inventory_from_capture(game, log),
@@ -15429,6 +15773,20 @@ mod door_tests {
         assert!(!world.can_click_target_target(2, 1));
         assert!(!world.can_click_target_target(4, 2));
         assert!(world.can_click_target_target(4, 3));
+        // (a monster with a full update is still a monster; a tower's target is not to be had, and `/assist` on a
+        // tower or on a player fighting a player does nothing)
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let base = Message { kind: n3::ENTITY_INFO, identity: (0xc350, 1), data: hex("003a04206aca0000021c43f5f0c7410028f643dc31c6000000003f38bec4000000003f31371600000741094d6f7068696e673400001812410001000100000f7e00000000") }.entity_info().unwrap();
+        let info = |tower: u16| n3::EntityInfo { tower_type: Some(tower), ..base.clone() };
+        world.infos.insert(3, info(0));
+        world.infos.insert(5, info(1));
+        world.infos.insert(2, base.clone());
+        world.names.insert(5, ("Guardian Conductor".into(), false));
+        assert!(world.can_click_target_target(3, 2) && !world.can_click_target_target(5, 2));
+        assert!((world.is_tower(5), world.is_tower(3), world.is_tower(2), world.is_tower(99)) == (true, false, false, false));
+        assert!(world.assist_is_nothing(5, 2) && world.assist_is_nothing(2, 1) && !world.assist_is_nothing(2, 3) && !world.assist_is_nothing(3, 2));
+        // (an opponent that is not here: the assist goes on, as the original's does)
+        assert!(!world.assist_is_nothing(5, 77));
     }
 
     /// One's own character with a place but no body yet (a zoning, before the new playfield's full update) is drawn as
@@ -16641,7 +16999,7 @@ mod door_tests {
         w.entities.insert(other, ([100.0, 0.0, 100.0], 0));
         w.entities.insert(npc, ([100.0, 0.0, 100.0], 0));
         w.tower_playfield = 655;
-        let site = mao_net::landcontrol::Tower { site: (0xc354, 1), tower: (0xc350, 2), position: [120.0, 0.0, 100.0], mesh: 0, destroyed_mesh: 0, scale: 1.0, side: 0, class: 5 };
+        let site = mao_net::landcontrol::Tower { site: (0xc354, 1), tower: (0xc350, 2), position: [120.0, 0.0, 100.0], mesh: 0, record: 0, scale: 1.0, side: 0, class: 5 };
         w.towers.insert(655, vec![site]);
         w.flight_cut = false;
         w.tower_flight_ends([500.0, 0.0, 500.0]);
@@ -18694,6 +19052,90 @@ mod prop_anim_tests {
 
 #[cfg(test)]
 mod org_answer_tests {
+    /// `/tower`: `create` whatever is selected and `terminate` with a tower selected are the server's commands,
+    /// in any case of the letters, only as the whole rest of the line; everything else is the service towers'
+    /// command, said to be none without a pet, said to be wrong when it is no pet command.
+    /// A site stands in for its tower when the tower is no character here, from 35 m to the bound, on the list's own
+    /// playfield.
+    #[test]
+    fn a_site_stands_in_for_a_tower_out_of_sight() {
+        let site = |tower: u32, x: f32| mao_net::landcontrol::Tower { site: (0xc354, tower), tower: (0xc350, tower), position: [x, 0.0, 0.0], mesh: 201334, record: 201637, scale: 1.09, side: 0, class: 4 };
+        let mut w = World { own: 1, playfield: 655, tower_playfield: 655, ..World::default() };
+        w.entities.insert(1, ([0.0; 3], 0));
+        w.towers.insert(655, vec![site(10, 20.0), site(11, 40.0), site(12, 300.0), site(13, 900.0), site(14, 50.0)]);
+        // (the tower of site 14 is in sight)
+        w.entities.insert(14, ([50.0, 0.0, 0.0], 0));
+        let ids = |w: &World| w.tower_stand_ins().iter().map(|s| s.0 & 0x7fff_ffff).collect::<Vec<u32>>();
+        assert_eq!(ids(&w), [11, 12]);
+        assert_eq!(w.tower_stand_ins()[0], (11 | 0x8000_0000, 201637, [40.0, 0.0, 0.0], 1.09));
+        // (another playfield's list is not this one's)
+        w.playfield = 540;
+        assert!(w.tower_stand_ins().is_empty());
+    }
+
+    /// The towers' lightning rolls through each fifth second of the clock, between towers that are characters here
+    /// and less than 50 m apart.
+    #[test]
+    fn the_towers_lightning_rolls_in_each_fifth_second() {
+        let site = |tower: u32, x: f32| mao_net::landcontrol::Tower { site: (0xc354, tower), tower: (0xc350, tower), position: [x, 0.0, 0.0], mesh: 201334, record: 201637, scale: 1.09, side: 0, class: 4 };
+        let mut w = World { own: 1, playfield: 655, tower_playfield: 655, ..World::default() };
+        w.towers.insert(655, vec![site(10, 0.0), site(11, 40.0), site(12, 95.0), site(13, 20.0)]);
+        // (the tower of site 13 is no character here; 12 is 55 m from 11 and 95 m from 10)
+        for (id, x) in [(10, 0.0), (11, 40.0), (12, 95.0)] {
+            w.entities.insert(id, ([x, 0.0, 0.0], 0));
+        }
+        let second = |w: &mut World| {
+            for _ in 0..60 {
+                w.tower_lightning(1.0 / 60.0);
+            }
+            std::mem::take(&mut w.tower_bolts_made)
+        };
+        // (the clock's first second is one of them: 0 % 5)
+        let first = second(&mut w);
+        assert!(!first.is_empty() && first.len() < 12, "{first:?}");
+        assert!(first.iter().all(|&(a, b)| (a, b) == (10, 11) || (a, b) == (11, 10)), "{first:?}");
+        // (the four seconds after it roll nothing)
+        w.tower_clock = 1.01;
+        for _ in 0..3 {
+            assert!(second(&mut w).is_empty());
+        }
+        w.tower_clock = 5.01;
+        assert!(!(0..4).flat_map(|_| { w.tower_clock = 5.01; second(&mut w) }).collect::<Vec<_>>().is_empty());
+        // (a pass of the loop however long is one round; another playfield's list is not this one's)
+        w.tower_clock = 10.01;
+        w.playfield = 540;
+        assert!(second(&mut w).is_empty());
+    }
+
+    /// `MAO_GAME`: each of the fourteen reasons has a text in the game's texts; none past them.
+    #[test]
+    fn the_attack_refusals_have_their_texts() {
+        assert_eq!((super::attack_refusal(0), super::attack_refusal(15)), (None, None));
+        assert_eq!((super::attack_refusal(10), super::attack_refusal(13)), (Some("Feedback_DefenseShieldEnabled"), Some("Feedback_TowersCanOnlyBeAttackedWhenGaslevelBelow75")));
+        if std::env::var_os("MAO_GAME").is_some() && let Some(texts) = crate::feedback::texts() {
+            for reason in 1..=14 {
+                let name = super::attack_refusal(reason).unwrap();
+                assert!(texts.named(110, name).is_some(), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_tower_line_goes_three_ways() {
+        use super::{TowerStep, tower_step};
+        assert_eq!((tower_step("create", false, false), tower_step("CREATE", true, true)), (TowerStep::Server("tower create"), TowerStep::Server("tower create")));
+        assert_eq!(tower_step("Terminate", true, false), TowerStep::Server("tower terminate"));
+        assert_eq!(tower_step("terminate", false, false), TowerStep::Say("Feedback_YouHaveNoServiceTower"));
+        assert_eq!(tower_step("create now", true, false), TowerStep::Say("Feedback_YouHaveNoServiceTower"));
+        assert_eq!(tower_step("info", false, true), TowerStep::Say("Feedback_InvalidTowerCommand"));
+        match tower_step("all terminate", false, true) {
+            TowerStep::Command(line) => assert_eq!((line.names, line.command), (vec!["all".to_string()], 10)),
+            other => panic!("{other:?}"),
+        }
+        // (no tower selected: `terminate` is the service towers' own)
+        assert!(matches!(tower_step("terminate", false, true), TowerStep::Command(line) if line.command == 10 && line.names.is_empty()));
+    }
+
     use super::*;
 
     #[test]

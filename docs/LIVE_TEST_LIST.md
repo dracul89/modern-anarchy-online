@@ -2212,3 +2212,43 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **1** Nano programs: three rows for a school with few programs, more for a school with many, a scrollbar only past the screen's room
 - [ ] **1** Wear page in the rollup: all five rows show on every tab
 - [ ] **1** A layout kept from before (odd window sizes): each of these windows comes to whole cells on the first frame it is shown
+
+## Looking for team (2026-12-13)
+
+- [ ] **1** Team menu, Find Team (or `/lft`): the side shows "any", the place "Rubi-Ka", the profession "any"; Search lists characters with level, side, profession, playfield and description, or stays empty when nobody is looking
+- [ ] **1** Search again at once: nothing happens for three seconds, then it searches again; the log has a "chat: looking for team Search" line for each search and no "chat packet 1501" line (an unread answer)
+- [ ] **1** Tick "Looking for team" with a description, search from a second character: the first is in the list with that description; untick, search again: gone
+- [ ] **1** Select a row: "Send tell" opens a tell window to that character; "Invite to team" says the request was sent and the other gets the invitation
+- [ ] **1** In a team you do not lead: "Invite to team" is greyed
+- [ ] **1** Choose a side, a place and a profession, close and reopen the window (and restart): the three choices are kept; a column dragged wider stays wider
+
+## Raid: menu, moving members, raid bars (2026-12-13)
+
+- [ ] **2** Two teams: the leader presses "Convert To Raid", then invites the other team's leader: the raid window shows both teams under their numbers on every client
+- [ ] **2** Click a line: it is marked blue; right click as a team's leader: "Kick" on every member's line, "Make ... leader" too on Team 1's lines; as a plain member no menu
+- [ ] **2** Drag a member's line a little, let go, then click another team's box: the member moves there on every client and the log has "raid command 4"; watch what the server sends (the lists must stay right, the mover's old team mates stay in their team)
+- [ ] **2** The same onto a team of six: the error box, nothing sent
+- [ ] **2** Drag a member out of the window and let go over the world: a raid bar there with the profession, the name, the health missing (0 when whole) and the nano; a member out of sight is faint with empty bars
+- [ ] **2** Click a bar: the member is the target; drag it: it moves, and stays put with "Lock raid bars" set in the options; right click, Close: gone, and it does not come back with the next raid; a bar left open does
+- [ ] **2** "Raid Locks": "No raid locks." or "Raid locks:" and a line per lock; `/raid listlocal`: "Team 0 members:" to "Team 5 members:"
+
+## Organization and towers (2026-12-13)
+
+- [ ] **1** `/org bank`: the bank's line; `/org bank add 1` and `/org bank remove 1` as before; `/org bank ADD 1` says the help
+- [ ] **1** `/org leave`: the box says "Are you sure you want to leave the organization? You will be unable to join a new one for 6 hours"
+- [ ] **2** A character leaves the organization: its name tag loses the organization's line on the other client
+- [ ] **1** `/tower` alone: nothing; `/tower info` without a pet: "You have no service tower" (the game's text)
+- [ ] **1** At a tower site with a tower of one's own selected: `/tower terminate` (the log has `server command "tower terminate"`)
+
+## Towers: the leftovers (2026-12-13)
+
+- [ ] **1** Attack a tower whose site has its shield up, one far from one's level, and another player in a no-PvP district: each time the attack stops and the game's own line says why
+- [ ] **1** Walk toward a tower field from 500 m: the sites show their stand-in beams from afar; each is gone within 35 m and when the tower itself appears; none is left standing inside a tower
+- [ ] **1** Stand where two towers are within 50 m of each other for a minute: now and then a thin blue beam stands between their tops for ten seconds with a short pulse running along it, and a sound; with Tracers off in the effect options, none
+- [ ] **1** Plant a tower (or watch one planted): the build effect runs on it once
+- [ ] **1** Shift-click a tower: its page has level, danger level, alignment and the tower's type and lists; shift-click a creature: no "Health" line any more
+- [ ] **1** Shift-click a player whose organization holds grid destinations or who owns towers: "Masters of" after the rank, "Personal tower modifiers" before the inspect link
+- [ ] **1** With a tower selected: the target-of-target button does not select; `/assist` does nothing; a friend-only item says the molecular structure line
+- [ ] **1** With an NPC selected that fights a player: the target-of-target button selects that player (it did not before)
+- [ ] **1** Use a shield disabler outside a land control district: the War menu's check line for the shield is the game's own text
+- [ ] **1** See a tower destroyed: its wreck fades in where it stood, sunk in the ground, stays 20 seconds (a controller's five minutes) after the tower is gone, and fades out; the log has the cast of "Destruction 1" to "4" (programs 202509–202512) on the tower

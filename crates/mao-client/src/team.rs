@@ -91,15 +91,24 @@ impl Team {
         (list[at].name, list[at].level, list[at].profession) = (name.to_string(), level, profession);
     }
 
-    /// The own team's place in the raid changes: the team kept for that place among the others is the own one's
-    /// part now (its members join `members`), and nothing of the own team is left among the others.
+    /// The own team's place in the raid changes. In Gamecode the six lists are plain places and only the number at
+    /// +0x38 changes (FUN_10066361, the member being oneself): whoever is listed at the old place stays there, and
+    /// the own team is whoever is listed at the new one. So here: the members so far go to the others under the
+    /// old place (outside a raid that is list 0), without one's own character, whom the server names again at the
+    /// new place, and the team kept for the new place becomes the own one. (Until 2026-12-13 the old team mates
+    /// came along to the new place, which showed a member moved alone to another team with all of the old one.)
     pub fn set_place(&mut self, place: Option<usize>) {
+        let (old, new) = (self.raid.unwrap_or(0), place.unwrap_or(0));
         self.raid = place;
-        if let Some(place) = place {
-            for mate in std::mem::take(&mut self.others[place]) {
-                if !self.members.iter().any(|m| m.id == mate.id) {
-                    self.members.push(mate);
-                }
+        if old != new {
+            let own = self.own;
+            let mut stay = std::mem::take(&mut self.members);
+            stay.retain(|m| m.id != own);
+            self.members = std::mem::take(&mut self.others[new]);
+            self.others[old] = stay;
+            // (outside a raid there is the one list)
+            if place.is_none() {
+                self.others = Default::default();
             }
         }
     }
@@ -182,14 +191,19 @@ mod raid_tests {
         // (a place past the sixth is nobody's)
         t.joined(10, 6, "Nowhere", 1, 1);
         assert!(t.known(10).is_none());
-        // (one's own place told with one's own member message: the team kept for that place joins the own)
+        // (one's own place told with one's own member message, as when one is moved to another team: the team
+        // kept for that place is the own one now, and the old team mates stay at the old place)
         let mut moved = Team { own: 1, ..Team::default() };
+        moved.joined(1, -1, "Own", 5, 4);
         moved.joined(2, -1, "Mate", 7, 3);
         moved.set_place(Some(0));
         moved.joined(8, 4, "Later", 9, 2);
         moved.joined(1, 4, "Own", 5, 4);
-        assert_eq!((moved.raid, names(&moved.members)), (Some(4), vec!["Mate", "Later", "Own"]));
-        assert!(moved.others.iter().all(Vec::is_empty));
+        assert_eq!((moved.raid, names(&moved.members), names(moved.raid_team(0))), (Some(4), vec!["Later", "Own"], vec!["Mate"]));
+        assert!(moved.others[4].is_empty());
+        // (and back)
+        moved.joined(1, 0, "Own", 5, 4);
+        assert_eq!((moved.raid, names(&moved.members), names(moved.raid_team(4))), (Some(0), vec!["Mate", "Own"], vec!["Later"]));
         // (leaving: another by its place, then oneself)
         t.left(9, 0);
         assert!(t.known(9).is_some());
@@ -228,6 +242,9 @@ pub enum Command {
     Leave,
     /// Ask the target to join (the Recruit button).
     Invite,
+    /// Ask a character by its id to join (the looking-for-team window's "Invite to team": `N3Msg_TeamJoinRequest`
+    /// for a character that need not be near), with its name for the chat's line.
+    Ask(u32, String),
     /// A member clicked: it becomes the target.
     Select(u32),
     /// A member's menu: its page in the info window, the leadership handed to it, or it put out of the team.

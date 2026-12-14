@@ -599,6 +599,19 @@ fn effect_classes_come_to_visuals() {
     assert!(matches!(gfx.visual(72412), Some(Visual::Toggle { flags: 0x2c03, ref places, .. }) if places.is_empty()));
     assert!(matches!(gfx.visual(72416), Some(Visual::Toggle { flags, .. }) if flags & 0x8000 != 0));
     // (the commonest streak: white, 50 a second, 0.025 wide)
+    // (a destroyed tower's wreck in the hit effect of the program Destruction 3: the controller's, 300 seconds)
+    assert!(matches!(gfx.visual(61043), Some(Visual::Wreck(w)) if w.flags == 771 && w.attach == 2013 && w.duration == 300.0 && w.mesh == 2 && w.rise == 0.2 && w.fall == 1.0 && w.height == 0.0 && w.spin == 0.0));
+    assert!(matches!(gfx.visual(61041), Some(Visual::Wreck(w)) if w.duration == 20.0 && w.mesh == 0));
+    // (the tower sites' lightning: a bundle of a standing beam and a pulse along it, kind 1013, and a sound)
+    match gfx.visual(70002) {
+        Some(Visual::Meta(parts)) => {
+            let beams: Vec<_> = parts.iter().filter_map(|p| if let Visual::Tracer(t) = p { Some(t) } else { None }).collect();
+            assert_eq!(beams.len(), 2, "{parts:?}");
+            assert!(beams.iter().any(|t| t.flags == 2 && t.duration == 10.0 && t.speed == 0.0 && t.reach == 100.0 && t.radius == 0.02 && t.colour == 0x3333_7fff && t.passes == (0, 0) && !t.black), "{beams:?}");
+            assert!(beams.iter().any(|t| t.flags == 3 && t.duration == -1.0 && t.speed == 10.0 && t.reach == 0.5 && t.radius == 0.05 && t.colour == 0x337f_7fff), "{beams:?}");
+        }
+        other => panic!("effect 70002 reads as {other:?}"),
+    }
     assert!(matches!(gfx.visual(45689), Some(Visual::Tracer5(t)) if t.material == 15 && t.speed == 50.0 && t.lead == 0.5 && t.width == 0.025 && t.colour == 0xffff_ffff));
     // (Pulse of Frost's pops: ten of kind 8, 5 by 5, pale blue)
     assert!(matches!(gfx.visual(97121), Some(Visual::BParticle(b)) if b.kind == 8 && b.count == 10 && b.material == 100 && b.sizes[1] == (5.0, 5.0) && b.spin == 5.5 && b.phase_rate == 2.0));

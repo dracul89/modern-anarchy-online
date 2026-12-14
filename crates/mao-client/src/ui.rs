@@ -1814,8 +1814,13 @@ impl Ui {
                     }
                 }
             }
+            raid_window.lock_bars = control_center.as_ref().and_then(|cc| cc.store.get("LockRaidBars")).is_some_and(|v| v.as_bool());
             raid_window.show(&ctx, palette);
             lft_window.show(&ctx, palette);
+            // ("Send tell": the chosen character's tell window)
+            if let Some(name) = lft_window.tell.take() {
+                chat_window.ask_tell(&name);
+            }
             for url in knowledge_window.show(&ctx, gear, &hud.gear, palette) {
                 info_view.show_url(&url);
             }
@@ -2210,6 +2215,10 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
     // with three made-up points and a score; =towerbuild: the tower build menu with the first backpack item as a
     // tower, MAO_TOWER_FLAGS=<hex>: the checklist's answer)
     let mut preview_laser = (std::env::var("MAO_UI_PREVIEW").as_deref() == Ok("laser")).then(crate::laser::LaserWindow::sample);
+    // (MAO_UI_PREVIEW=lft: the looking-for-team window with three made-up characters found)
+    let mut preview_lft = (std::env::var("MAO_UI_PREVIEW").as_deref() == Ok("lft")).then(crate::lft::LftWindow::sample);
+    // (MAO_UI_PREVIEW=raid: the raid window with a made-up raid of three teams, and three raid bars)
+    let mut preview_raid = (std::env::var("MAO_UI_PREVIEW").as_deref() == Ok("raid")).then(crate::raid::RaidWindow::sample);
     let mut preview_battle = (std::env::var("MAO_UI_PREVIEW").as_deref() == Ok("battlestation")).then(crate::battlestation::BattleWindow::sample);
     let mut preview_tower: Option<crate::towerbuild::TowerWindow> = None;
     let preview_tower_wanted = std::env::var("MAO_UI_PREVIEW").as_deref() == Ok("towerbuild");
@@ -2623,6 +2632,12 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
                 window.show(&ctx, &palette);
             }
             if let Some(window) = preview_laser.as_mut() {
+                window.show(&ctx, &palette);
+            }
+            if let Some(window) = preview_lft.as_mut() {
+                window.show(&ctx, &palette);
+            }
+            if let Some(window) = preview_raid.as_mut() {
                 window.show(&ctx, &palette);
             }
             if let Some(window) = preview_battle.as_mut() {

@@ -44,6 +44,13 @@ impl XmlWindow {
 
     /// Shows the window; the views' signals since the last call.
     pub fn show(&mut self, ctx: &egui::Context, palette: &crate::theme::Palette) -> Vec<(Id, super::host::Signal)> {
+        self.show_with(ctx, palette, |_, _, _, _, _| {})
+    }
+
+    /// [`XmlWindow::show`], with `after` called once the views are drawn: the views, where they are on the screen
+    /// (their response; `host::screen_rect` from its top left) and a shape kept free under them, for what the
+    /// holder draws behind a view (a marked line).
+    pub fn show_with(&mut self, ctx: &egui::Context, palette: &crate::theme::Palette, after: impl FnOnce(&egui::Ui, &Tree, Id, &egui::Response, egui::layers::ShapeIdx)) -> Vec<(Id, super::host::Signal)> {
         if !self.open {
             return Vec::new();
         }
@@ -51,7 +58,9 @@ impl XmlWindow {
         let min = super::host::preferred_pixels(&self.tree, self.root, false);
         let (tree, root) = (&mut self.tree, self.root);
         crate::chrome::window(ctx, palette, &self.name, &self.title, &mut self.open, |w| w.default_size(min.max(self.default_size)).resizable(true), |ui| {
-            super::host::show(ui, tree, root, skin.as_deref(), palette);
+            let under = ui.painter().add(egui::Shape::Noop);
+            let response = super::host::show(ui, tree, root, skin.as_deref(), palette);
+            after(ui, tree, root, &response, under);
         });
         std::mem::take(&mut self.tree.signals)
     }

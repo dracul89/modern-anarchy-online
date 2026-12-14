@@ -83,7 +83,8 @@ impl Ask {
 
     pub fn text(&self) -> String {
         match self {
-            Ask::Leave => "Do you want to leave the organization? For six hours afterwards you cannot join another.".into(),
+            // (the original's own words, in its program and not in the game's texts: GUI.dll `LeaveOrg` 0x10052c90)
+            Ask::Leave => "Are you sure you want to leave the organization? You will be unable to join a new one for 6 hours".into(),
             Ask::Disband => text("Org_ConfirmDisband", "Do you want to disband the organization?"),
             Ask::Invitation { name, tax, .. } => {
                 let invite = format(&text("Org_Invite", "Do you want to join the organization %s?"), &[Arg::Text(name)]);

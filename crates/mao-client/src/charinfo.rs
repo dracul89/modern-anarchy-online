@@ -17,10 +17,17 @@
 //! text.mdb 2010 by 2000 + rank, "%s (%d)"), each before its kills (and the duel's deaths), and for another character a
 //! link that inspects its equipment (`chatcmd:///inspect <name>`).
 //!
-//! Not here: the organization's grid destinations (`MastersOf`, FUN_10031eda: `N3Msg_GetGridDestinationList`), the city
-//! (`OwnersOfCity`: Gamecode's `N3Msg_GetCityNameForClanMember` 0x10016dfc names the info packet's `+0xf0` with a
-//! table, FUN_10036982, which holds the stats' names: what it gives for a city was not settled) and the account's items
-//! (`N3Msg_GetInfoPacketACGItemData`). Another character's PvP ranks are read from its stats in the original; the
+//! After the rank come the organization's tower fields (`MastersOf`, FUN_10031eda: the names of the info packet's
+//! `N3Msg_GetGridDestinationList`, a break after each; only under a rank that is not empty, as the original nests
+//! it), and after the ranks the character's towers (the info packet's items, `N3Msg_GetInfoPacketACGItemData`: a
+//! break, then `PersonalTowerModifiers` over what [`crate::gui::iteminfo::owned_tower`] writes for each; nothing when
+//! none writes anything).
+//!
+//! A creature's page is [`creature_page`] (FUN_10034173).
+//!
+//! Not here: the city (`OwnersOfCity`: Gamecode's `N3Msg_GetCityNameForClanMember` 0x10016dfc names the info packet's
+//! `+0xf0` with a table, FUN_10036982, which holds the stats' names: what it gives for a city was not settled).
+//! Another character's PvP ranks are read from its stats in the original; the
 //! client has none of them, so they are rank 0 here (a guess at what the original shows when the server sends none).
 
 use crate::gui::iteminfo::section;
@@ -55,6 +62,10 @@ pub struct Character {
     pub side_xp: u32,
     /// The own character's stats (empty for another): tokens, veteran points, specializations, PvP scores.
     pub stats: std::collections::BTreeMap<u32, i64>,
+    /// The names of the organization's tower fields (the info packet's grid destinations).
+    pub masters_of: Vec<String>,
+    /// What the character's towers write ([`crate::gui::iteminfo::owned_tower`] of each of the info packet's items).
+    pub towers: String,
 }
 
 /// A PvP rank's lowest score (Gamecode FUN_1003ea89): 2500 to the 0.1111111 (as a float, `_CIpow`) raised to `rank - 1`
@@ -188,6 +199,10 @@ pub fn page(c: &Character) -> String {
     }
     if let Some(rank) = c.rank.as_deref().filter(|r| !r.is_empty()) {
         out += &section(&label(if omni { "DetachmentTitle" } else { "ClanTitle" }), &format!(" {rank}"), 0);
+        // (FUN_10031eda: nothing for an empty list)
+        if !c.masters_of.is_empty() {
+            out += &section(&label("MastersOf"), &c.masters_of.iter().map(|n| format!("{n}<br>")).collect::<String>(), 0);
+        }
     }
     out += "<br>";
     if c.own {
@@ -214,10 +229,53 @@ pub fn page(c: &Character) -> String {
     out += &section(&label("SoloKills"), &format!(" {}", c.solo_kills), 0);
     out += &section(&label("TeamRank"), &rank(683), 0);
     out += &section(&label("TeamKills"), &format!(" {}", c.team_kills), 0);
+    if !c.towers.is_empty() {
+        out += "<br>";
+        out += &section(&label("PersonalTowerModifiers"), &c.towers, 1);
+    }
     // (FUN_1003482c: the link is the command with the character's number, which `/inspect` reads with `strtoul`)
     if !c.own {
         out += &format!("<br><a href=\"chatcmd:///inspect {}\">Inspect Equipment</a>", c.id);
     }
+    out
+}
+
+/// The danger a creature is (FUN_10034173, 0x100342ab): the text's name in text.mdb 506 by `N3Msg_Consider`'s ratio
+/// ([`crate::nametag::consider`]); the bounds are 0, 0.2 and 0.49 (doubles), 0.51 and 0.7 (floats) and 0.9.
+pub fn danger(ratio: f32) -> &'static str {
+    if ratio <= 0.0 {
+        "KillingNoDanger"
+    } else if (ratio as f64) < 0.2f32 as f64 {
+        "KillingEasy"
+    } else if (ratio as f64) < f64::from_bits(0x3fdf_5c29_0000_0000) {
+        "KillingProbable"
+    } else if ratio < 0.51 {
+        "KillingMaybyPossible"
+    } else if ratio < 0.7 {
+        "KillingHard"
+    } else if (ratio as f64) < 0.9f32 as f64 {
+        "KillingAlmostImpossible"
+    } else {
+        "KillingImpossible"
+    }
+}
+
+/// A creature's page in the info view (GUI.dll FUN_10034173): the headline; `Level: ` and the level (`N3Msg_GetSkill`
+/// 54); `DangerLevel` and [`danger`]'s text, with `AttackOnSight` after it for a creature whose stat 204 is above 30;
+/// `Alignment` (text.mdb 2005 by the side, stat 33; none for side 3); a break; and for a tower (stat 388 set) what
+/// [`crate::gui::iteminfo::tower_sections`] writes of the info packet's first item.
+///
+/// Not here: the faction's line in place of the alignment (`N3Msg_GetFactionInfoString`) and the creature's own text
+/// (`N3Msg_GetInfoString`), neither read; the headline's colour is the original's for no rarity.
+pub fn creature_page(name: &str, level: i64, ratio: f32, attack_on_sight: bool, side: Option<i64>, tower: &str) -> String {
+    let mut out = format!("<font color=CCInfoHeadline>{name}</font><br>");
+    out += &section("Level: ", &level.to_string(), 0);
+    out += &section(&label("DangerLevel"), &format!("{}{}", label(danger(ratio)), if attack_on_sight { label("AttackOnSight") } else { String::new() }), 0);
+    if let Some(side) = side.filter(|&s| s != 3) {
+        out += &section(&label("Alignment"), &crate::feedback::texts().and_then(|t| t.get(2005, side as i32)).map(str::to_string).unwrap_or_default(), 0);
+    }
+    out += "<br>";
+    out += tower;
     out
 }
 
@@ -276,6 +334,26 @@ mod tests {
     }
 
     /// WIN-116: the PvP ranks' lowest scores (FUN_1003ea89): 2000 for rank 1, about 2500 * 20 * 100 for rank 10.
+    #[test]
+    fn the_tower_lists_and_a_creatures_page() {
+        // (the organization's fields under its rank only; the towers before the inspect link)
+        let c = Character { id: 5, name: "Zed".into(), rank: Some("Agent".into()), masters_of: vec!["Avid Crater".into(), "South of Sabulum".into()], towers: "TOWERS".into(), ..Default::default() };
+        let p = page(&c);
+        let fields = p.find("Avid Crater<br>South of Sabulum<br></font></div>").unwrap();
+        let towers = p.find("TOWERS</font><br>").unwrap();
+        assert!(p.find("Agent").unwrap() < fields && fields < towers && towers < p.find("chatcmd:///inspect 5").unwrap());
+        assert!(p[..towers].ends_with("</font><font color=CCInfoText>") && p[..towers].contains("</div><br><font color=CCInfoHeader>"));
+        let none = page(&Character { rank: None, ..c.clone() });
+        assert!(!none.contains("Avid Crater") && none.contains("TOWERS"));
+        assert!(!page(&Character { towers: String::new(), ..c }).contains("</div><br><font color=CCInfoHeader>"));
+        // (the danger's bounds: at or under 0 none, under 0.2, 0.49, 0.51, 0.7 and 0.9)
+        let names: Vec<&str> = [-1.0f32, 0.0, 0.1, 0.2, 0.48, 0.5, 0.51, 0.69, 0.7, 0.89, 0.95].iter().map(|&r| danger(r)).collect();
+        assert_eq!(names, ["KillingNoDanger", "KillingNoDanger", "KillingEasy", "KillingProbable", "KillingProbable", "KillingMaybyPossible", "KillingHard", "KillingHard", "KillingAlmostImpossible", "KillingAlmostImpossible", "KillingImpossible"]);
+        let page = creature_page("Tower", 120, 0.5, false, Some(3), "SECTIONS");
+        assert!(page.starts_with("<font color=CCInfoHeadline>Tower</font><br><div indent=wrapped><font color=CCInfoHeader>Level: </font><font color=CCInfoText>120</font></div>"));
+        assert!(page.ends_with("</div><br>SECTIONS"));
+    }
+
     #[test]
     fn pvp_ranks_follow_the_originals_thresholds() {
         assert_eq!(pvp_threshold(1), 2000);

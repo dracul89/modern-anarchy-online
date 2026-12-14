@@ -443,7 +443,7 @@ mod tests {
         let names = |l: &Vec<(String, Vec<Shown>)>| l.iter().map(|g| g.1.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>();
         assert_eq!(names(&teams(&t, "Me", Default::default(), false)), vec!["Me,Hurt,Dead"]);
         assert_eq!(names(&teams(&t, "Me", Default::default(), true)), vec!["Hurt,Me,Dead"]);
-        t.set_place(Some(2));
+        t.raid = Some(2);
         t.joined(7, 0, "Far", 10, 1);
         let raid = teams(&t, "Me", Default::default(), false);
         assert_eq!(raid.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), vec!["Team 3", "Team 1"]);

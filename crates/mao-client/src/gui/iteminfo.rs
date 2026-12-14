@@ -683,6 +683,25 @@ pub fn item_tip(db: &ResourceDatabase, low: u32, high: u32, ql: u32, player: &BT
     Some((title, c.page(true)))
 }
 
+/// A tower's own page in the info view, by the item it was built from (GUI.dll FUN_10034173: for a target whose stat
+/// 388 is set, the info packet's first item, `N3Msg_GetInfoPacketACGItemData`, made an item by
+/// `N3Msg_CreateDummyItemID`): its type (FUN_1003210c) and the three modifier lists (FUN_10032f25, FUN_10032fc1,
+/// FUN_1003305d: 24 the vicinity's friends, 25 its foes, 26 personal).
+pub fn tower_sections(db: &ResourceDatabase, low: u32, high: u32, ql: u32, player: &BTreeMap<u32, i64>) -> Option<String> {
+    let c = item_ctx(db, low, high, ql, player)?;
+    Some([c.tower(), c.modifier_list(24, "VicinityFriendModifier"), c.modifier_list(25, "VicinityHostileModifier"), c.modifier_list(26, "PersonalModifier")].concat())
+}
+
+/// One of a character's towers on the character's page (GUI.dll FUN_1003482c, 0x10035cf0: every item of the info
+/// packet whose personal list, 26, writes something): `Tower` and the item's name, a break, its type, the list's text
+/// and a break. Nothing for an item whose list writes nothing.
+pub fn owned_tower(db: &ResourceDatabase, low: u32, high: u32, ql: u32, player: &BTreeMap<u32, i64>) -> Option<String> {
+    let c = item_ctx(db, low, high, ql, player)?;
+    let nano_name = |id: u32| nano_name(db, id);
+    let m: String = c.lists.iter().filter(|(l, _)| *l == 26).map(|(_, spells)| c.convert(spells, &nano_name, false)).collect();
+    (!m.is_empty()).then(|| format!("{}<br>{}<font color=CCInfoText>{m}</font><br>", section(&text("Tower"), &c.it.name, 2), c.tower()))
+}
+
 fn item_ctx<'a>(db: &'a ResourceDatabase, low: u32, high: u32, ql: u32, player: &'a BTreeMap<u32, i64>) -> Option<Ctx<'a>> {
     let level = player.get(&crate::stats::stat::LEVEL).copied().unwrap_or(1).max(1) as u32;
     let (data, it) = crate::derived::item_at(db, low, high, ql)?;
@@ -802,6 +821,38 @@ pub fn page(db: &ResourceDatabase, url: &str, player: &BTreeMap<u32, i64>) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `MAO_GAME`: the game's tower items (stat 388 set) write the info view's tower sections: every one its type, and
+    /// those with a personal list (26) a line on their owner's page (`MAO_TOWER_ITEMS=1` prints them).
+    #[test]
+    fn the_games_towers_write_their_sections() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        crate::theme::set_game_dir(&game.to_string_lossy());
+        let db = ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        let player = BTreeMap::from([(crate::stats::stat::LEVEL, 200)]);
+        let (mut towers, mut owned, mut first) = (0, 0, None);
+        for id in db.ids().unwrap().flatten().filter(|id| id.kind == item::TEMPLATE) {
+            let Some(c) = item_ctx(&db, id.instance, id.instance, 1, &player) else { continue };
+            let Some(kind) = c.stat(388).filter(|&k| k != 0) else { continue };
+            towers += 1;
+            let own = tower_sections(&db, id.instance, id.instance, 1, &player).unwrap();
+            assert!(own.contains(&text(if kind == 1 { "ControllerType" } else { "TowerType" })), "{}: {own}", c.it.name);
+            if let Some(line) = owned_tower(&db, id.instance, id.instance, 1, &player) {
+                owned += 1;
+                assert!(line.starts_with(&format!("<font color=CCInfoHeader>{}</font><font color=CCInfoText>{}</font><br>", text("Tower"), c.it.name)), "{line}");
+                assert!(line.ends_with("</font><br>"));
+                first.get_or_insert((id.instance, c.it.name.clone(), line, own));
+            }
+            if std::env::var_os("MAO_TOWER_ITEMS").is_some() {
+                println!("{} {} kind {kind} type {:?}", id.instance, c.it.name, c.stat(75));
+            }
+        }
+        println!("{towers} tower items, {owned} with a personal list; first {first:?}");
+        assert!(towers > 0 && !text("Tower").is_empty() && !text("PersonalTowerModifiers").is_empty() && !text("MastersOf").is_empty());
+        for name in ["DangerLevel", "KillingNoDanger", "KillingEasy", "KillingProbable", "KillingMaybyPossible", "KillingHard", "KillingAlmostImpossible", "KillingImpossible", "AttackOnSight", "Alignment"] {
+            assert!(!text(name).is_empty(), "{name}");
+        }
+    }
 
     /// `MAO_GAME`: a page of a wearable item with requirements is built (`MAO_ITEM=<low>/<high>/<ql>` prints that item's
     /// page instead, for `MAO_VIEW_TEXT`).

@@ -204,6 +204,8 @@ pub enum Parsed {
     Perf,
     /// `/pet [<pet> ...|all] <command> [<argument>]` (Gamecode FUN_100542ad): `pet_line`.
     Pet { line: PetLine },
+    /// `/tower <the rest of the line>` (GUI.dll FUN_100b375a): `net.rs` carries it out, which knows the target.
+    Tower { rest: String },
     /// `/stuck`, `/anon`, `/list` and `/shop`: commands the server carries out (GUI.dll's `CCFanatic_c` list, FUN_100b4001, each
     /// sent as its text by FUN_100b36da: the line without its slash).
     Server { text: String },
@@ -615,7 +617,9 @@ pub fn parse(line: &str) -> Parsed {
         // (`/played`, `/bank`, `/born`, `/team` and `/tower` are handed by GUI.dll to Gamecode's own text commands,
         // `N3Msg_TextCommand` 0x10017743 and its FUN_1003fe10: each makes a `CharacterAction` of its own, or says a
         // feedback text. They are not the server commands `/stuck` is, and the server refuses them sent that way.
-        // `/tower` is still not carried out. docs/LIVE_TEST_LIST.md, "Commands taken out on 2026-11-12".)
+        // docs/LIVE_TEST_LIST.md, "Commands taken out on 2026-11-12". `/tower` alone does nothing, FUN_100b375a.)
+        "tower" if text.trim().is_empty() => Parsed::Nothing,
+        "tower" => Parsed::Tower { rest: text.trim().to_string() },
         "played" => Parsed::Played,
         "born" => Parsed::Born,
         "team" => Parsed::TeamCommand { words: text.split_whitespace().map(str::to_lowercase).collect() },
@@ -988,7 +992,7 @@ mod tests {
         assert_eq!(parse("/born"), Parsed::Born);
         assert_eq!(parse("/team Loot ALPHA"), Parsed::TeamCommand { words: vec!["loot".into(), "alpha".into()] });
         assert_eq!(parse("/team"), Parsed::TeamCommand { words: vec![] });
-        assert_eq!(parse("/tower info"), Parsed::Unsupported("tower".into()));
+        assert_eq!((parse("/tower"), parse("/tower  all Terminate ")), (Parsed::Nothing, Parsed::Tower { rest: "all Terminate".into() }));
         assert_eq!(parse("/char&viewdist 50 60"), Parsed::BothDist { characters: 50, share: 60.0 * 0.01f32 });
         assert_eq!(parse("/char&viewdist 50"), Parsed::TooFewArguments);
         // (C's readings of a number)

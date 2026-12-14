@@ -10,8 +10,8 @@ short list.
 | Command | Why |
 |---|---|
 | `/raid <command>` (create, list, listlocal, move, lootaccess, locks) | Ported 2026-11-18 from the code (`raidcommands.rs`, `RaidCmdIIR_c` `4e525e58`, the answer `RaidIIR_c`), but no raid message was ever sent to a server: cannot be verified without a team of two. |
-| `/tower`, `/terminate` | Notum Wars: `/tower` needs a service tower and runs a script; `/terminate` asks in a box first. Cannot be verified without a tower site. |
-| `/reclaim` | Opens the reclaim window (`N3Msg_ToggleReclaim`), which the client does not have. |
+| `/tower`, `/terminate` | Notum Wars. `/tower` ported 2026-12-13 from the code (`net::tower_step`): `create`, and `terminate` with a tower selected, are the server's commands; anything else is `/pet`'s commands for the service towers. `/terminate` asks in a box first. Neither has met a tower site. |
+| `/reclaim` | Opens the reclaim window (`N3Msg_ToggleReclaim`). Left out for good: reclaim has been removed from the game (the user, 2026-12-13). |
 | `/bug` | Left out on purpose (2026-11-16): the original reports to its makers' bug database about their own client. |
 | `/items delete <n>` | Left out on purpose: it has the server delete an item of the account. |
 | `/bank open` | A game master's in the original; does nothing here. |

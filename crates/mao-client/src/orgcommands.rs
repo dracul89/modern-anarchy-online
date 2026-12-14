@@ -68,7 +68,8 @@ pub fn step(rest: &str) -> Step {
     }
     let send = |command: u8, targeted: bool, text: &str| Step::Send { command, targeted, text: text.to_string() };
     match word.as_str() {
-        "create" => send(1, true, text),
+        // (`&amp;` is `&` in a name: the message's constructor FUN_101266b4, for the commands 1 and 0x1a)
+        "create" => send(1, true, &text.replace("&amp;", "&")),
         "ranks" => send(2, false, ""),
         "contract" => send(3, false, ""),
         "info" => send(5, true, ""),
@@ -79,24 +80,32 @@ pub fn step(rest: &str) -> Step {
         "kick" if text.is_empty() => send(0xc, true, ""),
         "kick" => send(0xd, true, text),
         "tax" => send(0x11, true, text),
-        "bank" => match text.split_once(char::is_whitespace).map_or((text, ""), |(a, b)| (a, b.trim())) {
-            ("", _) => send(0x12, true, ""),
-            (what, amount) if what.eq_ignore_ascii_case("add") && !amount.is_empty() => send(0x13, true, amount),
-            (what, amount) if what.eq_ignore_ascii_case("remove") && !amount.is_empty() => send(0x14, true, amount),
-            _ => Step::Nothing,
-        },
+        // (two words are read, FUN_100441b7: "add" or "remove" as written, small letters, and the one word after
+        // it, which alone is sent; anything else says the help. Until 2026-12-13 the words were taken in any case,
+        // all of the rest was sent and a wrong word said nothing.)
+        "bank" => {
+            let mut words = text.split_whitespace();
+            match (words.next(), words.next()) {
+                (None, _) => send(0x12, true, ""),
+                (Some("add"), Some(amount)) => send(0x13, true, amount),
+                (Some("remove"), Some(amount)) => send(0x14, true, amount),
+                _ => Step::Say(game_text("OrgCommandHelp")),
+            }
+        }
         "debt" => send(0x16, false, ""),
         "history" => send(0x17, true, text),
         "objective" => send(0x18, true, text),
         "description" => send(0x19, true, text),
-        "name" => send(0x1a, true, text),
+        "name" => send(0x1a, true, &text.replace("&amp;", "&")),
         "governingform" => send(0x1b, true, text),
         "startvote" if text.is_empty() => Step::Say(game_text("OrgVoteHelp")),
         "startvote" => send(7, true, text),
         "vote" if text.is_empty() => Step::Say(game_text("OrgVoteHelpInfo")),
-        "vote" if text.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case("info")) => send(8, true, text),
+        // (the whole text is "info", as written: 0x1015d628. Until 2026-12-13 a first word "info" in any case.)
+        "vote" if text == "info" => send(8, true, text),
         "vote" => send(9, true, text),
-        "stopvote" => send(0x1c, true, ""),
+        // (with its text: the call at 0x100415ea pushes the same text as `vote`'s. Until 2026-12-13 none.)
+        "stopvote" => send(0x1c, true, text),
         "city" => send(0x1f, false, ""),
         "leave" => Step::Ask(crate::orgboxes::Ask::Leave),
         "disband" => Step::Ask(crate::orgboxes::Ask::Disband),
@@ -122,8 +131,10 @@ mod tests {
         assert_eq!(sent("contract"), (3, false, String::new()));
         assert_eq!((sent("kick"), sent("kick  Somebody")), ((0xc, true, String::new()), (0xd, true, "Somebody".into())));
         assert_eq!((sent("promote"), sent("demote"), sent("invite")), ((0xa, true, String::new()), (0xb, true, String::new()), (0xe, true, String::new())));
-        assert_eq!((sent("bank"), sent("bank add 500"), sent("bank REMOVE 20")), ((0x12, true, String::new()), (0x13, true, "500".into()), (0x14, true, "20".into())));
-        assert_eq!(step("bank add"), Step::Nothing);
+        assert_eq!((sent("bank"), sent("bank add 500 credits"), sent("bank remove  20")), ((0x12, true, String::new()), (0x13, true, "500".into()), (0x14, true, "20".into())));
+        assert_eq!((step("bank add"), step("bank REMOVE 20"), step("bank give 5")), (Step::Say(game_text("OrgCommandHelp")), Step::Say(game_text("OrgCommandHelp")), Step::Say(game_text("OrgCommandHelp"))));
+        assert_eq!((sent("name Rock &amp; Roll"), sent("create A&amp;B"), sent("history a &amp; b")), ((0x1a, true, "Rock & Roll".into()), (1, true, "A&B".into()), (0x17, true, "a &amp; b".into())));
+        assert_eq!((sent("vote Info"), sent("vote info now"), sent("stopvote now")), ((9, true, "Info".into()), (9, true, "info now".into()), (0x1c, true, "now".into())));
         assert_eq!((sent("tax 5"), sent("history 2"), sent("debt"), sent("city")), ((0x11, true, "5".into()), (0x17, true, "2".into()), (0x16, false, String::new()), (0x1f, false, String::new())));
         assert_eq!((sent("name New Name"), sent("objective to win"), sent("description a b"), sent("governingform republic"), sent("create Us")), ((0x1a, true, "New Name".into()), (0x18, true, "to win".into()), (0x19, true, "a b".into()), (0x1b, true, "republic".into()), (1, true, "Us".into())));
         assert_eq!((sent("startvote Who? :: a :: b"), sent("vote info"), sent("vote a"), sent("stopvote")), ((7, true, "Who? :: a :: b".into()), (8, true, "info".into()), (9, true, "a".into()), (0x1c, true, String::new())));

@@ -32,9 +32,11 @@ pub struct Tower {
     pub tower: (u32, u32),
     /// Its place (`+0x14`): x, height, z.
     pub position: [f32; 3],
-    /// The model standing (`+0x20`) and the model once destroyed (`+0x28`), and its scale (`+0x2c`).
+    /// The site's stand-in for a tower that is not in sight (Gamecode FUN_1012b79c): its CAT mesh (`+0x20`), the
+    /// animation record (`+0x28`, a 0xfde97 record whose action 0x78 it plays; the captured sites' records name that
+    /// same mesh) and the scale (`+0x2c`). Until 2026-12-13 the record was taken for a destroyed tower's model.
     pub mesh: u32,
-    pub destroyed_mesh: u32,
+    pub record: u32,
     pub scale: f32,
     /// The side (`+0x24`: 0 neutral, 1 Clan, 2 Omni) and the kind (`+0x30`, `TowerClass`).
     pub side: i32,
@@ -65,8 +67,8 @@ impl Reader<'_> {
     fn tower(&mut self) -> Option<Tower> {
         let (site, tower) = (self.identity()?, self.identity()?);
         let position = [self.f32()?, self.f32()?, self.f32()?];
-        let (mesh, side, destroyed_mesh, scale, class) = (self.u32()?, self.u32()? as i32, self.u32()?, self.f32()?, self.u32()? as i32);
-        Some(Tower { site, tower, position, mesh, destroyed_mesh, scale, side, class })
+        let (mesh, side, record, scale, class) = (self.u32()?, self.u32()? as i32, self.u32()?, self.f32()?, self.u32()? as i32);
+        Some(Tower { site, tower, position, mesh, record, scale, side, class })
     }
 }
 
@@ -91,7 +93,7 @@ pub fn tower_update(data: &[u8]) -> Option<((u32, u32), Option<Tower>)> {
     match r.u32()? {
         1 => Some((site, None)),
         2 => Some((site, Some(r.tower()?))),
-        _ => Some((site, Some(Tower { site: (0, 0), tower: (0, 0), position: [0.0; 3], mesh: 0, destroyed_mesh: 0, scale: 0.0, side: 0, class: 0 }))),
+        _ => Some((site, Some(Tower { site: (0, 0), tower: (0, 0), position: [0.0; 3], mesh: 0, record: 0, scale: 0.0, side: 0, class: 0 }))),
     }
 }
 
@@ -196,7 +198,7 @@ mod tests {
         let towers = all_towers(&data).unwrap();
         assert_eq!(towers.len(), 2);
         let t = &towers[0];
-        assert_eq!((t.site, t.tower, t.mesh, t.destroyed_mesh, t.side, t.class), ((0xc354, 0x2b60d0), (0xc350, 0x7af9a6ba), 0x31281, 0x313a3, 0, CONTROL_TOWER));
+        assert_eq!((t.site, t.tower, t.mesh, t.record, t.side, t.class), ((0xc354, 0x2b60d0), (0xc350, 0x7af9a6ba), 0x31281, 0x313a3, 0, CONTROL_TOWER));
         assert!((t.position[0] - 1998.9).abs() < 0.1 && (t.position[2] - 383.0).abs() < 0.1 && (t.scale - 1.09).abs() < 0.001);
         assert_eq!(towers[1].class, TURRET);
         // (a count the data does not hold reads nothing)
@@ -228,7 +230,7 @@ mod tests {
 
     #[test]
     fn updates_destroy_and_plant() {
-        let tower = Tower { site: (0xc354, 1), tower: (0xc350, 2), position: [1.0, 2.0, 3.0], mesh: 0x31281, destroyed_mesh: 0x313a3, scale: 1.0, side: 1, class: CONTROL_TOWER };
+        let tower = Tower { site: (0xc354, 1), tower: (0xc350, 2), position: [1.0, 2.0, 3.0], mesh: 0x31281, record: 0x313a3, scale: 1.0, side: 1, class: CONTROL_TOWER };
         let mut list = vec![tower.clone()];
         let planted = hex(concat!("01", "0000c35400000002", "00000002", "0000c354000000030000c35000000004", "3f8000004000000040400000", "00031281", "00000002", "000313a3", "3f800000", "00000002"));
         let (site, t) = tower_update(&planted).unwrap();
@@ -250,7 +252,7 @@ mod tests {
 
     #[test]
     fn a_class_is_looked_for_among_the_four_nearest_within_40_m() {
-        let site = |x: f32, class: i32| Tower { site: (0xc354, x as u32), tower: (0xc350, 0), position: [x, 0.0, 0.0], mesh: 0, destroyed_mesh: 0, scale: 1.0, side: 0, class };
+        let site = |x: f32, class: i32| Tower { site: (0xc354, x as u32), tower: (0xc350, 0), position: [x, 0.0, 0.0], mesh: 0, record: 0, scale: 1.0, side: 0, class };
         assert!(class_near(&[site(30.0, 5)], [0.0, 10.0, 0.0], 5));
         // (the height counts: 30 along and 30 up is 42 m)
         assert!(!class_near(&[site(30.0, 5)], [0.0, 30.0, 0.0], 5));

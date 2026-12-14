@@ -4,6 +4,60 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Looking for team
+
+- The Team menu's "Find Team" window (`/lft`, Shift+F) now searches. Pick a side, a place (this playfield, anywhere,
+  Rubi-Ka or the Shadowlands) and a profession, press Search, and the characters who marked themselves as looking for
+  a team are listed with their level, side, profession, playfield and description. Before, Search found nobody.
+- "Invite to team" asks the chosen character to join your team, and "Send tell" opens a tell window to them.
+- Tick "Looking for team" to put yourself on the list with your description; untick it to come off. A changed
+  description is sent a few seconds after you stop typing.
+- As in the original client, Search rests for three seconds between searches, and the three choices are kept for
+  the next time the window opens.
+
+### Raid
+
+- Raid window: a click marks a line. If you lead your team, a right click on a member offers to kick them, and on
+  the first team's lines to make them the leader.
+- Move a member to another team with the mouse: drag their line a little, then click the box of the team they
+  should join. A full team gives an error box instead.
+- Raid bars: drag a member out of the raid window and let go over the world to get a small bar with their
+  profession, health and nano. A click on a bar targets the member, a right click closes it. Bars remember their
+  place, and "Lock raid bars" in the options keeps them from being moved.
+- "Raid Locks" and `/raid listlocal` now read as in the original client; `listlocal` lists all six teams.
+- A member moved alone to another team no longer appears to take their old team mates along.
+
+### Organizations
+
+- `/org stopvote` sends its text, `/org bank add|remove` takes one amount and says the help for anything else,
+  and `/org vote info` is only that exact line, all as the original client reads them.
+- A name with `&amp;` in `/org create` and `/org name` is sent with `&`.
+- The leave question has the original's words, and accepting an invitation waits for the organization lock.
+- A character who left their organization no longer keeps its name under their own.
+
+### Towers
+
+- `/tower` works: `/tower create`, `/tower terminate` with a tower selected, and the service tower commands
+  (`/tower all terminate`, `/tower <name> attack` and the rest of `/pet`'s commands).
+- The tower build menu's line for a check that failed without a reason has the original's words.
+- When the server refuses an attack, the game's own line says why: a tower's shield, its level, its gas, a
+  district without PvP and the rest.
+- A tower site too far away to show its tower shows its stand-in, as the original does; it goes when the tower
+  appears or you come within 35 m.
+- A tower that has just been planted plays its build effect.
+- Towers standing within 50 m of each other throw lightning between them now and then: a thin beam with a pulse
+  running along it, and its sound. It follows the Tracers switch of the effect options.
+- A destroyed tower leaves its wreck standing for a while, as in the original.
+- A tower's info page shows its level, danger level, alignment, type and what it gives; a creature's page has
+  level, danger level and alignment in place of the health line.
+- A character's info page lists the grid destinations its organization holds ("Masters of") and the modifiers of
+  the towers it owns.
+- The target-of-target button works on creatures' targets again, and as in the original does nothing on a tower;
+  `/assist` on a tower does nothing; friend-only items are refused on towers with the game's line.
+- Items and actions that ask about a land control area or a tower shield are judged by the district you are in.
+
 ## 0.1.25 (2026-12-12)
 
 Inventory, bank, bag, NCU and nano program windows that keep to their slots, with a bag's slots laid out as the
