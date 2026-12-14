@@ -692,7 +692,7 @@ struct World {
     /// described like the others.
     table: Vec<(u32, u32, [f32; 3], u32, String)>,
     /// Their meshes, for the mouse (`crate::table_pick_meshes`), by kind and instance.
-    table_meshes: std::collections::HashMap<(u32, u32), (Arc<crate::picking::PickMesh>, mao_formats::model::Matrix)>,
+    table_meshes: std::collections::HashMap<(u32, u32), (Arc<crate::picking::PickMesh>, mao_formats::model::Matrix, u32)>,
     /// The models of the objects the server announces with one (`props`), for the mouse, by the model's instance: read once
     /// (`World::read_prop_pick_meshes`).
     prop_pick_meshes: std::collections::HashMap<u32, Option<Arc<crate::picking::PickMesh>>>,
@@ -3048,6 +3048,32 @@ impl World {
             self.held_keys = (print, keys);
         }
         self.held_keys.1.clone()
+    }
+
+    /// The doors among the drawn props, by the prop's key: the announced ones in their slots, and the table's own door
+    /// props, whose slot an announced door may have taken (`door_props`).
+    fn door_of(&self) -> BTreeMap<u32, u8> {
+        let mut door_of: BTreeMap<u32, u8> = self.door_slots.iter().map(|(&n, s)| (s.0, n)).collect();
+        for (&key, &n) in &self.door_props {
+            door_of.entry(key).or_insert(n);
+        }
+        door_of
+    }
+
+    /// What `SimpleItem_t`'s `IsVisible` reads of a thing (`picking::item_visible`): the stats the server gave it over
+    /// its template's. None of these has been seen in a capture; a thing without `OwnerInstance` is there for everyone.
+    fn item_sight(&self, id: u32, template: Option<u32>) -> crate::picking::ItemSight {
+        let stat = |s: u32| self.others_stats.get(&id).and_then(|m| m.get(&s)).copied().or_else(|| template.and_then(|t| template_stat(t, s)));
+        // (no template has it: only the server's word is asked, and the templates are not read for the rest without it)
+        let Some(owner) = self.others_stats.get(&id).and_then(|m| m.get(&433)).copied() else { return Default::default() };
+        crate::picking::ItemSight { more_flags: stat(177), owner: Some(owner), clan: stat(5).unwrap_or(0), side: stat(33).unwrap_or(0), station_side: stat(668).unwrap_or(0) }
+    }
+
+    /// One's own side of that check. A battle station is a playfield from 0x111c to 0x1124 (`n3Playfield_t::
+    /// IsBattleStation`, N3 0x1000c5fa).
+    fn own_sight(&self) -> crate::picking::OwnSight {
+        let stat = |s: u32| self.stats.get(&s).copied().unwrap_or(0);
+        crate::picking::OwnSight { instance: i64::from(self.own), clan: stat(5), side: stat(33), station_side: stat(668), battle_station: (0x111c..0x1125).contains(&self.playfield) }
     }
 
     /// A door's animation time: from 0 shut to its length open, run on from its last change.
@@ -6884,6 +6910,9 @@ struct Characters {
     started: Instant,
     /// Machine models by mesh instance, with each part's animation.
     props: std::collections::HashMap<u32, Option<(Vec<Part>, Vec<Option<mao_formats::model::Animated>>)>>,
+    /// Their models for the mouse at a moment of their animation, by mesh instance and the moment's bits
+    /// (`prop_pick_at`).
+    prop_picks: std::collections::HashMap<(u32, u32), Arc<crate::picking::PickMesh>>,
     /// Worn static meshes (hair, helmets, weapons, shoulder pads) by instance.
     statics: std::collections::HashMap<u32, Option<Model>>,
     /// The player head meshes (`head_solitusmale12.abiff` and so on): an appearance update that names one at position 0 replaces
@@ -7537,7 +7566,26 @@ impl Characters {
         let head_meshes = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).map(|(_, _, instance)| instance).collect();
         let head_races = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).map(|(_, name, instance)| (instance, crate::bareskin::race_of_head(name))).collect();
         let head_bodies = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).filter_map(|(_, name, instance)| Some((instance, crate::bareskin::body_of_head(name)?))).collect();
-        Ok(Characters { head_meshes, head_races, head_bodies, creature_body: None, build: 1, robe: 0, backwards: false, crawling: false, db, index, anims: Default::default(), ids: Default::default(), bodies: Default::default(), creatures: Default::default(), lying: Default::default(), mesh_templates: None, creature_anims: Default::default(), motions: Default::default(), segment: 0, stacks: Default::default(), anims_by_id: Default::default(), notes: Vec::new(), movement_keys: Default::default(), movement_handles: Default::default(), socials_started: Default::default(), social_loops: Default::default(), social_looping: false, swings_started: Default::default(), drawn: Default::default(), wielded: Default::default(), started: Instant::now(), props: Default::default(), statics: Default::default(), vehicles: Default::default(), frames: Default::default(), cat_parts: Default::default(), creature_fight: Default::default(), creature_fought: Default::default(), creature_last: Default::default() })
+        Ok(Characters { head_meshes, head_races, head_bodies, creature_body: None, build: 1, robe: 0, backwards: false, crawling: false, db, index, anims: Default::default(), ids: Default::default(), prop_picks: Default::default(), bodies: Default::default(), creatures: Default::default(), lying: Default::default(), mesh_templates: None, creature_anims: Default::default(), motions: Default::default(), segment: 0, stacks: Default::default(), anims_by_id: Default::default(), notes: Vec::new(), movement_keys: Default::default(), movement_handles: Default::default(), socials_started: Default::default(), social_loops: Default::default(), social_looping: false, swings_started: Default::default(), drawn: Default::default(), wielded: Default::default(), started: Instant::now(), props: Default::default(), statics: Default::default(), vehicles: Default::default(), frames: Default::default(), cat_parts: Default::default(), creature_fight: Default::default(), creature_fought: Default::default(), creature_last: Default::default() })
+    }
+
+    /// A machine's or door's model as the mouse meets it at a moment of its animation: every part where the animation
+    /// has it (`picking::PickMesh::posed`). Kept by model and moment: the doors standing shut share one, and a swinging
+    /// one makes one a frame while it swings (the lot is dropped when it has grown).
+    fn prop_pick_at(&mut self, mesh: u32, time: f32) -> Option<Arc<crate::picking::PickMesh>> {
+        let key = (mesh, time.to_bits());
+        if let Some(kept) = self.prop_picks.get(&key) {
+            return Some(kept.clone());
+        }
+        let posed = {
+            let (parts, anims) = self.prop_parts(mesh)?;
+            Arc::new(crate::picking::PickMesh::posed(parts.iter().zip(anims).map(|(p, a)| (p, a.as_ref().map_or(p.world, |a| a.world_at(time).0)))))
+        };
+        if self.prop_picks.len() >= 512 {
+            self.prop_picks.clear();
+        }
+        self.prop_picks.insert(key, posed.clone());
+        Some(posed)
     }
 
     /// The parts of a machine's model (Y-up local space), loaded once.
@@ -8894,11 +8942,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
     if let Some(chars) = characters.as_mut() {
         let mut copies: std::collections::HashMap<(u32, Option<u32>), Option<std::ops::Range<usize>>> = std::collections::HashMap::new();
         // (the doors that were used and have not closed again: a door with an animation swings, one without is not drawn)
-        let mut door_of: BTreeMap<u32, u8> = world.door_slots.iter().map(|(&n, s)| (s.0, n)).collect();
-        // (the table's own door props, whose slot an announced door may have taken: `door_props`)
-        for (&key, &n) in &world.door_props {
-            door_of.entry(key).or_insert(n);
-        }
+        let door_of = world.door_of();
         let now = Instant::now();
         let open: std::collections::HashSet<u32> = door_of.iter().filter(|(_, n)| world.doors_open.get(n).is_some_and(|until| *until > now)).map(|(id, _)| *id).collect();
         for (&id, &(mesh, position, q)) in props {
@@ -8910,14 +8954,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             if open.contains(&id) && !animated {
                 continue;
             }
-            // (a door's time is its state's; another thing's what its `AnimPlay` and `AnimPos` say, and without them it
-            // stands in its first pose like a thing that has no animation)
-            let length = if animated { chars.prop_parts(mesh).map_or(0.0, |(_, a)| a.iter().flatten().map(|a| a.length()).fold(0.0, f32::max)) } else { 0.0 };
-            let time = match door_of.get(&id) {
-                _ if !animated => None,
-                Some(&n) => Some(world.door_time(n, length)),
-                None => world.prop_anim.get(&id).and_then(|&(play, pos, since)| prop_anim_time(play, pos, since.elapsed().as_secs_f32(), animation_clock(), length)),
-            };
+            let time = prop_pose_time(world, chars, &door_of, id, mesh);
             if let Some(time) = time {
                 // (a moving machine or door: its own copy of the parts at its time)
                 let Some((parts, anims)) = chars.prop_parts(mesh) else { continue };
@@ -8984,6 +9021,21 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
         }
     }
     (model, casters, ranges)
+}
+
+/// The moment of its animation a machine or door is drawn at, and met by the mouse at: a door's is its state's; another
+/// thing's what its `AnimPlay` and `AnimPos` say, and without them it stands in its first pose like a thing that has no
+/// animation (None, as for a model with none).
+fn prop_pose_time(world: &World, chars: &mut Characters, door_of: &BTreeMap<u32, u8>, id: u32, mesh: u32) -> Option<f32> {
+    let anims = &chars.prop_parts(mesh)?.1;
+    if !anims.iter().any(Option::is_some) {
+        return None;
+    }
+    let length = anims.iter().flatten().map(|a| a.length()).fold(0.0, f32::max);
+    match door_of.get(&id) {
+        Some(&n) => Some(world.door_time(n, length)),
+        None => world.prop_anim.get(&id).and_then(|&(play, pos, since)| prop_anim_time(play, pos, since.elapsed().as_secs_f32(), animation_clock(), length)),
+    }
 }
 
 /// How far from the character the statels' moving parts are drawn.
@@ -13801,7 +13853,11 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                 casters.extend(own_casters);
                 // (each body's size as it stands, for its name tag and the mouse: `blobshadow::Size`)
                 let sizes: std::collections::HashMap<u32, crate::blobshadow::Size> = casters.iter().filter(|c| c.id != 0).map(|c| (c.id, c.size)).collect();
-                let bodies: std::collections::HashMap<u32, crate::blobshadow::Body> = casters.iter().filter(|c| c.id != 0 && c.body.lo != c.body.hi).map(|c| (c.id, c.body)).collect();
+                let bodies: std::collections::HashMap<u32, (crate::blobshadow::Body, Arc<crate::picking::BodyMesh>)> = casters
+                    .iter()
+                    .filter(|c| c.id != 0 && c.body.lo != c.body.hi)
+                    .map(|c| (c.id, (c.body, Arc::new(crate::picking::BodyMesh { surface: c.surface.clone(), skin: c.skin.clone(), worn: c.worn.clone() }))))
+                    .collect();
                 tag_heights.retain(|id, _| *id == own || state.entities.contains_key(id));
                 for (id, size) in &sizes {
                     crate::nametag::steady_height(&mut tag_heights, *id, Some(size.height));
@@ -14211,12 +14267,27 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     daylight: Some(state.game_clock.day_intensity()),
                     location: pending_location.take(),
                     labels: pending_labels.take(),
-                    // (what the mouse can point at: `picking`. A built-in object by its mesh, a character by the box its
-                    // posed CAT mesh fills (the body alone, not its head or what it wears or holds), an announced object by the model it is drawn with; what has none here is an upright
-                    // post of its kind's size)
+                    // (what the mouse can point at: `picking`. A built-in object by its mesh, a character by what it wears and
+                    // holds and by the box its posed CAT mesh fills, an announced object by the model it is drawn with, a
+                    // moving one in the pose it is drawn in; what has none here is an upright post of its kind's size. An
+                    // item that is not there for this player (`item_visible`) is left out)
                     pickables: Some({
                         use crate::picking::{Pickable, Shape};
                         state.read_prop_pick_meshes(&gear_db);
+                        let boxed = crate::prefs::get("BoundingBoxTargeting").is_none_or(|v| v != 0.0);
+                        let door_of = state.door_of();
+                        let posed: std::collections::HashMap<u32, Arc<crate::picking::PickMesh>> = match characters.as_mut() {
+                            Some(chars) => state
+                                .props
+                                .iter()
+                                .filter_map(|(&id, &(mesh, ..))| {
+                                    let time = prop_pose_time(&state, chars, &door_of, id, mesh)?;
+                                    Some((id, chars.prop_pick_at(mesh, time)?))
+                                })
+                                .collect(),
+                            None => Default::default(),
+                        };
+                        let own_sight = state.own_sight();
                         let size = |kind: u32| match kind {
                             0xc75b => (1.0, 2.6),
                             DOOR_TYPE => (1.0, 3.0),
@@ -14229,13 +14300,16 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                             let at = [p[0], p[2], p[1]];
                             let (radius, height) = size(kind);
                             let shape = match state.table_meshes.get(&(kind, id)) {
-                                Some((mesh, to_mesh)) => Shape::Mesh { mesh: mesh.clone(), to_mesh: *to_mesh },
-                                None => state.prop_pick_shape(id).unwrap_or(Shape::Post { feet: at, radius, height }),
+                                Some((mesh, to_mesh, key)) => Shape::Mesh { mesh: posed.get(key).unwrap_or(mesh).clone(), to_mesh: *to_mesh },
+                                None => match (posed.get(&id), state.props.get(&id).filter(|_| id < 0xfe00_0000)) {
+                                    (Some(mesh), Some(&(_, position, rotation))) => Shape::Mesh { mesh: mesh.clone(), to_mesh: crate::pick_to_mesh(position, rotation) },
+                                    _ => state.prop_pick_shape(id).unwrap_or(Shape::Post { feet: at, radius, height }),
+                                },
                             };
                             Pickable { kind, id, at, shape, own: false, class }
                         };
                         let body = |id: &u32, at: [f32; 3]| match bodies.get(id) {
-                            Some(b) => Shape::Body { to_mesh: crate::picking::invert(&b.place), lo: b.lo, hi: b.hi },
+                            Some((b, mesh)) => Shape::Body { to_mesh: crate::picking::invert(&b.place), lo: b.lo, hi: b.hi, mesh: Some(mesh.clone()), boxed },
                             None => {
                                 let (radius, height) = sizes.get(id).map_or((0.5, 1.9), |s| s.pick());
                                 Shape::Post { feet: at, radius, height }
@@ -14244,9 +14318,10 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         state
                             .objects
                             .iter()
+                            .filter(|(id, _)| crate::picking::item_visible(&state.item_sight(**id, table_templates.get(&(kind_of(id), **id)).copied().or_else(|| state.item_dynels.get(id).map(|d| d.1))), &own_sight))
                             .map(|(id, p)| thing(kind_of(id), *id, p, state.pointer_class(kind_of(id), *id, table_templates.get(&(kind_of(id), *id)).copied())))
                             // (a table dynel's `Can` its template's)
-                            .chain(state.table.iter().map(|&(kind, id, p, template, _)| thing(kind, id, &p, if kind == 0x9c52 || kind == 0x9c47 { crate::picking::Class::Nothing } else { crate::picking::Class::Thing { can: template_can(template) } })))
+                            .chain(state.table.iter().filter(|t| crate::picking::item_visible(&state.item_sight(t.1, Some(t.3)), &own_sight)).map(|&(kind, id, p, template, _)| thing(kind, id, &p, if kind == 0x9c52 || kind == 0x9c47 { crate::picking::Class::Nothing } else { crate::picking::Class::Thing { can: template_can(template) } })))
                             .chain(state.entities.iter().filter(|(id, _)| **id != own).map(|(id, (p, _))| {
                                 let at = [p[0], p[2], p[1]];
                                 Pickable { kind: kind_of(id), id: *id, at, shape: body(id, at), own: false, class: state.pointer_class(kind_of(id), *id, None) }
@@ -16738,6 +16813,51 @@ mod door_tests {
     /// the pad. As two posts of one size from the floor they were met together, the pad first, and a right click on the
     /// button used the pad (the user's SL mission, 2026-12-05: twelve uses of the pad, then a left click to the button).
     #[test]
+    fn an_open_doors_leaves_are_met_where_they_hang() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let mut chars = Characters::new(db.clone()).unwrap();
+        // (what a model is met by from the four sides: lines 20 m long through it, a quarter metre apart)
+        let met = |mesh: &crate::picking::PickMesh| -> Vec<Option<i32>> {
+            let mut out = Vec::new();
+            for side in 0..4 {
+                for up in 1..14 {
+                    for across in -16..17 {
+                        let (y, a) = (up as f32 * 0.25, across as f32 * 0.25 + 0.01);
+                        let (from, to) = match side {
+                            0 => ([-10.0, y, a], [10.0, y, a]),
+                            1 => ([10.0, y, a], [-10.0, y, a]),
+                            2 => ([a, y, -10.0], [a, y, 10.0]),
+                            _ => ([a, y, 10.0], [a, y, -10.0]),
+                        };
+                        out.push(mesh.hit(from, to).map(|d| (d * 20.0).round() as i32));
+                    }
+                }
+            }
+            out
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for playfield in [540, 545, 550, 551, 565, 566, 567, 585, 590, 600, 605, 610, 615, 620, 625, 630, 635, 640, 646, 647, 655, 665, 670, 687, 695, 696, 716, 717, 735, 760, 790, 791, 795, 800, 6010, 6553] {
+            for (_, (mesh, ..), door) in crate::static_props(&db, playfield) {
+                if door.is_none() || seen.len() >= 6 || seen.contains(&mesh) {
+                    continue;
+                }
+                let Some(length) = chars.prop_parts(mesh).filter(|(_, a)| a.iter().any(Option::is_some)).map(|(_, a)| a.iter().flatten().map(|a| a.length()).fold(0.0, f32::max)) else { continue };
+                seen.insert(mesh);
+                let (shut, open) = (chars.prop_pick_at(mesh, 0.0).unwrap(), chars.prop_pick_at(mesh, length).unwrap());
+                let (shut, open) = (met(&shut), met(&open));
+                let count = |m: &[Option<i32>]| m.iter().flatten().count();
+                eprintln!("playfield {playfield} door mesh {mesh}: {length:.2} s; met by {} lines shut, {} open, {} differ", count(&shut), count(&open), shut.iter().zip(&open).filter(|(a, b)| a != b).count());
+                assert!(count(&shut) > 0, "mesh {mesh} is met shut");
+                assert_ne!(shut, open, "mesh {mesh}: its leaves are met elsewhere when it is open");
+                // (the kept one is the same model again)
+                assert!(Arc::ptr_eq(&chars.prop_pick_at(mesh, 0.0).unwrap(), &chars.prop_pick_at(mesh, 0.0).unwrap()));
+            }
+        }
+        assert!(!seen.is_empty(), "no door with an animation in the playfields tried");
+    }
+
+    #[test]
     fn a_lifts_button_is_met_before_its_platform() {
         let Some(game) = std::env::var_os("MAO_GAME") else { return };
         let db = Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
@@ -18203,6 +18323,45 @@ mod movement_tests {
         let hovering = chars.parts(2, 1, MALE, movement_action(Mode::Fly, false, 0, false), None, 0.0, 0.0, 100.0, &[], &[], &[], None, None, None, false, None, None, None).unwrap();
         assert_eq!(chars.movement_keys.get(&2).map(|k| k.0), Some(Action::Hover));
         assert_ne!(lowest(&standing), lowest(&hovering));
+    }
+
+    /// A player's head is a mesh hung on its body: the mouse's line through it meets the character by the head's own
+    /// triangles, at once (the distance the original leaves at 0); through the chest it meets the body's box at its
+    /// distance; over the head nothing.
+    #[test]
+    fn a_players_head_is_met_as_a_mesh_of_its_own() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = std::sync::Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let mut chars = Characters::new(db).unwrap();
+        let parts = chars.parts(1, 1, mao_formats::appearance::MALE, None, None, 0.0, 0.0, 100.0, &[], &[], &[], None, None, None, false, None, None, None).unwrap();
+        let cat = chars.cat_parts.get(&1).copied().unwrap();
+        assert!(cat > 0 && cat < parts.len(), "the body's {cat} of {} parts", parts.len());
+        // (standing at the origin, Z up)
+        let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let caster = crate::blobshadow::Caster::new(&parts, &swap, false, cat);
+        assert!(!caster.worn.is_empty() && !caster.skin.is_empty());
+        let head = &caster.surface.positions[caster.worn[0].0.clone()];
+        let middle = [0, 1, 2].map(|k| head.iter().map(|p| p[k]).sum::<f32>() / head.len() as f32);
+        assert!((1.4..2.0).contains(&middle[2]), "the head's middle at {middle:?}");
+        let shape = |boxed: bool| crate::picking::Shape::Body {
+            to_mesh: crate::picking::invert(&caster.body.place),
+            lo: caster.body.lo,
+            hi: caster.body.hi,
+            mesh: Some(Arc::new(crate::picking::BodyMesh { surface: caster.surface.clone(), skin: caster.skin.clone(), worn: caster.worn.clone() })),
+            boxed,
+        };
+        let chest = [0.0, 0.0, (caster.body.lo[1] + caster.body.hi[1]) * 0.5];
+        let over = [middle[0], middle[1], caster.size.top + 0.3];
+        for (dx, dy) in [(5.0, 0.0), (-5.0, 0.0), (0.0, 5.0), (0.0, -5.0)] {
+            let through = |p: [f32; 3], boxed: bool| shape(boxed).hit([p[0] - dx, p[1] - dy, p[2]], [p[0] + dx, p[1] + dy, p[2]]);
+            assert_eq!(through(middle, true), Some(0.0), "the head from ({dx}, {dy})");
+            let at = through(chest, true).expect("the chest's box");
+            assert!((4.0..5.0).contains(&at), "the chest's box from ({dx}, {dy}) at {at}");
+            // (by its triangles the chest is no nearer than its box)
+            let exact = through(chest, false).expect("the chest's triangles");
+            assert!(exact >= at - 1e-3 && exact < 5.3, "the chest's skin from ({dx}, {dy}) at {exact}, the box at {at}");
+            assert_eq!(through(over, true), None, "over the head from ({dx}, {dy})");
+        }
     }
 
     /// `MAO_GAME`: a world character's body is the one FUN_100585bf asks for by its `Fatness` stat and robe flag (the

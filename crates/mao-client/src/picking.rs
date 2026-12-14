@@ -10,25 +10,34 @@
 //! 0x10019452) and those it meets are kept, nearest first ([`on_line`]). **One's own character is one of them like any
 //! other**, and is left out only in the first person.
 //!
-//! **The shapes** ([`Shape`]). A character is met by the box the posed vertices of its CAT mesh fill in the mesh's own
-//! axes (the option `BoundingBoxTargeting`, on by default: randy31's `RCATMesh` line test, [`ray_box`]; the triangles of
-//! the option's other setting are not ported). The body alone: the head, a helmet, shoulder pads, a backpack and what
-//! the hands hold are meshes of their own, outside the box (`blobshadow::Caster::new`). A built-in object is met by the triangles of its mesh that face the line
-//! ([`PickMesh::hit`], `VisualMesh_t::IsLineIntersecting`), at rest: an open door's leaves are where they hang closed.
-//! Anything whose mesh is not known here (an object the server announces that is not in the playfield's table) is
-//! still a [`Shape::Post`], the upright cylinder everything used to be.
+//! **The shapes** ([`Shape`]). A character (`VisualCATMesh_t::IsLineIntersecting`, DisplaySystem 0x10013a5c in the
+//! drop-in's reading) is tried first by the meshes hung on its body, each a mesh of its own met by its triangles: the
+//! head, a helmet, shoulder pads, a backpack, what the hands hold ([`BodyMesh::worn_hit`]). A hit there writes no
+//! distance, and the list's entry keeps the 0 it began with (FUN_1000fc2b), so **a character met by something it wears
+//! or holds is first on the line**, before anything nearer. Else the body: the box the posed vertices of its CAT mesh
+//! fill in the mesh's own axes (randy31's `RCATMesh` line test, [`ray_box`]), and with the option
+//! `BoundingBoxTargeting` off (it is on by default) the box and then the first triangle of the posed body that faces
+//! the line ([`BodyMesh::skin_hit`]). A built-in object is met by the triangles of its mesh that face the line
+//! ([`PickMesh::hit`], `VisualMesh_t::IsLineIntersecting`), each of its parts where its animation has it now
+//! ([`PickMesh::posed`]: the function takes every mesh under the frame by its world matrix, shown or not), so an open
+//! door's leaves are met where they hang open. Anything whose mesh is not known here is still a [`Shape::Post`], the
+//! upright cylinder everything used to be.
 //!
 //! **The clicks** ([`left_click`], [`right_click`], [`double_click`]; FUN_1002cfac on the button's release, FUN_1002ce31
 //! on its press). All of them act on what is under the pointer, [`Reference`], which keeps the last thing pointed at for
 //! half a second (`InputConfig_t::SetCurrentReference` 0x1001a191), and nothing happens over nothing.
 //!
-//! Not ported: a dynel's own visibility (`IsVisible`: a hidden character, a statel's owner and team rules), the
-//! character's held weapons and such as meshes of their own, and the pointer's shape over what it points at.
+//! **What is not there for the mouse** (`IsVisible`, the dynel's vtable +0x8c, asked before the shape). A character's
+//! is `n3VisualDynel_t`'s flag alone; an item's (`SimpleItem_t` and the classes on it: doors, chests, corpses, booths,
+//! machines) is [`item_visible`], by its owner, organization and side.
+//!
+//! Not ported: `n3VisualDynel_t`'s visibility flag itself (who clears it was not read), `Mine_t`'s rule (FUN_10085d03:
+//! a mine not yet shown is there only for its owner), and the camera mode (0x39) in which nothing is pointed at.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mao_formats::model::{Matrix, Model};
+use mao_formats::model::{Matrix, Model, Part};
 
 /// How far from the eye a dynel may stand to be tried (`n3Playfield_t::RunCameraSelectionCollChecks`' float 0x1003ce54).
 pub const GATHER: f32 = 200.0;
@@ -100,14 +109,54 @@ pub struct PickMesh {
     parts: Vec<MeshPart>,
 }
 
+/// Whether a line from `from` along `along` (its whole length, squared `long2`) may meet what a sphere holds, as
+/// `VisualMesh_t::IsLineIntersecting` asks before a mesh's triangles: the line passes within the radius, the centre's
+/// foot on it is no farther than the length and the radius, and the centre is not behind the start.
+fn sphere_ahead(from: V, along: V, long2: f32, centre: V, radius: f32) -> bool {
+    let relative = sub(from, centre);
+    let across = cross(relative, along);
+    if dot(across, across) / long2 > radius * radius {
+        return false;
+    }
+    let projection = scaled(along, dot(relative, along) / long2);
+    length(projection) < long2.sqrt() + radius && dot(projection, along) < 0.0
+}
+
+/// The first triangle, in the order given, that faces the line from `from` along `along` and that the line crosses at
+/// or before its end: how far along it, as a part of its length (randy31's mesh `IsRayIntersecting` asked for the first
+/// hit, and `RCATMesh`'s FUN for its triangles: the same test, with no lower bound, so a triangle behind the start
+/// counts).
+fn first_facing(from: V, along: V, triangles: impl Iterator<Item = [V; 3]>) -> Option<f32> {
+    for [a, b, c] in triangles {
+        let normal = cross(sub(b, a), sub(c, b));
+        let facing = dot(along, normal);
+        if facing >= 0.0 {
+            continue;
+        }
+        let t = dot(sub(a, from), normal) / facing;
+        let p = [from[0] + along[0] * t, from[1] + along[1] * t, from[2] + along[2] * t];
+        let first = cross(sub(b, a), sub(p, a));
+        if dot(first, cross(sub(c, b), sub(p, b))) < 0.0 || dot(cross(sub(a, c), sub(p, c)), first) < 0.0 || t.is_nan() || t > 1.0 {
+            continue;
+        }
+        return Some(t);
+    }
+    None
+}
+
 impl PickMesh {
     pub fn of(model: &Model) -> PickMesh {
-        let parts = model
-            .parts
-            .iter()
-            .filter(|p| !p.indices.is_empty())
-            .map(|part| {
-                let points: Vec<V> = part.vertices.iter().map(|v| transform(&part.world, v.position)).collect();
+        PickMesh::posed(model.parts.iter().map(|p| (p, p.world)))
+    }
+
+    /// Of parts each under a matrix of its own: an animated model's as its animation has them at a moment
+    /// (`Animated::world_at`), which is where `VisualMesh_t::IsLineIntersecting` finds them (each mesh under the frame
+    /// by its world matrix; the walk does not ask whether a mesh is shown).
+    pub fn posed<'a>(parts: impl Iterator<Item = (&'a Part, Matrix)>) -> PickMesh {
+        let parts = parts
+            .filter(|(p, _)| !p.indices.is_empty())
+            .map(|(part, world)| {
+                let points: Vec<V> = part.vertices.iter().map(|v| transform(&world, v.position)).collect();
                 let (centre, radius) = mao_formats::bounds::sphere(&points);
                 let triangles = part.indices.chunks_exact(3).filter_map(|t| Some([*points.get(t[0] as usize)?, *points.get(t[1] as usize)?, *points.get(t[2] as usize)?])).collect();
                 MeshPart { centre, radius, triangles }
@@ -126,34 +175,119 @@ impl PickMesh {
             return None;
         }
         for part in &self.parts {
-            let relative = sub(from, part.centre);
-            let across = cross(relative, along);
-            if dot(across, across) / long2 > part.radius * part.radius {
+            if !sphere_ahead(from, along, long2, part.centre, part.radius) {
                 continue;
             }
-            let reach = dot(relative, along);
-            let projection = scaled(along, reach / long2);
-            if length(projection) >= long2.sqrt() + part.radius || dot(projection, along) >= 0.0 {
-                continue;
-            }
-            for [a, b, c] in &part.triangles {
-                let (a, b, c) = (*a, *b, *c);
-                let normal = cross(sub(b, a), sub(c, b));
-                let facing = dot(along, normal);
-                if facing >= 0.0 {
-                    continue;
-                }
-                let t = dot(sub(a, from), normal) / facing;
-                let p = [from[0] + along[0] * t, from[1] + along[1] * t, from[2] + along[2] * t];
-                let first = cross(sub(b, a), sub(p, a));
-                if dot(first, cross(sub(c, b), sub(p, b))) < 0.0 || dot(cross(sub(a, c), sub(p, c)), first) < 0.0 || t.is_nan() || t > 1.0 {
-                    continue;
-                }
+            if let Some(t) = first_facing(from, along, part.triangles.iter().copied()) {
                 return Some(length(scaled(along, t)));
             }
         }
         None
     }
+}
+
+/// A character's posed meshes for the mouse: its whole drawn surface (world, Z up; `blobshadow::Caster::surface`, shared,
+/// not copied) and which of its triangles are the CAT mesh's and which each mesh's hung on the body
+/// (`blobshadow::Caster::skin` and `worn`).
+#[derive(Clone, Debug, Default)]
+pub struct BodyMesh {
+    pub surface: Arc<crate::blobshadow::Surface>,
+    pub skin: std::ops::Range<usize>,
+    pub worn: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
+}
+
+/// A point of this client's world (Z up) in the game's (Y up), whose handedness the triangles' facing is told in.
+fn game(p: V) -> V {
+    [p[0], p[2], p[1]]
+}
+
+impl BodyMesh {
+    /// The triangles of a range of the surface's indices, in the game's axes.
+    fn triangles(&self, indices: std::ops::Range<usize>) -> impl Iterator<Item = [V; 3]> + '_ {
+        let s = &*self.surface;
+        s.indices.get(indices).unwrap_or(&[]).chunks_exact(3).filter_map(move |t| Some([game(*s.positions.get(t[0] as usize)?), game(*s.positions.get(t[1] as usize)?), game(*s.positions.get(t[2] as usize)?)]))
+    }
+
+    /// `VisualCATMesh_t::IsLineIntersecting`'s first part: whether the line (world, Z up) meets one of the meshes hung on
+    /// the body, each tried as `VisualMesh_t::IsLineIntersecting` tries a mesh (its sphere, then its triangles that
+    /// face the line; no distance is asked for). The sphere is made of the posed vertices here, where the original has
+    /// the mesh's own.
+    pub fn worn_hit(&self, from: V, to: V) -> bool {
+        let (from, to) = (game(from), game(to));
+        let along = sub(to, from);
+        let long2 = dot(along, along);
+        if long2 == 0.0 {
+            return false;
+        }
+        self.worn.iter().any(|(vertices, indices)| {
+            let points: Vec<V> = self.surface.positions.get(vertices.clone()).unwrap_or(&[]).iter().map(|p| game(*p)).collect();
+            let (centre, radius) = mao_formats::bounds::sphere(&points);
+            sphere_ahead(from, along, long2, centre, radius) && first_facing(from, along, self.triangles(indices.clone())).is_some()
+        })
+    }
+
+    /// `RCATMesh`'s line test past its box, as it is asked with `BoundingBoxTargeting` off (randy31 FUN_10056599): the
+    /// first triangle of the posed body, list after list, that faces the line and that it crosses at or before its end;
+    /// how far along, as a part of the line's length. (The original passes over a list whose vertices' box the line
+    /// misses: no triangle of such a list can be crossed.)
+    pub fn skin_hit(&self, from: V, to: V) -> Option<f32> {
+        let (from, to) = (game(from), game(to));
+        first_facing(from, sub(to, from), self.triangles(self.skin.clone()))
+    }
+}
+
+/// What an item's `IsVisible` reads of it (Gamecode FUN_10088598): its `MoreFlags` (stat 177) and `OwnerInstance`
+/// (433), each None while the item has no such stat, its organization (5, `Clan`), its side (33) and its side on a
+/// battle station (668).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ItemSight {
+    pub more_flags: Option<i64>,
+    pub owner: Option<i64>,
+    pub clan: i64,
+    pub side: i64,
+    pub station_side: i64,
+}
+
+/// One's own facts the same check reads: the character's instance, organization, side and battle station side, and
+/// whether the playfield is a battle station (`n3Playfield_t::IsBattleStation`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OwnSight {
+    pub instance: i64,
+    pub clan: i64,
+    pub side: i64,
+    pub station_side: i64,
+    pub battle_station: bool,
+}
+
+/// `IsVisible` of `SimpleItem_t` and the classes on it (Gamecode FUN_10088598, the vtable's +0x8c of `Door_t`,
+/// `Chest_t`, `Corpse_t`, `VendingMachine_t`, `QuestBooth_t`, `WeaponItem_t` ...), which the mouse's list asks before
+/// the shape (FUN_10020a3c): whether the item is there for this player. An item with both `OwnerInstance` and
+/// `MoreFlags` is, by the flags: 0x40 its owner's alone (an owner of 0 is anyone), 0x80 its organization's alone (0
+/// anyone), 0x100 its side's alone (a side of 0 anyone; on a battle station the station's sides, and 0 is a side like
+/// another). **The function keeps the flags and each value it reads in one place**: after the owner's instance has
+/// been read (not 0, and one's own) the next two bits are tested in that number, and after the organization's the
+/// last in that; so an item of flag 0x40 with an owner is its organization's alone only when the owner's instance has
+/// bit 0x80. Ported as it is. No item template has `OwnerInstance`: it is the server's to give, and 18 templates have
+/// one of the flags (16 battle station mines 0x100, two alien items 0x40; `statmask`, an example in mao-formats).
+pub fn item_visible(item: &ItemSight, own: &OwnSight) -> bool {
+    let (Some(flags), Some(owner)) = (item.more_flags, item.owner) else { return true };
+    let mut word = flags;
+    if word & 0x40 != 0 {
+        word = owner;
+        if word != 0 && word != own.instance {
+            return false;
+        }
+    }
+    if word & 0x80 != 0 {
+        word = item.clan;
+        if word != 0 && word != own.clan {
+            return false;
+        }
+    }
+    if word & 0x100 != 0 {
+        return if own.battle_station { item.station_side == own.station_side } else { item.side == 0 || item.side == own.side };
+    }
+    true
 }
 
 /// randy31's FUN for `RCATMesh`'s bounds (`catmesh.rs` `ray_box`): where a line from `from` along the unit `along` enters
@@ -225,7 +359,9 @@ fn post_hit(from: V, along: V, feet: V, r: f32, h: f32) -> Option<f32> {
 /// What the line is tried against (see the module's text). The matrices take the world (Z up) into the shape's own space.
 #[derive(Clone, Debug)]
 pub enum Shape {
-    Body { to_mesh: Matrix, lo: V, hi: V },
+    /// A character: its box in the mesh's own axes; its posed meshes where they are known (`mesh`); `boxed` the option
+    /// `BoundingBoxTargeting`.
+    Body { to_mesh: Matrix, lo: V, hi: V, mesh: Option<Arc<BodyMesh>>, boxed: bool },
     Mesh { mesh: Arc<PickMesh>, to_mesh: Matrix },
     Post { feet: V, radius: f32, height: f32 },
 }
@@ -235,7 +371,11 @@ impl Shape {
     /// numbers are.
     pub fn hit(&self, from: V, to: V) -> Option<f32> {
         match self {
-            Shape::Body { to_mesh, lo, hi } => {
+            Shape::Body { to_mesh, lo, hi, mesh, boxed } => {
+                // (what it wears or holds: no distance is written, and the list's 0 stays)
+                if mesh.as_ref().is_some_and(|m| m.worn_hit(from, to)) {
+                    return Some(0.0);
+                }
                 let (a, b) = (transform(to_mesh, from), transform(to_mesh, to));
                 let d = sub(b, a);
                 let long = length(d);
@@ -244,7 +384,13 @@ impl Shape {
                 }
                 let entry = ray_box(a, scaled(d, 1.0 / long), *lo, *hi)?;
                 let at = length(sub(a, entry));
-                (long >= at).then_some(at)
+                if long < at {
+                    return None;
+                }
+                match mesh {
+                    Some(m) if !*boxed => m.skin_hit(from, to).map(|t| t * long),
+                    _ => Some(at),
+                }
             }
             Shape::Mesh { mesh, to_mesh } => mesh.hit(transform(to_mesh, from), transform(to_mesh, to)),
             Shape::Post { feet, radius, height } => {
@@ -460,7 +606,7 @@ mod tests {
     fn a_body_is_met_by_its_box_as_it_is_turned() {
         // (a body 2 wide along its own x, 0.5 deep, 2 tall, standing at (10, 0) and turned a quarter: its x along the world's y)
         let place: Matrix = [0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0, 0.0, 0.0, 1.0];
-        let shape = Shape::Body { to_mesh: invert(&place), lo: [-1.0, -0.25, 0.0], hi: [1.0, 0.25, 2.0] };
+        let shape = Shape::Body { to_mesh: invert(&place), lo: [-1.0, -0.25, 0.0], hi: [1.0, 0.25, 2.0], mesh: None, boxed: true };
         // from the west it is 0.25 deep, so met at 9.75; and it is wide along y
         assert!((shape.hit([0.0, 0.8, 1.0], [20.0, 0.8, 1.0]).unwrap() - 9.75).abs() < 1e-3);
         assert!(shape.hit([0.0, 1.2, 1.0], [20.0, 1.2, 1.0]).is_none());
@@ -590,5 +736,104 @@ mod tests {
         let at = |ms: u64| t + Duration::from_millis(ms);
         let mut p = Pointer::default();
         assert!(p.due(at(0)) && !p.due(at(60)) && p.due(at(120)) && !p.due(at(180)) && p.due(at(240)));
+    }
+
+    /// A body standing at the origin, 1 wide and deep and 2 tall, its box in the world's axes; its surface (world, Z up)
+    /// one triangle of its own inside the box, facing west, and one hung beside it at 2 to 3 north, 3 east, facing west.
+    fn armed(boxed: bool) -> Shape {
+        let positions = vec![[0.0, -0.4, 0.2], [0.0, 0.4, 0.2], [0.0, -0.4, 1.2], [3.0, 2.0, 0.0], [3.0, 3.0, 0.0], [3.0, 2.0, 1.0]];
+        let surface = crate::blobshadow::Surface { positions, normals: Vec::new(), uvs: Vec::new(), indices: vec![0, 1, 2, 3, 4, 5] };
+        let mesh = BodyMesh { surface: Arc::new(surface), skin: 0..3, worn: vec![(3..6, 3..6)] };
+        Shape::Body { to_mesh: mao_formats::model::IDENTITY, lo: [-0.5, -0.5, 0.0], hi: [0.5, 0.5, 2.0], mesh: Some(Arc::new(mesh)), boxed }
+    }
+
+    /// What a character holds is a mesh of its own, met by its triangles that face the line, outside the body's box; and
+    /// a character met by it is first on the line, before a thing that stands nearer (the original writes no distance
+    /// for such a hit, and the list's entry keeps its 0).
+    #[test]
+    fn a_character_is_met_by_what_it_holds_and_is_then_first() {
+        let shape = armed(true);
+        // (through the held triangle, past the box)
+        assert_eq!(shape.hit([-10.0, 2.2, 0.2], [10.0, 2.2, 0.2]), Some(0.0));
+        // (from behind it does not face the line; beside it; short of it)
+        assert_eq!(shape.hit([10.0, 2.2, 0.2], [-10.0, 2.2, 0.2]), None);
+        assert_eq!(shape.hit([-10.0, 2.9, 0.9], [10.0, 2.9, 0.9]), None);
+        assert_eq!(shape.hit([-10.0, 2.2, 0.2], [2.0, 2.2, 0.2]), None);
+        // (the body's box as before)
+        assert!((shape.hit([-10.0, 0.3, 1.8], [10.0, 0.3, 1.8]).unwrap() - 9.5).abs() < 1e-4);
+        let things = [post((1, 1), -5.0, 2.2, 0.5, 2.0, false), Pickable { kind: 2, id: 2, at: [0.0; 3], shape, own: false, class: Class::default() }];
+        assert_eq!(on_line(&things, [-10.0, 2.2, 0.2], [10.0, 2.2, 0.2], false), [(2, 2), (1, 1)]);
+        // (by its box it is where it stands: behind the post)
+        assert_eq!(on_line(&things, [-10.0, 0.3, 1.8], [10.0, 0.3, 1.8], false), [(2, 2)]);
+        let things = [post((1, 1), -5.0, 0.3, 0.5, 2.0, false), things[1].clone()];
+        assert_eq!(on_line(&things, [-10.0, 0.3, 1.5], [10.0, 0.3, 1.5], false), [(1, 1), (2, 2)]);
+    }
+
+    /// With `BoundingBoxTargeting` off the box is not enough: the line must cross a triangle of the posed body that
+    /// faces it, and the distance is to that triangle.
+    #[test]
+    fn a_body_is_met_by_its_triangles_when_the_box_option_is_off() {
+        let (boxed, exact) = (armed(true), armed(false));
+        // (through the body's triangle: the box's side at 9.5, the triangle at 10)
+        assert!((boxed.hit([-10.0, -0.2, 0.5], [10.0, -0.2, 0.5]).unwrap() - 9.5).abs() < 1e-4);
+        assert!((exact.hit([-10.0, -0.2, 0.5], [10.0, -0.2, 0.5]).unwrap() - 10.0).abs() < 1e-4);
+        // (through the box past the triangle; and from behind it)
+        assert!(boxed.hit([-10.0, 0.3, 1.8], [10.0, 0.3, 1.8]).is_some());
+        assert_eq!(exact.hit([-10.0, 0.3, 1.8], [10.0, 0.3, 1.8]), None);
+        assert_eq!(exact.hit([10.0, -0.2, 0.5], [-10.0, -0.2, 0.5]), None);
+        // (outside the box nothing of the body is asked)
+        assert_eq!(exact.hit([-10.0, -0.2, 2.5], [10.0, -0.2, 2.5]), None);
+    }
+
+    /// A model's part is met where its animation has it: a door's leaf swung away is not met where it hangs shut.
+    #[test]
+    fn a_moving_part_is_met_where_it_is() {
+        let vertex = |position: [f32; 3]| mao_formats::model::Vertex { position, ..Default::default() };
+        // (the mesh's own axes: a triangle in the plane x = 0 that faces the line coming along x)
+        let leaf = Part { name: "leaf".into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex([0.0, 0.0, 0.0]), vertex([0.0, 0.0, 1.0]), vertex([0.0, 1.0, 0.0])], indices: vec![0, 1, 2], material: Default::default() };
+        let (from, to) = ([-10.0, 0.2, 0.2], [10.0, 0.2, 0.2]);
+        let shut = PickMesh::posed([(&leaf, leaf.world)].into_iter());
+        assert!((shut.hit(from, to).unwrap() - 10.0).abs() < 1e-4);
+        // (moved 5 along the line; moved 3 aside)
+        let mut along = mao_formats::model::IDENTITY;
+        along[12] = 5.0;
+        assert!((PickMesh::posed([(&leaf, along)].into_iter()).hit(from, to).unwrap() - 15.0).abs() < 1e-4);
+        let mut aside = mao_formats::model::IDENTITY;
+        aside[13] = 3.0;
+        assert_eq!(PickMesh::posed([(&leaf, aside)].into_iter()).hit(from, to), None);
+        // (a model at rest is its parts under their own matrices)
+        let model = Model { parts: vec![Part { world: along, ..leaf.clone() }], ..Default::default() };
+        assert!((PickMesh::of(&model).hit(from, to).unwrap() - 15.0).abs() < 1e-4);
+    }
+
+    /// An item is there for the mouse by its owner, organization and side (`SimpleItem_t`'s `IsVisible`), with the
+    /// original's own slip: the flags' place is taken by each value read.
+    #[test]
+    fn an_item_is_there_for_its_owner_organization_or_side() {
+        let own = OwnSight { instance: 7, clan: 60, side: 2, station_side: 1, battle_station: false };
+        let item = |more_flags: i64, owner: i64| ItemSight { more_flags: Some(more_flags), owner: Some(owner), clan: 50, side: 1, station_side: 1 };
+        // (without both stats it is there for everyone)
+        assert!(item_visible(&ItemSight::default(), &own));
+        assert!(item_visible(&ItemSight { owner: None, ..item(0x1c0, 9) }, &own));
+        assert!(item_visible(&ItemSight { more_flags: None, ..item(0x1c0, 9) }, &own));
+        // (the owner's alone; an owner of 0 is anyone)
+        assert!(item_visible(&item(0x40, 7), &own) && !item_visible(&item(0x40, 9), &own) && item_visible(&item(0x40, 0), &own));
+        // (the organization's alone, 0 anyone)
+        assert!(!item_visible(&item(0x80, 9), &own));
+        assert!(item_visible(&ItemSight { clan: 60, ..item(0x80, 9) }, &own) && item_visible(&ItemSight { clan: 0, ..item(0x80, 9) }, &own));
+        // (the side's alone, 0 anyone; on a battle station the station's sides)
+        assert!(!item_visible(&item(0x100, 9), &own));
+        assert!(item_visible(&ItemSight { side: 2, ..item(0x100, 9) }, &own) && item_visible(&ItemSight { side: 0, ..item(0x100, 9) }, &own));
+        assert!(item_visible(&item(0x100, 9), &OwnSight { battle_station: true, ..own }));
+        assert!(!item_visible(&ItemSight { station_side: 0, ..item(0x100, 9) }, &OwnSight { battle_station: true, ..own }));
+        // (the slip: with 0x40 and an owner, the organization's bit is the owner's instance's, not the flags')
+        assert!(item_visible(&item(0x40 | 0x80, 7), &own), "7 has no bit 0x80: the organization is not asked");
+        let marked = OwnSight { instance: 0x87, ..own };
+        assert!(!item_visible(&item(0x40, 0x87), &marked), "0x87 has bit 0x80: the organization is asked, and differs");
+        assert!(item_visible(&ItemSight { clan: 60, ..item(0x40, 0x87) }, &marked));
+        // (and after the organization's number the side's bit is that number's: 60 has none, 0x160 has)
+        assert!(item_visible(&ItemSight { clan: 60, ..item(0x80 | 0x100, 9) }, &own));
+        let guild = OwnSight { clan: 0x160, ..own };
+        assert!(!item_visible(&ItemSight { clan: 0x160, ..item(0x80, 9) }, &guild));
     }
 }

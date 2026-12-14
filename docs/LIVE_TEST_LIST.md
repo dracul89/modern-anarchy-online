@@ -2152,7 +2152,7 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 
 - [ ] Stand close in front of a Shadowlands portal statue (a garden's "Passage to ...", a Statue of Transit) with the camera behind you, and right click the statue just over your own shoulder: the first click uses the statue (the game log's `click (right): on the line [...]` has the statue, not your own id, first)
 - [ ] The same with a rifle or a big weapon in your hands and with a backpack or shoulder pads on: the weapon and the pads are not clicked as you
-- [ ] Click your own body (the chest, the legs): it is still taken as you; your head and helmet are not (as in the original)
+- [ ] Click your own body (the chest, the legs): it is still taken as you (your head, helmet, pads, backpack and weapon too since 2026-12-14, each by its own shape: see "The mouse in the world: worn meshes, door leaves")
 - [ ] Other players and monsters are still easy to click by the body
 
 ## Shadowlands dungeon doors (2026-12-06)
@@ -2199,6 +2199,18 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **1** Game's own skin: a left wing button's menu opens to the right of the wing, a right wing button's to the left, a little above the button, and an entry's menu goes on to the same side
 - [ ] **1** No fold button at the rollup dock; Options, control center page: Show Left Wing / Show Right Wing (AOU: Left Wing Dock / Right Wing Dock) hide and show each wing, kept after a restart
 - [ ] **1** The rollup column is wider (240 px) and stays over a free window dragged across it or clicked while under it; menus and tooltips still show over the column
+
+## The mouse in the world: worn meshes, door leaves (2026-12-14)
+
+- [ ] **1** Point at another player's or a monster's head, helmet, backpack, shoulder pad or held weapon where it sticks out past the body: the pointer changes and a click selects the character (before, only the body's box did)
+- [ ] **1** Point at the air beside a character's weapon or between its head and shoulder: nothing is under the pointer (the shapes are the meshes' own, not a box round them)
+- [ ] **1** With the camera behind you, click a monster on pixels where your own head, backpack or weapon covers it: you are selected (as in the original, a character met by something it wears is first); click it beside your own model: the monster
+- [ ] **1** Right click a statue or terminal past your own shoulder on pixels that show the statue: it is used, as since 2026-12-06
+- [ ] **1** Open a door (a city shop's, a mission's) and point through the doorway at someone inside: the character is under the pointer, not the door; point at the open leaf where it now hangs: the door
+- [ ] **2** While a door swings, its leaf is under the pointer where it is drawn
+- [ ] **2** A shop terminal, a mission booth, a lift button: clicked as before
+- [ ] **3** Untick "Use bounding boxes for targeting" in the options (or `/setoption BoundingBoxTargeting 0`), then point just beside a character's legs or under its arm, inside its box: nothing is under the pointer; on its body: the character. Tick it again
+- [ ] **3** With many characters in view (a city), the frame rate is as before
 
 ## Windows that keep to their cells (2026-12-12)
 

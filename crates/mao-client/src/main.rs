@@ -751,8 +751,9 @@ pub(crate) fn table_dynels(db: &ResourceDatabase, playfield: u32) -> Vec<(u32, u
 
 /// The meshes of the playfield's built-in objects for the mouse, by the object's kind and instance: the mesh and what
 /// takes the world (Z up) into the mesh's own space (`picking::Shape::Mesh`; the original casts the mouse's line against
-/// the dynel's mesh, `VisualMesh_t::IsLineIntersecting`). Each mesh is read once.
-pub(crate) fn table_pick_meshes(db: &ResourceDatabase, playfield: u32) -> std::collections::HashMap<(u32, u32), (std::sync::Arc<picking::PickMesh>, mao_formats::model::Matrix)> {
+/// the dynel's mesh, `VisualMesh_t::IsLineIntersecting`), and the key it is drawn by among the props, by which a moving
+/// one's pose is found. Each mesh is read once.
+pub(crate) fn table_pick_meshes(db: &ResourceDatabase, playfield: u32) -> std::collections::HashMap<(u32, u32), (std::sync::Arc<picking::PickMesh>, mao_formats::model::Matrix, u32)> {
     let Some(object) = db.get(Id { kind: mao_formats::dynels::KIND, instance: playfield }).ok().flatten() else { return Default::default() };
     let records = mao_formats::dynels::parse(&object);
     let mut read: std::collections::HashMap<u32, Option<std::sync::Arc<picking::PickMesh>>> = std::collections::HashMap::new();
@@ -761,7 +762,7 @@ pub(crate) fn table_pick_meshes(db: &ResourceDatabase, playfield: u32) -> std::c
         .filter_map(|(key, (mesh, position, rotation), _)| {
             let d = records.get((key & 0x00ff_ffff) as usize)?;
             let shape = read.entry(mesh).or_insert_with(|| pick_mesh(db, mesh)).clone()?;
-            Some(((d.kind, d.instance), (shape, pick_to_mesh(position, rotation))))
+            Some(((d.kind, d.instance), (shape, pick_to_mesh(position, rotation), key)))
         })
         .collect()
 }
@@ -3151,12 +3152,12 @@ mod warp_stone_tests {
         let Some(game) = std::env::var_os("MAO_GAME") else { return };
         let db = mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
         let meshes = crate::table_pick_meshes(&db, 6010);
-        let (controller, _) = &meshes[&(0xc418, 0xc000_177a)];
+        let (controller, ..) = &meshes[&(0xc418, 0xc000_177a)];
         for (x, z) in [(40.0, 0.5), (-40.0, 0.5), (0.5, 40.0), (0.5, -40.0)] {
             let near = (1..26).filter_map(|y| controller.hit([x, y as f32, z], [-x, y as f32, -z])).fold(f32::MAX, f32::min);
             assert!((29.0..39.9).contains(&near), "from ({x}, {z}): {near}");
         }
-        let (machine, _) = &meshes[&(0xc73d, 0xc001_177a)];
+        let (machine, ..) = &meshes[&(0xc73d, 0xc001_177a)];
         let near = (1..8).filter_map(|y| machine.hit([5.0, y as f32 * 0.5, 0.1], [-5.0, y as f32 * 0.5, 0.1])).fold(f32::MAX, f32::min);
         assert!((3.9..5.0).contains(&near), "{near}");
         assert!(machine.hit([5.0, 6.0, 0.1], [-5.0, 6.0, 0.1]).is_none());
