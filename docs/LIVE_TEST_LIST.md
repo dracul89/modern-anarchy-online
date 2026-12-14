@@ -2273,3 +2273,15 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **1** With an NPC selected that fights a player: the target-of-target button selects that player (it did not before)
 - [ ] **1** Use a shield disabler outside a land control district: the War menu's check line for the shield is the game's own text
 - [ ] **1** See a tower destroyed: its wreck fades in where it stood, sunk in the ground, stays 20 seconds (a controller's five minutes) after the tower is gone, and fades out; the log has the cast of "Destruction 1" to "4" (programs 202509–202512) on the tower
+
+## Item tips: what is missing (2026-12-14)
+
+- [ ] **1** Rest the pointer on an item in the backpack that you cannot wear yet (armour or an implant above your skills): under the requirements the tip has "Missing to wear:" and a red line for each requirement you do not meet, with your own value as the Skills window shows it and how many points short
+- [ ] **1** The same on a weapon, a belt or an NCU memory you cannot wield: "Missing to wield:"; on a nano crystal you cannot upload: "Missing to use:"
+- [ ] **1** An item you can wear and use: the tip is as before, no "Missing" lines
+- [ ] **1** Try to put on an item the tip calls short: the game refuses it, and for the same skills; one the tip does not call short goes on (a wrong line here means a bonus the client does not count: compare the tip's number with the Skills window's)
+- [ ] **2** Raise the skill (or run the buff) until the tip's line goes: the item then goes on
+- [ ] **2** An item for another profession, breed or side: the line names it ("Doctor", "Opifex") without numbers
+- [ ] **2** The tips of items in a bag, in a corpse, in the bank and on another player (the inspect window) have the lines too, judged of your own character
+- [ ] **3** Untick "An item's tip names what you are short of to wear, wield or use it" in the options' Interface part: the lines are gone at once; the setting is kept over a restart
+- [ ] **3** Shift-click an item: the info window's page has no "Missing" lines

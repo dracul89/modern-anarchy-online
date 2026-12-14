@@ -226,6 +226,32 @@ impl Ctx<'_> {
         super::criteria::use_by(&self.actions).map_or(String::new(), |r| section(&text("Requirements"), &r, 0))
     }
 
+    /// **This client's own**, in a tip only (`missing.rs`; the `missing_in_tips` setting): what the reader is short of
+    /// to put the item on (the wield requirements, action 8, for an item of the weapons' page, class 1, and the wear
+    /// requirements, action 6, for the others, as the item's own check picks them: Gamecode FUN_100498ed) and to use
+    /// it (action 3, FUN_10081767), each requirement that fails on a line with the reader's own value.
+    fn missing(&self) -> String {
+        if !crate::missing::enabled() {
+            return String::new();
+        }
+        crate::gear::with_reader_perks(|perks| {
+            let reader = crate::missing::Reader { stats: self.player, perks };
+            if !reader.known() {
+                return String::new();
+            }
+            let equip = if self.stat(76) == Some(1) { (8, "Missing to wield:") } else { (6, "Missing to wear:") };
+            let mut out = String::new();
+            for (kind, label) in [equip, (3, "Missing to use:")] {
+                let Some(action) = self.actions.iter().find(|a| a.kind == kind) else { continue };
+                let lines = crate::missing::lines(&crate::missing::missing(&action.criteria, crate::missing::READER, &reader));
+                if !lines.is_empty() {
+                    out += &format!("<div indent=wrapped><font color=CCInfoHeader>{label}<br></font><font color=CCRed>  {}\n</font></div>", lines.join("\n  "));
+                }
+            }
+            out
+        })
+    }
+
     /// FUN_10033255: the locations.
     fn location(&self) -> String {
         let base = match self.stat(76) {
@@ -734,18 +760,18 @@ impl Ctx<'_> {
         let parts: Vec<String> = if c.stat(76) == Some(1) {
             // (FUN_1003732c: the header and the description not in a tip)
             vec![
-                unless_tip(c.header()), c.flags(), c.temporary(), c.pvp(), c.ammo(), c.rarity(), c.price(), c.requirements(), c.ammo_type(), c.damage(), c.dps(), c.speed(),
+                unless_tip(c.header()), c.flags(), c.temporary(), c.pvp(), c.ammo(), c.rarity(), c.price(), c.requirements(), if tip { c.missing() } else { String::new() }, c.ammo_type(), c.damage(), c.dps(), c.speed(),
                 c.equip_delay(), c.initiative(), c.location(), c.range(), c.dual_wield(), c.specials(), c.max_beneficial(),
                 c.skills(12, "AtkSkills"), c.skills(13, "DefSkills"), c.modifiers(tip), c.skill_to_use(), c.damage_type(), unless_tip(c.description()),
             ]
         } else if c.stat(76) == Some(2) {
             // (armour FUN_1003826b: no charges, the skills it is used with after the modifiers; "Fabric" only in a
             // debug input mode; the header and the description not in a tip)
-            vec![unless_tip(c.header()), c.flags(), c.temporary(), c.pvp(), c.rarity(), c.price(), c.fixture(), c.requirements(), c.location(), c.modifiers(tip), c.skill_to_use(), unless_tip(c.description())]
+            vec![unless_tip(c.header()), c.flags(), c.temporary(), c.pvp(), c.rarity(), c.price(), c.fixture(), c.requirements(), if tip { c.missing() } else { String::new() }, c.location(), c.modifiers(tip), c.skill_to_use(), unless_tip(c.description())]
         } else if matches!(c.stat(76), Some(3) | Some(5)) {
             // (implants FUN_10038586: as armour's, but in a tip without the header, the requirements and the skills to
             // use; the description is there)
-            vec![unless_tip(c.header()), c.flags(), c.temporary(), c.pvp(), c.rarity(), c.price(), unless_tip(c.requirements()), c.location(), c.modifiers(tip), unless_tip(c.skill_to_use()), c.description()]
+            vec![unless_tip(c.header()), c.flags(), c.temporary(), c.pvp(), c.rarity(), c.price(), unless_tip(c.requirements()), if tip { c.missing() } else { String::new() }, c.location(), c.modifiers(tip), unless_tip(c.skill_to_use()), c.description()]
         } else {
             // (FUN_1003882b: the shop's price and the fixture after the rarity, the insurance cost before the modifiers;
             // after them a building's upkeep and size, the vicinity and personal modifier lists (24, 25, 26: FUN_10032f25,
@@ -754,7 +780,7 @@ impl Ctx<'_> {
             // keeps; a crystal ends with its formula's nano page)
             let crystal = c.crystal_nano();
             vec![
-                unless_tip(c.header()), c.flags(), c.temporary(), c.pvp(), c.rarity(), c.price(), c.fixture(), unless_tip(c.requirements()), c.location(),
+                unless_tip(c.header()), c.flags(), c.temporary(), c.pvp(), c.rarity(), c.price(), c.fixture(), unless_tip(c.requirements()), if tip { c.missing() } else { String::new() }, c.location(),
                 c.insurance(), c.modifiers(tip), c.building(), c.modifier_list(24, "VicinityFriendModifier"), c.modifier_list(25, "VicinityHostileModifier"),
                 c.modifier_list(26, "PersonalModifier"), c.tower(), unless_tip(c.skill_to_use()), c.charges(),
                 if tip && crystal.is_none() { String::new() } else { c.description() },
@@ -852,6 +878,41 @@ mod tests {
         for name in ["DangerLevel", "KillingNoDanger", "KillingEasy", "KillingProbable", "KillingMaybyPossible", "KillingHard", "KillingAlmostImpossible", "KillingImpossible", "AttackOnSight", "Alignment"] {
             assert!(!text(name).is_empty(), "{name}");
         }
+    }
+
+    /// `MAO_GAME`: a tip names what its reader is short of to wear a real piece of armour, with the reader's own value
+    /// and the shortfall, and nothing once the reader has it; the info view's page never has the lines.
+    #[test]
+    fn a_tip_names_what_is_missing_to_wear_a_real_item() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        crate::theme::set_game_dir(&game.to_string_lossy());
+        let db = ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        // (armour whose wear requirements are plain "from" comparisons joined by "and")
+        let found = (246_000..250_000).find_map(|id| {
+            let it = Item::parse(&db.get(Id { kind: item::TEMPLATE, instance: id }).ok().flatten()?)?;
+            let entry = mao_net::inventory::Entry { slot: 0, flags: 0, count: 1, container: (0, 0), low_id: id, high_id: id, quality: 1, extra: 0 };
+            let actions = crate::derived::actions(&db, &entry);
+            let wear = actions.iter().find(|a| a.kind == 6)?;
+            let plain = wear.criteria.iter().all(|c| (c.2 == 2 && super::super::criteria::plain(c)) || (c.0 == 0 && c.2 == 4));
+            (it.stat(76) == Some(2) && plain && wear.criteria.iter().filter(|c| c.2 == 2).count() >= 2).then(|| (id, wear.criteria.clone()))
+        });
+        let (id, criteria) = found.expect("armour with two plain wear requirements");
+        let asked: Vec<(u32, i64)> = criteria.iter().filter(|c| c.2 == 2).map(|c| (c.0, i64::from(c.1) + 1)).collect();
+        // (a reader five short of the first and at the others)
+        let mut stats: BTreeMap<u32, i64> = (16..=21).map(|a| (a, 6)).collect();
+        stats.extend(asked.iter().copied());
+        stats.insert(asked[0].0, asked[0].1 - 5);
+        let (_, tip) = item_tip(&db, id, id, 1, &stats).unwrap();
+        println!("{id}: {criteria:?}\n{tip}");
+        let line = format!("{} (you have {}, 5 short)\n", super::super::criteria::convert(&criteria.iter().copied().find(|c| c.2 == 2).unwrap()).trim(), asked[0].1 - 5);
+        assert!(tip.contains("<font color=CCInfoHeader>Missing to wear:<br></font><font color=CCRed>") && tip.contains(&line), "{line}");
+        assert_eq!(tip.matches(" short)").count(), 1);
+        assert!(!item_page(&db, id, id, 1, &stats).unwrap().contains("Missing to wear"));
+        // (met: the tip is the original's)
+        stats.insert(asked[0].0, asked[0].1);
+        assert!(!item_tip(&db, id, id, 1, &stats).unwrap().1.contains("Missing to"));
+        // (a reader whose stats have not come is told nothing)
+        assert!(!item_tip(&db, id, id, 1, &BTreeMap::from([(54, 1)])).unwrap().1.contains("Missing to"));
     }
 
     /// `MAO_GAME`: a page of a wearable item with requirements is built (`MAO_ITEM=<low>/<high>/<ql>` prints that item's

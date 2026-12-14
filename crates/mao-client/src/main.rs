@@ -66,6 +66,7 @@ mod dropitem;
 mod picking;
 mod bareskin;
 mod meshswap;
+mod missing;
 mod confetti;
 mod motes;
 mod footprints;
