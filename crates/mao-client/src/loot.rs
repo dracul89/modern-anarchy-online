@@ -423,6 +423,9 @@ pub struct LootWindow {
     /// auto arranged, each item at the cell it was put in), once read from what is kept.
     list: Option<bool>,
     grid_sort: Option<Option<(i32, i32)>>,
+    /// This client's "Join stacks" in one's own backpack (`tidy.rs`), while it runs, and what it has to say in the chat.
+    joiner: crate::tidy::Joiner,
+    pub told: Vec<String>,
     /// The columns' widths and the list's sort, kept (`listview_config`).
     keeper: crate::gui::multilist::Keeper,
     /// The window menu that is up: its entries' keys, by their places through the sub-menu.
@@ -543,6 +546,9 @@ pub fn arrange_menu(sort: Option<(i32, i32)>, kind: Arrange) -> (Vec<String>, Ve
         keys.push(format!("by:{id}"));
         entries.push(Entry::marked(if id == 0 { "Unsorted".to_string() } else { format!("By {label}") }, true, sort.is_some_and(|s| s.0 == id)));
     }
+    // (this client's own order after the columns': by the items' kind, `tidy.rs`)
+    keys.push(format!("by:{}", crate::tidy::KIND_COLUMN));
+    entries.push(Entry::marked("By Kind", true, sort.is_some_and(|s| s.0 == crate::tidy::KIND_COLUMN)));
     keys.extend([String::new(), "ascending".to_string()]);
     entries.extend([Entry::separator(), Entry::marked("Sort Ascending", sort.is_some_and(|s| s.0 != 0), sort.is_none_or(|s| s.1 == 0))]);
     (keys, entries)
@@ -725,6 +731,8 @@ impl LootWindow {
                         (1, i.name.to_lowercase()),
                         (2, format!("{:010}", i.count.max(1))),
                         (4, format!("{:010}", i.quality)),
+                        // (this client's order "By Kind", `tidy.rs`)
+                        (crate::tidy::KIND_COLUMN, crate::tidy::kind_key(i.kind, &i.name, i.quality)),
                     ],
                     pos: shown.3,
                     left: None,
@@ -1148,6 +1156,9 @@ impl LootWindow {
             if view.own {
                 keys.push(vec!["rename".to_string()]);
                 entries.push(Entry::text(text("Rename", "Rename"), true));
+                // (this client's own "Join stacks" in one's own backpack, `tidy.rs`)
+                keys.push(vec!["joinstacks".to_string()]);
+                entries.push(Entry::text("Join stacks".to_string(), !self.joiner.active()));
             }
             // (this client's own entries in the bank's menu, "Find" and "Bank rules": `itemfind.rs`, `bankrules.rs`)
             if view.identity.0 == BANK {
@@ -1172,6 +1183,7 @@ impl LootWindow {
         {
             match chosen.as_str() {
                 "rename" => self.renaming = Some(title.clone()),
+                "joinstacks" => self.joiner.start(),
                 "find" => self.find.toggle(),
                 "bankrules" => crate::bankrules::ask_open(),
                 "close" => crate::chrome::close_next(&name),
@@ -1229,6 +1241,17 @@ impl LootWindow {
         self.open = open;
         // (an organization's contract is only looked at here: what the original does with a click on one of its
         // items, or with an item dropped on it, was not read)
+        // (this client's "Join stacks", `tidy.rs`: the backpack's stacks that join, a pair at a time, each asked of the
+        // server as a stack let go on another is ([`Take::Join`]); the item in hand is let be)
+        if self.joiner.active() && view.own {
+            let stacks: Vec<crate::places::Stack> = view.items.iter().filter(|i| self.dragging != Some(i.slot)).map(|i| crate::places::Stack { place: i.slot, low: i.item_id, high: i.high_id, quality: i.quality, can: i.can, count: i.count as u32 }).collect();
+            let step = self.joiner.step(&stacks, self.dragging.is_some() || take.is_some(), std::time::Instant::now());
+            if let crate::tidy::Step::Send(onto, held) = step {
+                take = Some(Take::Join { handle: view.handle, onto, held });
+            }
+            self.told.extend(crate::tidy::said(step));
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
         take.filter(|_| view.identity.0 != ORGANIZATION)
     }
 }
@@ -1406,16 +1429,20 @@ mod tests {
     /// The "Auto Arrange" sub-menu by whose container it is, and what its entries make of the order.
     #[test]
     fn the_arrange_menu_follows_the_container() {
-        // (another's container, arranged by name: the three columns, a separator, the order)
+        // (another's container, arranged by name: the three columns, this client's own "By Kind", a separator, the order)
         let (keys, entries) = arrange_menu(Some((1, 0)), Arrange::Other);
-        assert_eq!(keys, ["by:1", "by:2", "by:4", "", "ascending"]);
-        assert_eq!(entries.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), ["By Name", "By Count", "By Quality", "", "Sort Ascending"]);
-        assert_eq!(entries.iter().map(|e| e.mark).collect::<Vec<_>>(), [Some(true), Some(false), Some(false), None, Some(true)]);
-        assert!(entries[4].enabled);
+        assert_eq!(keys, ["by:1", "by:2", "by:4", "by:100", "", "ascending"]);
+        assert_eq!(entries.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), ["By Name", "By Count", "By Quality", "By Kind", "", "Sort Ascending"]);
+        assert_eq!(entries.iter().map(|e| e.mark).collect::<Vec<_>>(), [Some(true), Some(false), Some(false), Some(false), None, Some(true)]);
+        assert!(entries[5].enabled);
         // (one's own, not arranged: "Don't Auto Arrange" marked, the order as it is offered, nothing to turn round)
         let (keys, entries) = arrange_menu(None, Arrange::Own);
-        assert_eq!(keys, ["none", "", "by:0", "by:1", "by:2", "by:4", "", "ascending"]);
-        assert_eq!((entries[0].mark, entries[2].label.as_str(), entries[2].mark, entries[7].enabled), (Some(true), "Unsorted", Some(false), false));
+        assert_eq!(keys, ["none", "", "by:0", "by:1", "by:2", "by:4", "by:100", "", "ascending"]);
+        assert_eq!((entries[0].mark, entries[2].label.as_str(), entries[2].mark, entries[8].enabled), (Some(true), "Unsorted", Some(false), false));
+        // (by kind: marked, and its order can be turned round as a column's can)
+        let (_, entries) = arrange_menu(Some((crate::tidy::KIND_COLUMN, 1)), Arrange::Own);
+        assert_eq!((entries[6].label.as_str(), entries[6].mark, entries[8].enabled, entries[8].mark), ("By Kind", Some(true), true, Some(false)));
+        assert_eq!(arrange_choice("by:100", Some((1, 1))), Some(Some((100, 1))));
         // (unsorted has nothing to turn round either)
         let (keys, entries) = arrange_menu(Some((0, 0)), Arrange::Own);
         assert_eq!((keys[2].as_str(), entries[0].mark, entries[2].mark, entries.last().unwrap().enabled), ("by:0", Some(false), Some(true), false));
