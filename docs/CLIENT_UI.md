@@ -6842,7 +6842,9 @@ what the port rests on was checked here in the decompile and the disassembly. Al
    a building's wall hides what stands behind it (the tile-map surface asks its cell surfaces first); indoors the
    rooms' surfaces. `Zones::line` and the terrain are used for it.
 2. **The list** (`n3Playfield_t::RunCameraSelectionCollChecks` 0x1000d8d1, at most ten times a second): everything
-   within 200 m of the eye that the line meets, nearest first.
+   within 200 m of the eye that the line meets, nearest first. Each entry begins with a distance of 0 (FUN_1000fc2b)
+   and keeps it when the shape's test writes none, which is so for a character met by something it wears or holds
+   (4): such a character is first on the list, before anything nearer.
 3. **One's own character is on the list like anything else, by its distance** (FUN_10020a3c), and only in the first
    person is it left out. The client's rule of 2026-11-17 (the character last on the line) is gone: a click whose
    line passes through one's own body now takes the body first, and the next click what stands behind.
@@ -6854,14 +6856,44 @@ what the port rests on was checked here in the decompile and the disassembly. Al
      are meshes of their own and are not in it. Until 2026-12-06 the client's box took them in, so it reached over the
      head and out to the weapon, and a click past one's own shoulder on a Shadowlands portal statue took one's own
      character first (the user's log: `on the line [own, statue]`);
+   - **before the box, each mesh hung on the body is tried as a mesh of its own** (2026-12-14). The same function
+     walks the character mesh's list of attractor meshes first (`CharacterMesh::AddAttractorMesh` fills it: the head,
+     a helmet, shoulder pads, a backpack, the weapons) and asks each `VisualMesh_t::IsLineIntersecting` with no place
+     for a distance: its sphere, then the first of its triangles that faces the line. One hit and the character is
+     met, at the list's 0. The note of 2026-12-06 said the head and the weapon were not met at all: that was read
+     short, only the box had been looked at. Here: `blobshadow::Caster::worn` keeps each such mesh's part of the
+     posed surface (the surface is shared with the mouse's shape, not copied), `picking::BodyMesh::worn_hit` tries
+     them. The sphere is made of the posed vertices where the original has the mesh's own;
+   - with the option `BoundingBoxTargeting` off the box is only the first step: the line must then cross a triangle
+     of the posed body that faces it, list after list, the first one (randy31 `RCATMesh`'s line test, FUN_10056599
+     with its flag clear), and the distance is to that triangle (`BodyMesh::skin_hit`). The option is the original's
+     (`LoginPrefs.xml`, shown in its option panel), read as the others are;
    - a built-in object (a terminal, a door, a booth, a city's controller) is met by **the triangles of its mesh that
      face the line**, part after part, the first one crossed (`PickMesh::hit`, `VisualMesh_t::IsLineIntersecting` and
      randy31's `IsRayIntersecting`). A test on the game's data holds a city's controller and its key machine to it.
+     **Each part is where its animation has it** (2026-12-14): the function takes every triangle mesh under the
+     model's frame by its world matrix, and does not ask whether a mesh is shown. So an open door's leaves are met
+     where they hang open, and the doorway is free for what stands behind it; a machine that moves is met as it is
+     drawn. `net.rs`'s `prop_pose_time` is the one moment both the drawing and the mouse use, `Characters::
+     prop_pick_at` the model at that moment (kept by model and moment: the shut doors share one). A test on the
+     game's data holds six of Old Athens' door models to it: each is met by other lines open than shut.
+5. **What is not there for the mouse** (`IsVisible`, the dynel's vtable +0x8c, asked before the shape; 2026-12-14).
+   A character's is `n3VisualDynel_t`'s flag. An item's (`SimpleItem_t` and the fourteen classes on it: `Door_t`,
+   `Chest_t`, `Corpse_t`, `VendingMachine_t`, `QuestBooth_t`, `PlayerShop_t`, `WeaponItem_t` ...) is Gamecode
+   FUN_10088598: an item that has both `OwnerInstance` (stat 433) and `MoreFlags` (177) is there by the flags, 0x40
+   for its owner alone (an owner of 0 is anyone), 0x80 for its organization alone (stat 5; 0 anyone), 0x100 for its
+   side alone (stat 33, 0 anyone; on a battle station, a playfield from 0x111c to 0x1124, stat 668 and 0 is a side).
+   The function keeps the flags and each value it reads in one stack slot (the disassembly shows it: `[ebp-4]`), so
+   after an owner has been read the next bits are the owner's instance's, not the flags'. Ported with that
+   (`picking::item_visible`). No item template has `OwnerInstance` (it is the server's to set) and 18 have one of
+   the flags: 16 battle station mines (0x100), "Laser Targetting Designator" and "Alien Detonator XX" (0x40;
+   `statmask`, an example in mao-formats). Here the stats are the ones the server's `Stat` messages gave the thing,
+   over its template's; no capture has such a thing, so the rule has only its unit test.
 
-Not ported, plainly: the option's other setting (the body's triangles); a held weapon as a mesh of its own (here it
-makes the body's box larger); a dynel's `IsVisible` (hidden characters, a statel's owner and team rules); door leaves
-as they swing (met where they hang closed); and an object the server announces that is not in the playfield's table,
-which keeps the old upright post of its kind's size.
+Not ported, plainly: `n3VisualDynel_t`'s visibility flag itself (who clears it was not read: a thing this client does
+not draw can still be pointed at where it has a shape, as a door without an animation that stands open); `Mine_t`'s
+rule (FUN_10085d03: a mine not yet shown is there only for its owner); and an object the server announces whose model
+is not known here, which keeps the old upright post of its kind's size.
 
 ### The clicks in the world (TGT-017)
 

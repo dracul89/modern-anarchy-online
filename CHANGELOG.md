@@ -6,6 +6,15 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Pointing at things in the world
+
+- A character can be pointed at and clicked by its head, helmet, shoulder pads, backpack and the weapons in its
+  hands, each by its own shape, as in the original. Before, only the body counted.
+- An open door no longer blocks the mouse where its leaves hang when shut: you can click through the doorway, and
+  the leaf is clicked where it is now. Doors and machines that move are clicked where they are drawn.
+- With the original's "bounding box targeting" option off, a character is clicked by its body's own shape and not
+  by the box round it.
+
 ### Looking for team
 
 - The Team menu's "Find Team" window (`/lft`, Shift+F) now searches. Pick a side, a place (this playfield, anywhere,

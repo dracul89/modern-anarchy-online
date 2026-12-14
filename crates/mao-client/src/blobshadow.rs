@@ -33,8 +33,15 @@ pub struct Caster {
     /// The points' unit normals (world, Z up), for the effects that throw from the body's surface (Stars mode 15).
     pub normals: Vec<[f32; 3]>,
     /// The whole posed mesh (world, Z up): every vertex's place, normal and texture coordinates, and the triangles by index;
-    /// for the shells drawn over the character (the original's `GfxVisualShield`).
-    pub surface: Surface,
+    /// for the shells drawn over the character (the original's `GfxVisualShield`). Shared with what the mouse meets
+    /// (`picking::BodyMesh`).
+    pub surface: std::sync::Arc<Surface>,
+    /// Which of the surface's indices are the CAT mesh's triangles (the body's own: they come first).
+    pub skin: std::ops::Range<usize>,
+    /// The meshes hung on the body after it (the head, a helmet, shoulder pads, a backpack, what the hands hold): each
+    /// one's range of the surface's vertices and of its indices. The original's `VisualCATMesh_t::IsLineIntersecting`
+    /// tries the mouse's line against each of them as a mesh of its own (`picking::BodyMesh::worn_hit`).
+    pub worn: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
     /// The player's own character (moved on between updates like its parts).
     pub own: bool,
     /// Whose mesh it is (the entity's id; 0 until the one who makes it says).
@@ -47,7 +54,7 @@ pub struct Caster {
     /// The box the posed vertices of the CAT mesh fill in the mesh's own axes, and what places that in the world: what the
     /// mouse meets (`picking::Shape::Body`). The original's line test is the CAT mesh's own (`VisualCATMesh_t::
     /// IsLineIntersecting`, randy31's skinned bounds of the body alone): the head, a helmet, shoulder pads, a backpack and
-    /// what the hands hold are meshes of their own and are not in it. With them in, a character's box reached up over its
+    /// what the hands hold are meshes of their own and are not in it (they are met by their triangles: `worn`). With them in, a character's box reached up over its
     /// head and out to its weapon, and a click past one's own shoulder on a statue in front took one's own character
     /// (2026-12-06, the Shadowlands' portal statues).
     pub body: Body,
@@ -135,13 +142,15 @@ impl Caster {
                 }
             }
         }
-        for part in parts {
+        let (mut skin, mut worn) = (0, Vec::new());
+        for (k, part) in parts.iter().enumerate() {
             let m = multiply(&part.world, place);
             let mut turn = m;
             turn[12] = 0.0;
             turn[13] = 0.0;
             turn[14] = 0.0;
             let first = surface.positions.len() as u32;
+            let first_index = surface.indices.len();
             for (k, v) in part.vertices.iter().enumerate() {
                 let p = transform(&m, v.position);
                 let n = transform(&turn, v.normal);
@@ -156,16 +165,21 @@ impl Caster {
                 }
             }
             surface.indices.extend(part.indices.iter().map(|&i| first + i as u32));
+            if k < boxed {
+                skin = surface.indices.len();
+            } else if surface.indices.len() > first_index {
+                worn.push((first as usize..surface.positions.len(), first_index..surface.indices.len()));
+            }
         }
         let translation = transform(place, [0.0; 3]);
         let size = Size::of(&points, translation);
         let body = if lo[0] <= hi[0] { Body { place: *place, lo, hi } } else { Body { place: *place, ..Body::default() } };
-        Caster { translation, points, normals, surface, own, id: 0, size, attractors: Vec::new(), body }
+        Caster { translation, points, normals, surface: std::sync::Arc::new(surface), skin: 0..skin, worn, own, id: 0, size, attractors: Vec::new(), body }
     }
 
     pub fn shifted(&self, by: [f32; 3]) -> Caster {
         let add = |p: &[f32; 3]| [p[0] + by[0], p[1] + by[1], p[2] + by[2]];
-        let surface = Surface { positions: self.surface.positions.iter().map(add).collect(), ..self.surface.clone() };
+        let surface = std::sync::Arc::new(Surface { positions: self.surface.positions.iter().map(add).collect(), normals: self.surface.normals.clone(), uvs: self.surface.uvs.clone(), indices: self.surface.indices.clone() });
         // (the attractors' frames are in the server's frame: Y up)
         let attractors = self
             .attractors
@@ -178,7 +192,7 @@ impl Caster {
             .collect();
         let mut body = self.body;
         (body.place[12], body.place[13], body.place[14]) = (body.place[12] + by[0], body.place[13] + by[1], body.place[14] + by[2]);
-        Caster { translation: add(&self.translation), points: self.points.iter().map(add).collect(), normals: self.normals.clone(), surface, own: self.own, id: self.id, size: self.size, attractors, body }
+        Caster { translation: add(&self.translation), points: self.points.iter().map(add).collect(), normals: self.normals.clone(), surface, skin: self.skin.clone(), worn: self.worn.clone(), own: self.own, id: self.id, size: self.size, attractors, body }
     }
 }
 
@@ -344,6 +358,31 @@ mod tests {
         }
     }
 
+    /// The surface says which of its triangles are the body's own and which each mesh's hung on it, for the mouse.
+    #[test]
+    fn the_surface_keeps_the_body_and_what_hangs_on_it_apart() {
+        let vertex = |position: [f32; 3]| mao_formats::model::Vertex { position, ..Default::default() };
+        let part = |name: &str, at: f32, triangles: u16| Part {
+            name: name.into(),
+            world: mao_formats::model::IDENTITY,
+            vertices: vec![vertex([at, 0.0, 0.0]), vertex([at + 1.0, 0.0, 0.0]), vertex([at, 1.0, 0.0])],
+            indices: (0..triangles).flat_map(|_| [0, 1, 2]).collect(),
+            material: Default::default(),
+        };
+        // (a body of two parts, a head, a part with nothing to draw, a rifle)
+        let parts = [part("body", 0.0, 2), part("legs", 2.0, 1), part("head", 4.0, 1), part("none", 6.0, 0), part("rifle", 8.0, 3)];
+        let caster = Caster::new(&parts, &mao_formats::model::IDENTITY, false, 2);
+        assert_eq!(caster.skin, 0..9);
+        assert_eq!(caster.worn, vec![(6..9, 9..12), (12..15, 12..21)]);
+        assert_eq!(caster.surface.indices[9..12], [6, 7, 8]);
+        let moved = caster.shifted([1.0, 0.0, 0.0]);
+        assert_eq!((moved.skin.clone(), moved.worn.clone()), (caster.skin.clone(), caster.worn.clone()));
+        assert_eq!(moved.surface.positions[12], [9.0, 0.0, 0.0]);
+        // (a body whose CAT mesh is not known apart is all body)
+        let all = Caster::new(&parts, &mao_formats::model::IDENTITY, false, 0);
+        assert_eq!((all.skin.clone(), all.worn.len()), (0..21, 0));
+    }
+
     fn standing() -> Caster {
         // a box 0.6 wide, 1.8 tall, standing at (10, 20, 5)
         let mut points = Vec::new();
@@ -352,7 +391,7 @@ mod tests {
                 points.push([10.0 + x, 20.0 + y, 5.0 + z]);
             }
         }
-        Caster { translation: [10.0, 20.0, 5.0], points, normals: Vec::new(), surface: Surface::default(), own: false, id: 0, size: Size::default(), attractors: Vec::new(), body: Body::default() }
+        Caster { translation: [10.0, 20.0, 5.0], points, normals: Vec::new(), surface: Default::default(), skin: 0..0, worn: Vec::new(), own: false, id: 0, size: Size::default(), attractors: Vec::new(), body: Body::default() }
     }
 
     #[test]
