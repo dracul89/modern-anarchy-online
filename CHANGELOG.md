@@ -6,6 +6,18 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### All bags in one window
+
+- A new window, "All bags", shows everything you carry at once: the inventory and every backpack in it, each
+  under its own heading with how many of its places are taken. Open it from the inventory's menu (the "i" at the
+  window's title), with `/allbags`, or from the search bar.
+- Type part of a name to narrow it, or press a kind (Weapons, Armour, Implants, Utilities, Crystals, Other) to
+  see that kind alone. Items are ordered by kind and name.
+- A backpack is shown as it was when last looked into, so the window still knows your bags after zoning. Bags
+  never opened are listed as not looked into, with a button that looks into them all.
+- Hover an item for its tip, click it for its description, click a heading to open that bag's own window. The
+  window only shows: moving items is still done in the bags' own windows.
+
 ### Tidying the inventory
 
 - "Join stacks" in the menu of the inventory and of your own backpacks (the "i" at the window's title) makes one

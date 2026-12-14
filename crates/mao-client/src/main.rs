@@ -32,6 +32,7 @@ mod actions;
 mod breath;
 mod lamps;
 mod afk;
+mod allbags;
 mod chatfilter;
 mod macros;
 mod orgcommands;
@@ -2160,6 +2161,18 @@ fn run(args: &[String]) -> Result<(), String> {
                         tools.bag_rules.page = bagrules::Page::Bank;
                         tools.bag_rules.preview = Some(bagrules::sample());
                         tools.bag_rules.preview_bank = Some(bankrules::sample());
+                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                    }
+                    // MAO_UI_PREVIEW=allbags (MAO_BAGS=<file>, MAO_BAGS_FIND=<text>, MAO_BAGS_KIND=<n>): the view over
+                    // all bags, of a character read from the file's lines (`allbags::preview_from`).
+                    if preview.as_deref() == Some("allbags") {
+                        let mut tools = extras::Extras::default();
+                        let text = std::env::var("MAO_BAGS").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+                        let name = |id: u32| db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: id }).ok().flatten().and_then(|d| mao_formats::item::Item::parse(&d)).map_or_else(|| format!("Item {id}"), |t| t.name);
+                        tools.allbags.preview = Some(allbags::preview_from(&text, &name));
+                        tools.allbags.text = std::env::var("MAO_BAGS_FIND").unwrap_or_default();
+                        tools.allbags.kind = std::env::var("MAO_BAGS_KIND").ok().and_then(|k| k.parse().ok());
+                        tools.allbags.open = true;
                         *hud.extras_preview.lock().unwrap() = Some(tools);
                     }
                     // MAO_UI_PREVIEW=find (MAO_FIND=<text>): the item finder over two sample characters.

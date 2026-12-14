@@ -12004,8 +12004,9 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                 }
             }
             // The item index: what the character carries is written down when it has changed (looked at every few
-            // seconds), so that the item finder knows it while another character is played.
-            if index_checked.elapsed() > Duration::from_secs(3) {
+            // seconds), so that the item finder knows it while another character is played. While the view over all
+            // bags is up (`allbags.rs`), which shows the record, it is looked at twice a second.
+            if index_checked.elapsed() > Duration::from_millis(500) && (index_checked.elapsed() > Duration::from_secs(3) || crate::itemindex::take_watched()) {
                 index_checked = Instant::now();
                 let bank = state.loots.iter().find(|l| l.identity.0 == crate::loot::BANK);
                 let signature = {

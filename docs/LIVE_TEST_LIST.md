@@ -2297,3 +2297,15 @@ Timed offline with `mao-client net <game> zonetime <playfield>...` (the playfiel
 - [ ] **2** "By Kind" in a backpack, the bank and a corpse's window
 - [ ] **2** After "By Kind", "Don't Auto Arrange": the items stay where the order had them and can be moved by hand again
 - [ ] **3** "Join stacks" while the game is slow to answer (a busy zone): it finishes or says it stopped; it never joins the wrong items
+
+## All bags in one window (2026-12-14)
+
+- [ ] **1** Inventory menu, "All bags" (or `/allbags`): the inventory and every backpack opened before are listed with their items and the right counts of places taken; bags never opened say "not looked into"
+- [ ] **1** "Look into my bags": the bags not looked into fill in within a few seconds, their windows staying shut
+- [ ] **1** After a zoning the window still shows every bag's items
+- [ ] **1** Move an item between the inventory and an open backpack: the window follows within about a second
+- [ ] **2** Type part of a name: only matching items stay, groups without any go; a kind button shows that kind alone; both together
+- [ ] **2** Hover an item: its tip, with what is missing to wear it; click: its description in the info view
+- [ ] **2** Click a bag's heading: its window opens (a bag opened before, one closed by hand, one only looked into by the button, one after a zoning); click "Inventory": the inventory's window
+- [ ] **3** With many full bags the window scrolls smoothly and the frame rate does not drop while it is up
+- [ ] **3** Move a backpack to another place of the inventory with the window up: its group says "not looked into" until the bag is opened or looked into again
