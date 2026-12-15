@@ -15,6 +15,7 @@ use mao_formats::model::{Model, Vertex};
 use mao_formats::texture::Texture;
 use wgpu::util::DeviceExt;
 
+pub mod colourfilter;
 mod fsr3;
 mod noise;
 
@@ -4791,6 +4792,38 @@ mod tests {
         static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         Gpu::headless().ok().map(|gpu| (turn, gpu))
+    }
+
+    /// The colour filter's pass on the card gives what its matrix gives a colour in linear light, and keeps alpha.
+    #[test]
+    fn the_colour_filter_pass_is_its_matrix() {
+        use crate::colourfilter::{filter_image, filtered, matrix, ColourVision};
+        let Some((_turn, gpu)) = test_gpu() else { return };
+        let to_linear = |v: u8| {
+            let c = v as f32 / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        let to_screen = |c: f32| (if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }) * 255.0;
+        let colours: [[u8; 4]; 8] = [[230, 40, 40, 255], [40, 180, 40, 200], [40, 40, 230, 255], [128, 128, 128, 255], [255, 255, 255, 0], [0, 0, 0, 255], [240, 200, 30, 255], [90, 20, 160, 77]];
+        // (four pixels wide, two high: the rows are told apart too)
+        let pixels: Vec<u8> = colours.iter().flatten().copied().collect();
+        for kind in ColourVision::ALL {
+            for strength in [1.0, 0.5] {
+                let m = matrix(kind, strength);
+                let out = filter_image(&gpu, &pixels, 4, 2, &m);
+                assert_eq!(out.len(), pixels.len());
+                for (k, colour) in colours.iter().enumerate() {
+                    let want = filtered(&m, [to_linear(colour[0]), to_linear(colour[1]), to_linear(colour[2])]);
+                    for c in 0..3 {
+                        assert!((out[k * 4 + c] as f32 - to_screen(want[c])).abs() <= 2.0, "{kind:?} {strength} pixel {k} channel {c}: {} against {}", out[k * 4 + c], to_screen(want[c]));
+                    }
+                    assert_eq!(out[k * 4 + 3], colour[3]);
+                }
+                if kind == ColourVision::Usual {
+                    assert!(out.iter().zip(&pixels).all(|(a, b)| a.abs_diff(*b) <= 1));
+                }
+            }
+        }
     }
 
     /// Only the space effect leaves the fog out.

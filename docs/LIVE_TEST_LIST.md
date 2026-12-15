@@ -2325,3 +2325,17 @@ come as the reader expects them.
 - [ ] **2** Indoors (a shop, the subway) and under water nothing falls; back outside it falls again
 - [ ] **2** Confetti parades: Original (`/setoption confetti original`): no victory confetti
 - [ ] **3** A player's line with the same words in another channel starts nothing
+
+## A colour filter for colour-blind players (2026-12-14)
+
+Checked offline only: the pass on the graphics card against its matrix (a test), and pictures made without a window
+(`AnarchyReimagined/handoff/colour-filter.png`). The window's own frame with the filter on has not been run.
+
+- [ ] **1** Options, Interface, "Colour filter": pick "Green-weak (deutan)": the whole picture changes at once, world and windows (reds pinker, greens yellower), a strength slider appears; "Off" puts everything back
+- [ ] **1** With a filter on: resize the window, switch windowed / borderless / fullscreen, zone, open and close windows: the picture stays whole (no black frame, no stretched or stale picture)
+- [ ] **1** The frame rate with a filter on against off (`/perf`): about the same
+- [ ] **2** "Red-weak (protan)" and "Blue-weak (tritan)" (the sky turns violet at 100%); the strength slider from 10% to 100% changes it smoothly
+- [ ] **2** "Save settings", leave and come back: the filter and its strength are kept; the launcher's settings (GUI page, "Colours") show and set the same
+- [ ] **2** `/setoption colour_filter deutan`, `/setoption colour_strength 60%`, `/setoption colour_filter off`; the search bar finds "Colour filter"
+- [ ] **2** Each edge setting (MSAA, TAA, FSR 3) and a drawing scale under 100% with a filter on
+- [ ] **3** A web page open in the game (the item store) with a filter on: the page itself is not filtered, the game around it is

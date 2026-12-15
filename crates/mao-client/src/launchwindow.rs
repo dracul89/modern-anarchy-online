@@ -1014,6 +1014,25 @@ impl Dialog {
                 }
             });
         });
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.strong("Colours");
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_label("Colour filter").selected_text(self.settings.colour_filter.label()).show_ui(ui, |ui| {
+                    for kind in mao_render::colourfilter::ColourVision::ALL {
+                        ui.selectable_value(&mut self.settings.colour_filter, kind, kind.label());
+                    }
+                })
+                .response
+                .on_hover_text("For players who do not tell some colours apart: the whole picture, world and interface, with the colours that eye loses moved into the ones it sees. Greys stay as they are.");
+            });
+            if self.settings.colour_filter != mao_render::colourfilter::ColourVision::Usual {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().slider_width = 170.0;
+                    ui.add(egui::Slider::new(&mut self.settings.colour_strength, 0.1..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text("Filter strength"));
+                });
+            }
+        });
     }
 
     /// The settings' files: where they are kept, their backups, the original's imported, this computer's folders.

@@ -10456,3 +10456,48 @@ Pictures: `MAO_UI_PREVIEW=allbags MAO_BAGS=<file>` with `MAO_BAGS_FIND=<text>`, 
 `MAO_HOVER=x,y`; the file's lines are `bag <place> <template> [unseen]` and `<inv or a bag's place> <low> <high>
 <quality> [count]` (`allbags::preview_from`). Tests: `allbags::tests` (five), `tidy::tests::real_items_have_their_kinds`
 (the kinds by templates alone), `/allbags` in `chat_commands`. Not tried in a live game.
+
+## A colour filter for colour-blind players (2026-12-14)
+
+The client's own (the original has no such setting): the last item of the "modern client" list, "access options".
+Of its two halves, larger text was there already ("Interface size", above: 60% to 200%, Ctrl+= and Ctrl+-, and
+the chat's own font size), so what was added is the filter.
+
+**What it is** (`crates/mao-render/src/colourfilter.rs`, `colourfilter.wgsl`): the usual correction for colour
+blindness, "daltonization", as one pass over the finished frame. What an eye of the kind makes of a colour is a
+matrix on linear red, green and blue (`seen`: the matrices Machado, Oliveira and Fernandes published in 2009 for an
+eye wholly without the cone); the difference between the colour and that is what the eye loses, and a second matrix
+moves it into colours the eye sees (red-weak and green-weak: the lost red into green and blue, the textbook's
+0.7; blue-weak: the lost blue into red, since into red and green alike it would only run along the blue-yellow line
+that eye does not see). `matrix(kind, strength)` is identity + strength x moved x (identity - seen): one 3 x 3
+matrix, so the pass is a multiplication for every pixel, clamped to 0..1, alpha kept. Each of the eye matrices' rows
+adds up to 1, so greys are not touched.
+
+**In the frame** (`viewer.rs`): with the setting on, the frame (the scene's `Renderer::draw` and the interface's
+`Ui::paint`) is drawn into the filter's own picture of the window's size and format (`ColourFilter::target`) in
+place of the window's, and `ColourFilter::apply` draws that into the window through the matrix just before the
+frame is presented. With it off the frame goes to the window as before and the pass and its picture are let go.
+The pass reads the picture texel for texel; for a window format that is not an sRGB one it makes the values
+linear itself and puts them back (`flags.x`).
+
+**Settings**: `Settings::colour_filter` (`ColourVision`: off, protan, deutan, tritan) and `colour_strength` (0 to
+1, 1 by default); `[window] colour_filter` and `colour_strength` in mao.ini; `/setoption colour_filter <kind>`
+(also `colourblind`, and the kinds' long names) and `/setoption colour_strength <0..1 or n%>`; a row under
+"Interface size" in the options window (a list and, with a filter on, a strength slider 10% to 100%; saved by
+"Save settings" as the rows around it); a "Colours" group on the launcher's GUI settings page; two rows in the
+search bar.
+
+**Not filtered**: the launcher's window, the login, character list and character creation (their own windows and
+frames, `launcher.rs`), and a web page shown over the game (a child window of the system's). The client's
+`screenshot` copies the screen, so it shows the filtered picture.
+
+**Larger text, what is not there**: the login and character screens do not follow "Interface size" (only the
+game's `Ui::run` sets the zoom), and name tags over heads have no size of their own.
+
+Pictures: `MAO_COLOUR_FILTER=protan|deutan|tritan[:<strength>]` puts a picture made without a window through the
+same pass (`colourfilter::filter_image`); `AnarchyReimagined/handoff/colour-filter.png` is Old Athen's park with
+confetti under each. `MAO_UI_PREVIEW=options` with a settings file that has a filter on shows the options' row.
+Tests: `colourfilter::tests` (greys stay, no strength is no filter, confused colours come apart for each eye, the
+words), `mao_render::tests::the_colour_filter_pass_is_its_matrix` (the pass on the card against the matrix, both
+strengths, alpha kept), the two options in `settings`' test. The window's own frame with the filter on was not
+run: only the pass and the pictures were. Not tried in a live game.
