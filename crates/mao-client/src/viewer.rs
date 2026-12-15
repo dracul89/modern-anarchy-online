@@ -1004,6 +1004,15 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         }
     });
     eprintln!("drew {} of {} parts ({} in the shadow pass)", renderer.stats.drawn, renderer.stats.parts, renderer.stats.shadow_drawn);
+    // (`MAO_COLOUR_FILTER=protan|deutan|tritan[:<strength>]`: the picture through the colour filter's pass, as the
+    // window shows it with that setting)
+    let pixels = match std::env::var("MAO_COLOUR_FILTER").ok().and_then(|v| {
+        let (kind, strength) = v.split_once(':').unwrap_or((v.as_str(), "1"));
+        Some((mao_render::colourfilter::ColourVision::named(kind)?, strength.trim().parse::<f32>().ok()?))
+    }) {
+        Some((kind, strength)) => mao_render::colourfilter::filter_image(&gpu, &pixels, w, h, &mao_render::colourfilter::matrix(kind, strength)),
+        None => pixels,
+    };
     image::save_buffer(out, &pixels, w, h, image::ColorType::Rgba8).map_err(|e| e.to_string())
 }
 
@@ -1017,6 +1026,8 @@ struct View {
     camera: Camera,
     /// The interface (heads-up display, options): in a live window.
     ui: Option<Ui>,
+    /// The colour filter's pass, while the setting has one on (`mao_render::colourfilter`).
+    filter: Option<mao_render::colourfilter::ColourFilter>,
     /// The web page over the window (the market's), while its window is open.
     #[cfg(any(windows, target_os = "macos"))]
     page: Option<crate::browser::Page>,
@@ -2295,6 +2306,7 @@ impl ApplicationHandler for App {
             scene,
             camera,
             ui,
+            filter: None,
             #[cfg(any(windows, target_os = "macos"))]
             page: None,
         });
@@ -3851,9 +3863,21 @@ impl ApplicationHandler for App {
                         return;
                     }
                 };
-                let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+                let window_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
                 prof_t = crate::prof::lap("acquire", prof_t);
                 let size = (w.config.width, w.config.height);
+                // (the colour filter for players who do not tell some colours apart, the client's own: with it on the
+                // frame, world and interface, is drawn into the filter's picture and that goes to the window through the
+                // filter's matrix at the end; off, the frame goes to the window as before and the pass is let go)
+                let filter_matrix = (self.settings.colour_filter != mao_render::colourfilter::ColourVision::Usual && self.settings.colour_strength > 0.0)
+                    .then(|| mao_render::colourfilter::matrix(self.settings.colour_filter, self.settings.colour_strength));
+                let view = match filter_matrix {
+                    Some(_) => w.filter.get_or_insert_with(|| mao_render::colourfilter::ColourFilter::new(&w.gpu, w.config.format)).target(&w.gpu, size),
+                    None => {
+                        w.filter = None;
+                        window_view.clone()
+                    }
+                };
                 if self.live.is_some() {
                     w.scene.fog = fog_for(self.settings.view_distance);
                     w.scene.clip = Some(game_clip(self.settings.view_distance));
@@ -4585,6 +4609,9 @@ impl ApplicationHandler for App {
                     if requests.quit {
                         event_loop.exit();
                     }
+                }
+                if let (Some(matrix), Some(filter)) = (&filter_matrix, &w.filter) {
+                    filter.apply(&w.gpu, matrix, &window_view);
                 }
                 w.window.pre_present_notify();
                 w.gpu.queue.present(frame);

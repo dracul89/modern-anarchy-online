@@ -3586,6 +3586,22 @@ fn options_window(ctx: &egui::Context, open: &mut bool, rebinding: &mut Option<A
                 }
             }
         });
+        // (the client's own colour filter for players who do not tell some colours apart: `mao_render::colourfilter`)
+        ui.horizontal(|ui| {
+            ui.label("Colour filter");
+            egui::ComboBox::from_id_salt("colour-filter")
+                .selected_text(settings.colour_filter.label())
+                .show_ui(ui, |ui| {
+                    for kind in mao_render::colourfilter::ColourVision::ALL {
+                        ui.selectable_value(&mut settings.colour_filter, kind, kind.label());
+                    }
+                })
+                .response
+                .on_hover_text("For players who do not tell some colours apart: the whole picture with the colours that eye loses moved into the ones it sees.");
+            if settings.colour_filter != mao_render::colourfilter::ColourVision::Usual {
+                ui.add(egui::Slider::new(&mut settings.colour_strength, 0.1..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)));
+            }
+        });
         ui.horizontal(|ui| {
             ui.label("Theme");
             egui::ComboBox::from_id_salt("theme").selected_text(&settings.theme).show_ui(ui, |ui| {

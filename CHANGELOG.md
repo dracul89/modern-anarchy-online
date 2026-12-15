@@ -4,6 +4,23 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### A colour filter for colour-blind players
+
+- A new setting, "Colour filter", for players who do not tell some colours apart: red-weak (protan), green-weak
+  (deutan) or blue-weak (tritan), with a strength from 10% to 100%. It is in the game's options (Interface, under
+  "Interface size") and on the launcher's settings (GUI page, "Colours"); `/setoption colour_filter deutan` and
+  `/setoption colour_strength 60%` do the same, and the search bar finds both.
+- It works on the whole picture of the game, the world and every window alike: the part of a colour that eye does
+  not see is moved into the colours it does see. For the red-weak and green-weak filters reds turn pinker and greens
+  darker and yellower, so the two no longer look the same; for the blue-weak filter blues turn violet and part from
+  green. Greys, black and white stay as they are.
+- Off by default, and with it off nothing is changed or slowed. The launcher, the login and character screens and
+  web pages inside the game are not filtered.
+- For larger text the "Interface size" setting is as before: 60% to 200% in the options and the launcher, Ctrl+=
+  and Ctrl+- in the game.
+
 ## 0.1.26 (2026-12-14)
 
 Confetti in the winners' cities after a tower victory, an "All bags" window, inventory tidying, item tips that say what

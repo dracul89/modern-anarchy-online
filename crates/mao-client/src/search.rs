@@ -166,6 +166,8 @@ pub const SETTINGS: &[(&str, &str, &str, bool)] = &[
     ("Lock the shortcut bars", "lock_hotbars", "hotbar", true),
     ("Controller", "gamepad", "pad joystick steam deck xbox playstation", true),
     ("Interface scale", "ui_scale", "size larger smaller zoom text", false),
+    ("Colour filter", "colour_filter", "color colour blind colourblind colorblind protan deutan tritan red green blue weak accessibility", false),
+    ("Colour filter strength", "colour_strength", "color colour blind colourblind colorblind accessibility", false),
     ("View distance", "view_distance", "far draw range", false),
     ("Character distance", "char_distance", "far draw range players", false),
     ("Render scale", "render_scale", "resolution quality speed", false),
@@ -263,6 +265,8 @@ pub fn switch(settings: &mut Settings, name: &str) -> Option<bool> {
 fn setting_value(settings: &Settings, name: &str) -> String {
     match name {
         "ui_scale" => format!("{:.1}", settings.ui_scale),
+        "colour_filter" => settings.colour_filter.word().to_string(),
+        "colour_strength" => format!("{:.0}%", settings.colour_strength * 100.0),
         "view_distance" => format!("{:.0} m", settings.view_distance),
         "char_distance" => if settings.char_distance == 0.0 { "as the view".to_string() } else { format!("{:.0} m", settings.char_distance) },
         "render_scale" => format!("{:.2}", settings.render_scale),
