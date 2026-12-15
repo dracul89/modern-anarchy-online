@@ -186,7 +186,7 @@ pub const SETTINGS: &[(&str, &str, &str, bool)] = &[
     ("Breath in the cold", "modern_breath", "breath breathing vapour vapor steam cold snow ice winter frost penumbra mouth original look", true),
     ("Mist and light shafts", "modern_fog", "volumetric fog mist haze light shafts god rays sun beams sunbeams crepuscular atmosphere scattering original look", true),
     ("Footprints and splashes", "modern_footprints", "footprints footsteps tracks prints trail snow sand mud splashes splash ripples rings wading water original look", true),
-    ("Confetti parades", "modern_confetti", "confetti ticker tape parade celebration new year anniversary streamers party event original look", true),
+    ("Confetti parades", "modern_confetti", "confetti ticker tape parade celebration new year anniversary streamers party event tower victory notum wars original look", true),
     ("Lightning flash strength", "lightning_flash", "lightning flash flashing strobe photosensitive epilepsy accessibility storm", false),
     ("Soft lightning flashes", "soft_flashes", "lightning flash flicker strobe photosensitive epilepsy accessibility", true),
     ("Lightning shakes the view", "lightning_shake", "lightning camera shake quake jolt motion sickness accessibility", true),

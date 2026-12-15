@@ -9807,6 +9807,9 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                 // (its voice line, if it carries one: `HandleGroupMessage` → FUN_1008cdb3, by the group's kind)
                                 let kind = channels.get(&channel.1).map_or(channel.0, |c| c.0);
                                 crate::voices::group_message(&mut voices, &who, kind, &blob);
+                                // (the client's own: a tower base taken starts the confetti in the winners' cities,
+                                // `victory.rs`)
+                                crate::victory::heard(kind, &who, &mao_net::chat::plain(&text));
                                 if who.is_empty() {
                                     Some(Line { kind: Kind::Channel, text: format!("[{place}] {}", mao_net::chat::plain(&text)), from: None, markup: None, group: place.clone(), at: None }.with_markup(&format!("[{}] ", crate::chatwindow::group_link(&place)), &text))
                                 } else {

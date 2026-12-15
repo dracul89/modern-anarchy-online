@@ -9,6 +9,8 @@
 //!   `MAO_WEATHER` sets them for a picture, or let go.
 //! - `/fxscript confetti [off]`: a confetti parade held round the camera, wherever and whenever (`crate::confetti`), or
 //!   let go (the parades' own days and places keep theirs).
+//! - `/fxscript victory clan|neutral|omni | off`: the ten minutes of confetti in a side's cities begun now, as after a
+//!   tower victory of that side (`crate::victory`), or all of them ended.
 //! - `/fxscript test`: these words listed in the chat.
 //!
 //! Also the queue of strikes to come that the client's own lightning makes ([`queue`]): its second strikes, and these.
@@ -26,6 +28,8 @@ pub enum Test {
     Strike { metres: f32, count: u32 },
     Weather(Option<[f32; 14]>),
     Confetti(bool),
+    /// A side's victory confetti begun (none: every side's ended).
+    Victory(Option<crate::victory::Side>),
     List,
 }
 
@@ -84,6 +88,8 @@ pub fn parse(line: &str) -> Option<Test> {
         "weather" if off => Some(Test::Weather(None)),
         "weather" => weather_table(&rest.join("")).map(|v| Test::Weather(Some(v))),
         "confetti" | "parade" => Some(Test::Confetti(!off)),
+        "victory" if off => Some(Test::Victory(None)),
+        "victory" => rest.first().and_then(|w| crate::victory::Side::named(w)).map(|side| Test::Victory(Some(side))),
         "test" => Some(Test::List),
         _ => None,
     }
@@ -98,7 +104,9 @@ pub fn describe(test: &Test) -> String {
         Test::Weather(None) => "The weather is the game's again.".to_string(),
         Test::Confetti(true) => "Confetti falls. (/fxscript confetti off stops it.)".to_string(),
         Test::Confetti(false) => "The confetti stops.".to_string(),
-        Test::List => "The client's test words of /fxscript: strike [metres] [count] (lightning ahead of the camera), storm [off] (a thunderstorm held), weather <entry>:<value>,... | off (the weather table held), confetti [off] (a confetti parade), test (this). Anything else is a script of the game's cd_image/twk folder.".to_string(),
+        Test::Victory(Some(side)) => format!("Confetti falls in the {} cities for ten minutes, as after a tower victory. (/fxscript victory off stops it.)", side.name()),
+        Test::Victory(None) => "The victory confetti stops.".to_string(),
+        Test::List => "The client's test words of /fxscript: strike [metres] [count] (lightning ahead of the camera), storm [off] (a thunderstorm held), weather <entry>:<value>,... | off (the weather table held), confetti [off] (a confetti parade), victory clan|neutral|omni | off (ten minutes of confetti in that side's cities), test (this). Anything else is a script of the game's cd_image/twk folder.".to_string(),
     }
 }
 
@@ -129,6 +137,11 @@ mod tests {
         assert_eq!(parse("/fxscript test"), Some(Test::List));
         assert_eq!(parse("/fxscript confetti"), Some(Test::Confetti(true)));
         assert_eq!(parse("/fxscript confetti OFF"), Some(Test::Confetti(false)));
+        assert_eq!(parse("/fxscript victory Omni"), Some(Test::Victory(Some(crate::victory::Side::Omni))));
+        assert_eq!(parse("/fxscript victory off"), Some(Test::Victory(None)));
+        // (a side has to be named: anything else is taken for a script's name)
+        assert_eq!(parse("/fxscript victory"), None);
+        assert_eq!(describe(&Test::Victory(Some(crate::victory::Side::Clan))), "Confetti falls in the Clan cities for ten minutes, as after a tower victory. (/fxscript victory off stops it.)");
         // (a script's name goes to the scripts' engine as before)
         assert_eq!(parse("/fxscript EP03_Orbital_Attack"), None);
         assert_eq!(parse("/fxscript Alien_Event_Flyby_01 Float LifeTime 30.0 #"), None);
