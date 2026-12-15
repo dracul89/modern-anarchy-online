@@ -4,7 +4,10 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.26 (2026-12-14)
+
+Confetti in the winners' cities after a tower victory, an "All bags" window, inventory tidying, item tips that say what
+you are short of, looking for team, the raid's menu and bars, and fixes to organizations, towers and pointing at things.
 
 ### Confetti after a tower victory
 
