@@ -356,6 +356,7 @@ pub fn listed_templates(specials: &[u32], perks: &[u32], t: Toggles) -> Vec<u32>
 /// and what the template says of it.
 #[derive(Clone)]
 pub struct Special {
+    #[cfg_attr(not(test), allow(dead_code))] // (only the tests ask which stat)
     pub stat: u32,
     pub template: u32,
     pub name: String,
@@ -386,6 +387,7 @@ pub struct PerkAction {
     pub name: String,
     pub description: String,
     pub icon: Option<Arc<Icon>>,
+    #[cfg_attr(not(test), allow(dead_code))] // (only the tests ask which lock)
     pub lock: Option<u32>,
     /// When the lock is free again, and how long it runs in all (seconds).
     pub free_at: Option<(std::time::Instant, f32)>,
@@ -412,6 +414,7 @@ pub fn describe_perks(db: &mao_formats::resource::ResourceDatabase, textures: &c
         .collect()
 }
 
+#[derive(Default)]
 pub struct ActionsWindow {
     pub open: bool,
     /// The catalogue's icons by their actions' templates, once loaded.
@@ -427,11 +430,6 @@ pub struct ActionsWindow {
     pair_looks: HashMap<u32, (String, Option<Arc<Icon>>)>,
 }
 
-impl Default for ActionsWindow {
-    fn default() -> Self {
-        ActionsWindow { open: false, icons: HashMap::new(), loaded: false, clicked: None, infos: Vec::new(), views: None, pair_looks: HashMap::new() }
-    }
-}
 
 impl ActionsWindow {
     /// Reads the icons the tiles use from the game's database (once).

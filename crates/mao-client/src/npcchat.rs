@@ -599,7 +599,7 @@ mod tests {
     /// put in; a place still holding what was put in stays.
     #[test]
     fn a_given_item_leaves_the_bar() {
-        let item = |slot: u32, id: u32| crate::gear::GearItem { slot, item_id: id, high_id: id, count: 1, quality: 1, bag: false, container: (0, 0), flags: 0, can: 0, name: String::new(), description: String::new(), icon: None, effects: Vec::new(), actions: Vec::new(), kind: 0 };
+        let item = |slot: u32, id: u32| crate::gear::GearItem { slot, item_id: id, high_id: id, count: 1, quality: 1, bag: false, container: (0, 0), flags: 0, can: 0, name: String::new(), icon: None, effects: Vec::new(), actions: Vec::new(), kind: 0 };
         let mut t = Trade { slots: 2, items: vec![0x4b, 0x4c], ..Default::default() };
         t.put.insert(0x4b, (0x4874c, 0x4874c, 1));
         t.put.insert(0x4c, (0x48854, 0x48854, 1));

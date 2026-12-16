@@ -472,6 +472,7 @@ pub fn judged_one(stored: &BTreeMap<u32, i64>, modifiers: &BTreeMap<u32, i64>, s
 
 /// The modifier map as it will be with one worn item taken off: its effects less. An item in a place that adds
 /// nothing (the backpack, the social tab) changes nothing.
+#[cfg(test)]
 pub fn modifiers_without(db: &ResourceDatabase, modifiers: &BTreeMap<u32, i64>, off: &Entry, level: i64) -> BTreeMap<u32, i64> {
     modifiers_without_by(db, modifiers, off, level, &LevelOnly(level), NOBODY)
 }

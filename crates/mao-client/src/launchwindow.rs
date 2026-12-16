@@ -209,7 +209,7 @@ pub fn boxes_mode(window: bool, borderless: bool) -> WindowMode {
 /// The predefined sizes: the monitor's, largest first, each once, with the size the settings have among them.
 pub fn predefined(monitor: impl Iterator<Item = (u32, u32)>, current: (u32, u32)) -> Vec<(u32, u32)> {
     let mut sizes: Vec<(u32, u32)> = monitor.chain(std::iter::once(current)).filter(|s| s.0 >= 640 && s.1 >= 480).collect();
-    sizes.sort_by(|a, b| (b.0 as u64 * b.1 as u64, b.0).cmp(&(a.0 as u64 * a.1 as u64, a.0)));
+    sizes.sort_by_key(|s| std::cmp::Reverse((s.0 as u64 * s.1 as u64, s.0)));
     sizes.dedup();
     sizes
 }
@@ -1909,9 +1909,9 @@ mod tests {
         let (good_text, empty_text) = (good.display().to_string(), empty.display().to_string());
         // (named: taken as it is; kept and good: kept; kept and bad: the usual places; nothing anywhere: none)
         assert_eq!(resolve_game_dir(Some("anything"), &good_text, &[]), Some(("anything".to_string(), false)));
-        assert_eq!(resolve_game_dir(None, &good_text, &[empty.clone()]), Some((good_text.clone(), false)));
+        assert_eq!(resolve_game_dir(None, &good_text, std::slice::from_ref(&empty)), Some((good_text.clone(), false)));
         assert_eq!(resolve_game_dir(None, &empty_text, &[empty.clone(), good.clone()]), Some((good_text.clone(), true)));
-        assert_eq!(resolve_game_dir(None, "", &[empty.clone()]), None);
+        assert_eq!(resolve_game_dir(None, "", std::slice::from_ref(&empty)), None);
         let _ = std::fs::remove_dir_all(&base);
     }
 

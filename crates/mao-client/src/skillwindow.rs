@@ -571,7 +571,7 @@ impl Costs<'_> {
     /// Whether a point more fits under the skill's cap (FUN_100f9aac).
     fn below_cap(&self, pending: &BTreeMap<u32, i64>, stat: u32) -> bool {
         let added = pending.get(&stat).copied().unwrap_or(0);
-        !self.held(stat) && self.tables.is_none_or(|t| self.stored(stat) + added + 1 <= t.max(&self.who(pending), stat))
+        !self.held(stat) && self.tables.is_none_or(|t| self.stored(stat) + added < t.max(&self.who(pending), stat))
     }
 
     /// Whether the IP pay for a point more (FUN_100fe550's check).

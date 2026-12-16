@@ -12,7 +12,7 @@ fn main() {
     if args.get(1).is_some_and(|a| a == "survey") {
         let mut by_count = std::collections::BTreeMap::<usize, usize>::new();
         let mut kinds = std::collections::BTreeMap::<u32, usize>::new();
-        for id in db.ids().expect("the ids").into_iter().flatten().filter(|i| i.kind == mao_formats::item::TEMPLATE) {
+        for id in db.ids().expect("the ids").flatten().filter(|i| i.kind == mao_formats::item::TEMPLATE) {
             let Some(data) = db.get(id).ok().flatten() else { continue };
             let actions = mao_formats::item::actions(&data);
             *by_count.entry(actions.len()).or_default() += 1;
@@ -28,7 +28,7 @@ fn main() {
         // class -> [templates, with action 8, action 8 asking, with action 6, action 6 asking, with the wear bit]
         let mut by_class = std::collections::BTreeMap::<u32, [usize; 6]>::new();
         let mut without = Vec::new();
-        for id in db.ids().expect("the ids").into_iter().flatten().filter(|i| i.kind == mao_formats::item::TEMPLATE) {
+        for id in db.ids().expect("the ids").flatten().filter(|i| i.kind == mao_formats::item::TEMPLATE) {
             let Some(data) = db.get(id).ok().flatten() else { continue };
             let Some(item) = mao_formats::item::Item::parse(&data) else { continue };
             let stat = |k: u32| item.stats.iter().find(|s| s.0 == k).map(|s| s.1);

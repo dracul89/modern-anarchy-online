@@ -209,6 +209,7 @@ pub fn skill_lock_seconds(seconds: i32, modifier: i32) -> i32 {
 
 /// One spell's text (the switch of `N3Msg_ConvertSpellList`); `None` for a type it does not write. `skill_lock` is the
 /// reader's skill lock modifier (stat 382).
+#[cfg(test)]
 pub fn spell_text(s: &Spell, level: u32, skill_lock: i32, nano_name: &dyn Fn(u32) -> Option<String>) -> Option<String> {
     spell_text_of(s, level, skill_lock, nano_name, None)
 }

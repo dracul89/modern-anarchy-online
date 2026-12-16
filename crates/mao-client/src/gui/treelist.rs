@@ -154,7 +154,7 @@ impl Control for TreeList {
     fn paint(&self, p: &Paint) {
         let row = self.row.get();
         let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
-        let blink = (self.started.elapsed().as_millis() / 500) % 2 == 0;
+        let blink = (self.started.elapsed().as_millis() / 500).is_multiple_of(2);
         for (k, (depth, item)) in visible(&self.items).into_iter().enumerate() {
             let top = p.rect.min.y + k as f32 * (row + 1.0);
             let mut x = p.rect.min.x + depth as f32 * INDENT;

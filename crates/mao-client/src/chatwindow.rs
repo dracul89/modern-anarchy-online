@@ -299,7 +299,6 @@ pub enum Out {
     /// `/fxscript`: the line for the effect scripts' engine.
     FxScript(String),
     Follow,
-    Inspect,
     Quit,
     /// Show or hide a window by name (empty and hidden: all of them).
     Window { name: String, open: bool },
@@ -1301,6 +1300,7 @@ impl ChatWindow {
     }
 
     /// The characters with a tell window open.
+    #[cfg(test)]
     pub fn tell_windows(&self) -> Vec<&str> {
         self.tells.iter().map(|t| t.1.as_str()).collect()
     }
@@ -1693,7 +1693,6 @@ impl ChatWindow {
                     crate::orgboxes::ask(question);
                     None
                 }
-                crate::orgcommands::Step::Nothing => None,
             },
             // (`/raid`: `raidcommands.rs`. `listlocal` says the team's members here and sends nothing (FUN_10066446:
             // nothing at all outside a team; in a raid the six teams, each under its place))
@@ -2045,7 +2044,7 @@ impl ChatWindow {
         let mut on_tab = false;
         let main = n == 0;
         let mut pressed = Vec::new();
-        let Some(&lead) = members.first() else { return None };
+        let &lead = members.first()?;
         let mut shown = if main { self.tab } else { self.shown.get(frame).copied().unwrap_or(lead) };
         if !members.contains(&shown) {
             shown = lead;

@@ -226,7 +226,7 @@ impl Control for Button {
     /// twice down. In the single-picture mode the picture's size.
     fn preferred(&self, m: &Measure, _max: bool) -> Option<Point> {
         if let Some(pictures) = &self.pictures {
-            let size = m.ctx.as_ref().and_then(|c| crate::skin::skin(c)).and_then(|s| s.get(&pictures[0])).map_or(egui::vec2(11.0, 11.0), |s| s.size);
+            let size = m.ctx.as_ref().and_then(crate::skin::skin).and_then(|s| s.get(&pictures[0])).map_or(egui::vec2(11.0, 11.0), |s| s.size);
             return Some(Point::new(size.x - 1.0, size.y - 1.0));
         }
         let mut text = Point::new(0.0, 0.0);
@@ -434,7 +434,7 @@ impl Control for Slider {
         "Slider"
     }
     fn preferred(&self, m: &Measure, max: bool) -> Option<Point> {
-        let knob = m.ctx.as_ref().and_then(|c| crate::skin::skin(c)).and_then(|s| s.get(&self.knob)).map_or(egui::vec2(8.0, 12.0), |s| s.size);
+        let knob = m.ctx.as_ref().and_then(crate::skin::skin).and_then(|s| s.get(&self.knob)).map_or(egui::vec2(8.0, 12.0), |s| s.size);
         Some(Point::new(if max { 16000.0 } else { knob.x - 1.0 }, knob.y - 1.0))
     }
     fn paint(&self, p: &Paint) {
@@ -488,7 +488,7 @@ impl Control for BitmapView {
         "BitmapView"
     }
     fn preferred(&self, m: &Measure, _max: bool) -> Option<Point> {
-        let size = m.ctx.as_ref().and_then(|c| crate::skin::skin(c)).and_then(|s| s.get(&self.bitmap)).map_or(egui::Vec2::ZERO, |s| s.size);
+        let size = m.ctx.as_ref().and_then(crate::skin::skin).and_then(|s| s.get(&self.bitmap)).map_or(egui::Vec2::ZERO, |s| s.size);
         Some(Point::new(size.x - 1.0, size.y - 1.0))
     }
     fn paint(&self, p: &Paint) {
@@ -985,7 +985,7 @@ impl Control for TextView {
             *self.runs.borrow_mut() = runs;
         }
         // (the cursor: a line a pixel wide, as tall as the line less one, blinking every half second; `_EnableCursor`)
-        if self.editable() && self.focused && (self.blink.elapsed().as_millis() / 500) % 2 == 0 {
+        if self.editable() && self.focused && (self.blink.elapsed().as_millis() / 500).is_multiple_of(2) {
             let (cx, cy, ch) = self.place_of(m, width, self.caret.cursor);
             let x = p.rect.left() + cx - shift;
             let y = p.rect.top() + cy - self.scroll;

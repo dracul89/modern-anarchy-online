@@ -72,7 +72,7 @@ pub fn update_sight(tags: &mut [Tag], kept: &mut Vec<(String, bool)>, frame: u32
             tag.hidden = known && kept[i].1;
             continue;
         }
-        if known && (i as u32).wrapping_add(frame) % SIGHT_EVERY != 0 {
+        if known && !(i as u32).wrapping_add(frame).is_multiple_of(SIGHT_EVERY) {
             tag.hidden = kept[i].1;
             continue;
         }

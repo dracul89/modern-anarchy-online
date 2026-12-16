@@ -185,7 +185,7 @@ pub fn guide() -> Option<Arc<Guide>> {
             let game = crate::theme::game_dir();
             std::thread::spawn(move || {
                 let started = std::time::Instant::now();
-                let guide = game.and_then(|g| mao_formats::resource::ResourceDatabase::open_game(&g).ok()).map(|db| Guide::of_database(&db)).unwrap_or_default();
+                let guide = game.and_then(|g| mao_formats::resource::ResourceDatabase::open_game(g).ok()).map(|db| Guide::of_database(&db)).unwrap_or_default();
                 eprintln!("tradeskill guide: {} entries, {} of them books, read in {:.1} s", guide.entries.len(), guide.entries.iter().filter(|e| e.guide).count(), started.elapsed().as_secs_f32());
                 let _ = tx.send(Arc::new(guide));
             });

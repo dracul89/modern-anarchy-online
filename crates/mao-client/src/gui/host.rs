@@ -85,7 +85,6 @@ pub enum Key {
     Up,
     Down,
     Insert,
-    V,
     A,
 }
 

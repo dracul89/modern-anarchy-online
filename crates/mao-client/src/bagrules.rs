@@ -543,7 +543,7 @@ impl RulesWindow {
                     });
                 });
                 let wanted = match self.how {
-                    0 => Some(Match::Name(self.text.trim().to_string())).filter(|_| !self.text.trim().is_empty()),
+                    0 => (!self.text.trim().is_empty()).then(|| Match::Name(self.text.trim().to_string())),
                     1 => Some(split_names(&self.text)).filter(|n| !n.is_empty()).map(Match::Names),
                     k => Kind::ALL.get(k - 2).map(|k| Match::Kind(*k)),
                 };

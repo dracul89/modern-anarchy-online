@@ -227,7 +227,7 @@ mod tests {
         let (s, _) = rest(s, Some((b, "B", "")), false, false, w, 5.6, at);
         assert_eq!(up(&s).as_deref(), Some("B"));
         // (nothing with a tip under the pointer: none)
-        assert_eq!(rest(s, None, false, true, false, 6.0, at).0.is_none(), true);
+        assert!(rest(s, None, false, true, false, 6.0, at).0.is_none());
         assert_eq!(plain("<font color=CCRed>Hot</font><br>NCU usage:&nbsp;5"), " Hot  NCU usage: 5");
     }
 }

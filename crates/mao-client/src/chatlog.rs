@@ -61,6 +61,6 @@ mod tests {
         assert_eq!(civil(0), (1970, 1, 1));
         assert_eq!(civil(11_016), (2000, 2, 29));
         assert_eq!(civil(20_385), (2025, 10, 24));
-        assert_eq!(stamp(1_792_800_000 % 86_400 + 20_385 * 86_400 + 3_723), ("2025-10-24.txt".to_string(), "01:02:03".to_string()));
+        assert_eq!(stamp((20_385 * 86_400) + 3_723), ("2025-10-24.txt".to_string(), "01:02:03".to_string()));
     }
 }

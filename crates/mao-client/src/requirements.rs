@@ -220,6 +220,7 @@ pub fn shield_text(result: u32) -> &'static str {
 /// `LandControl_t` +4 (Gamecode FUN_10129b8f): the name, in text category 0x1fb, of a tower build's result flags.
 /// Nothing on the client asks it with flags of its own (its only caller, operator 0x50, gets 0 from the client's
 /// `LandControlClient_t`, FUN_10129b3e); kept with the shield's for the names.
+#[cfg(test)]
 pub fn build_text(result: u32) -> &'static str {
     const NAMES: [(u32, &str); 18] = [
         (8, "NoLCinDistrict"),
@@ -537,7 +538,7 @@ fn judge(criteria: &[Criterion], holder: Holder, ctx: &dyn Context, told: &mut V
             // (0x10007ca7) stat 251's nibble (|value| / 1000 & 7) below |value| % 1000, or (a negative value) not below it
             0x42 => {
                 let a = v.abs();
-                let nibble = (ctx.stat(holder, 0xfb).ok_or(unknown)? >> ((a / 1000 & 7) * 4)) & 0xf;
+                let nibble = (ctx.stat(holder, 0xfb).ok_or(unknown)? >> (((a / 1000) & 7) * 4)) & 0xf;
                 if v >= 0 { nibble < a % 1000 } else { nibble >= a % 1000 }
             }
             // (0x10007bdd) is flying: the dynel the picker the VALUE names finds is a character in movement mode 7

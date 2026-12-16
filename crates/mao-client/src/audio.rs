@@ -572,6 +572,7 @@ impl Sandy {
     }
 
     /// `ReleaseSample(source, time)`: stopped, its sound deleted (the memory given back); its children and variants released.
+    #[allow(clippy::only_used_in_recursion)] // (the original takes the time too, and does nothing else with it)
     pub fn release_sample(&mut self, s: Option<usize>, time: f32) {
         let Some(s) = s else { return };
         if !self.initialized || !self.sources[s].prefetched {
@@ -1132,12 +1133,14 @@ impl Sandy {
     }
 
     /// `PlayDistrictSample(name)`: the source `<name>_<district>` played.
+    #[allow(dead_code)] // (the original's sound interface, ported whole; nothing calls this part of it)
     pub fn play_district(&mut self, name: &str) {
         let s = self.source_of(sound_id(&format!("{name}_{}", self.district)));
         self.play_sample(s, 1.0, [0.0; 3], 0.0, 0, 0.0, 100, 1, 0, [0.0; 3]);
     }
 
     /// `SetCombatMusicOverride(name)`: kept, its layer looked up when next needed.
+    #[allow(dead_code)] // (the original's sound interface, ported whole; nothing calls this part of it)
     pub fn set_combat_music_override(&mut self, name: Option<&str>) {
         self.override_name = name.map(str::to_string);
         self.override_layer = 0;
@@ -1280,6 +1283,7 @@ impl Sandy {
     }
 
     /// `MuteAllbutNext()`.
+    #[allow(dead_code)] // (the original's sound interface, ported whole; nothing calls this part of it)
     pub fn mute_all_but_next(&mut self) {
         self.mute_all_but_next = true;
         self.next_allowed = true;
@@ -1454,6 +1458,7 @@ impl Module {
     }
 
     /// `SetMasterMute(mute)`: the totals (only the effect one passed on).
+    #[allow(dead_code)] // (the original's sound interface, ported whole; nothing calls this part of it)
     pub fn set_master_mute(&mut self, mute: bool) {
         self.master_mute = if mute { 0.0 } else { 1.0 };
         self.total_fx = product(&[self.master, self.fx, self.master_mute, self.fx_mute]);
@@ -1469,6 +1474,7 @@ impl Module {
     }
 
     /// `SetFadeFXVolume(fade)`: the effect total faded.
+    #[allow(dead_code)] // (the original's sound interface, ported whole; nothing calls this part of it)
     pub fn set_fade_fx_volume(&mut self, fade: f32) {
         self.total_fx = product(&[self.master, self.fx, self.master_mute, self.fx_mute, fade]);
         self.pass_fx();

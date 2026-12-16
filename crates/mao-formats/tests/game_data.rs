@@ -996,7 +996,6 @@ fn zones_and_districts() {
         // (an empty list the original refuses too: "number of districts=0")
         if d.is_none() && data.len() > 19 && data[18] != 0 {
             panic!("playfield {}: version {}, zones {}, count {}, {} bytes; head {:02x?}", id.instance, u16::from_le_bytes([data[12], data[13]]), u32::from_le_bytes(data[14..18].try_into().unwrap()), data[18], data.len(), &data[19..90.min(data.len())]);
-            continue;
         }
         read += 1;
     }

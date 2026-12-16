@@ -152,6 +152,7 @@ impl Liquid {
         None
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.infos.is_empty()
     }

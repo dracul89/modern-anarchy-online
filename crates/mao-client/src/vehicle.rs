@@ -62,11 +62,6 @@ const RADIUS: f32 = 0.4;
 /// The longest step `Run` takes at once (+0x104).
 const STEP: f32 = 0.4;
 
-/// A segment's first front face on a triangle: the point, its normal and how far along (0 to 1).
-fn triangle_hit(t: &[V3; 3], start: V3, end: V3) -> Option<(V3, V3, f32)> {
-    triangle_ray(t, start, end).filter(|h| (0.0..=1.0).contains(&h.2))
-}
-
 /// The line through `start` and `end` on a triangle's front face, before the start or past the end as well (FUN_100190f8 sets
 /// no bound on how far along): the point, its normal and how far along.
 fn triangle_ray(t: &[V3; 3], start: V3, end: V3) -> Option<(V3, V3, f32)> {

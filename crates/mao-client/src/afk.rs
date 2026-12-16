@@ -118,6 +118,7 @@ impl Away {
         !self.message.is_empty()
     }
 
+    #[cfg(test)]
     pub fn message(&self) -> &str {
         &self.message
     }

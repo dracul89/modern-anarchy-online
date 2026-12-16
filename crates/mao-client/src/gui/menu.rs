@@ -74,7 +74,6 @@ pub struct Entry {
     pub tooltip: String,
     pub tooltip_body: String,
     pub criteria: String,
-    pub invoke: String,
     pub mode: Mode,
     pub actions: Vec<Actions>,
     /// A `<Menu>` entry's own menu.
@@ -108,7 +107,6 @@ impl Entry {
             tooltip: super::xml::ldb_text(&text("tooltip")),
             tooltip_body: super::xml::ldb_text(&text("tooltip_body")),
             criteria: text("criteria"),
-            invoke,
             mode,
             actions,
             sub,
@@ -270,7 +268,6 @@ pub fn perk_entries(perks: &[(u32, String)]) -> Vec<Entry> {
         tooltip: String::new(),
         tooltip_body: String::new(),
         criteria: String::new(),
-        invoke: String::new(),
         mode: Mode::None,
         actions,
         sub: None,

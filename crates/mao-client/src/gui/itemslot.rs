@@ -25,7 +25,6 @@ pub struct SlotItem {
 
 #[derive(Default)]
 pub struct ItemSlot {
-    pub flags: i32,
     /// The slot's picture under the icon (an `ItemIconView` element alone has none).
     pub background: bool,
     pub item: Option<SlotItem>,
@@ -86,7 +85,7 @@ impl Control for ItemSlot {
 /// An `ItemSlotView` element (`ItemIconView` for the icon alone).
 pub fn create(tree: &mut Tree, e: &Element, background: bool) -> Id {
     // (View(element, 0, true): flags 0)
-    tree.add(Node::from_element(e, 0, Box::new(ItemSlot { flags: e.int("iconview_flags", 0), background, item: None })))
+    tree.add(Node::from_element(e, 0, Box::new(ItemSlot { background, item: None })))
 }
 
 /// Puts an item in a slot (none empties it); its name becomes the slot's tip.

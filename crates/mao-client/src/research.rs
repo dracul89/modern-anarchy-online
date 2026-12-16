@@ -293,6 +293,7 @@ impl<'a> Model<'a> {
 const TABS: [&str; 3] = ["Allocate Research", "Available Research", "Finished Research"];
 const FILES: [&str; 3] = ["Research.xml", "ResearchDetails.xml", "ResearchFinished.xml"];
 
+#[derive(Default)]
 pub struct ResearchWindow {
     pub open: bool,
     was_open: bool,
@@ -313,11 +314,6 @@ pub struct ResearchWindow {
     skin: u64,
 }
 
-impl Default for ResearchWindow {
-    fn default() -> ResearchWindow {
-        ResearchWindow { open: false, was_open: false, tab: 0, personal: 0, global: 0, goals: [(None, 0); 2], lines: [None; 2], info: String::new(), finished: 0, trees: None, built: None, skin: 0 }
-    }
-}
 
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")

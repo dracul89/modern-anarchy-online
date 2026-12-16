@@ -123,53 +123,6 @@ pub fn mip_chain(image: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
     (data, levels)
 }
 
-#[cfg(test)]
-mod mip_tests {
-    /// The chain as it was made a pixel at a time (before 2026-12-05): the quicker one must give the same bytes.
-    fn slow_chain(image: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
-        let mut data = image.to_vec();
-        let (mut w, mut h) = (width as usize, height as usize);
-        let mut level_start = 0;
-        let mut levels = 1;
-        while w > 1 || h > 1 {
-            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-            let mut next = Vec::with_capacity(nw * nh * 4);
-            for y in 0..nh {
-                for x in 0..nw {
-                    let mut sum = [0u32; 4];
-                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                        let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
-                        let at = level_start + (sy * w + sx) * 4;
-                        for c in 0..4 {
-                            sum[c] += data[at + c] as u32;
-                        }
-                    }
-                    next.extend(sum.map(|v| ((v + 2) / 4) as u8));
-                }
-            }
-            level_start = data.len();
-            data.extend_from_slice(&next);
-            (w, h) = (nw, nh);
-            levels += 1;
-        }
-        (data, levels)
-    }
-
-    #[test]
-    fn the_quick_chain_gives_the_same_bytes() {
-        let mut seed = 0x1234_5678u32;
-        for (w, h) in [(1, 1), (2, 2), (3, 5), (7, 1), (1, 9), (64, 64), (256, 128), (33, 17), (6, 10)] {
-            let image: Vec<u8> = (0..w * h * 4)
-                .map(|_| {
-                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    (seed >> 24) as u8
-                })
-                .collect();
-            assert_eq!(super::mip_chain(&image, w, h), slow_chain(&image, w, h), "{w} by {h}");
-        }
-    }
-}
-
 /// The image file in a texture object's bytes, with its signature restored,
 /// and its format.
 pub fn image_file(object: &[u8]) -> Result<(Vec<u8>, Format), Error> {
@@ -247,4 +200,51 @@ pub fn decode_ground(object: &[u8]) -> Result<Texture, Error> {
     )?;
     let rgba = decoded.to_rgba8();
     Ok(Texture { width: rgba.width(), height: rgba.height(), format, rgba: rgba.into_raw(), mips: 1, packed: None })
+}
+
+#[cfg(test)]
+mod mip_tests {
+    /// The chain as it was made a pixel at a time (before 2026-12-05): the quicker one must give the same bytes.
+    fn slow_chain(image: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
+        let mut data = image.to_vec();
+        let (mut w, mut h) = (width as usize, height as usize);
+        let mut level_start = 0;
+        let mut levels = 1;
+        while w > 1 || h > 1 {
+            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+            let mut next = Vec::with_capacity(nw * nh * 4);
+            for y in 0..nh {
+                for x in 0..nw {
+                    let mut sum = [0u32; 4];
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
+                        let at = level_start + (sy * w + sx) * 4;
+                        for c in 0..4 {
+                            sum[c] += data[at + c] as u32;
+                        }
+                    }
+                    next.extend(sum.map(|v| ((v + 2) / 4) as u8));
+                }
+            }
+            level_start = data.len();
+            data.extend_from_slice(&next);
+            (w, h) = (nw, nh);
+            levels += 1;
+        }
+        (data, levels)
+    }
+
+    #[test]
+    fn the_quick_chain_gives_the_same_bytes() {
+        let mut seed = 0x1234_5678u32;
+        for (w, h) in [(1, 1), (2, 2), (3, 5), (7, 1), (1, 9), (64, 64), (256, 128), (33, 17), (6, 10)] {
+            let image: Vec<u8> = (0..w * h * 4)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 24) as u8
+                })
+                .collect();
+            assert_eq!(super::mip_chain(&image, w, h), slow_chain(&image, w, h), "{w} by {h}");
+        }
+    }
 }

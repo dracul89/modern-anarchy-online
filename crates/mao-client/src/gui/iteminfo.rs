@@ -946,7 +946,7 @@ mod tests {
             let data = db.get(Id { kind: item::TEMPLATE, instance: id }).ok().flatten()?;
             let it = Item::parse(&data)?;
             let has = item::actions(&data).iter().any(|a| a.kind == 6 && !a.criteria.is_empty());
-            has.then(|| (id, it.name))
+            has.then_some((id, it.name))
         });
         // (and a weapon's page: item class 1)
         let weapon = (200_000..210_000).find_map(|id| {

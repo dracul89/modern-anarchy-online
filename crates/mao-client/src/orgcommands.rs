@@ -34,7 +34,6 @@ pub enum Step {
     Send { command: u8, targeted: bool, text: String },
     /// A question box first, whose yes sends the message (`leave`, `disband`).
     Ask(crate::orgboxes::Ask),
-    Nothing,
 }
 
 /// A text of the game's (text.mdb 110 by name), or this client's own words.

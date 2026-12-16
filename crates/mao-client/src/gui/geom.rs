@@ -78,8 +78,4 @@ impl Rect {
     pub fn bounds(&self) -> Rect {
         Rect::new(0.0, 0.0, self.width(), self.height())
     }
-
-    pub fn contains(&self, p: Point) -> bool {
-        p.x >= self.left && p.x <= self.right && p.y >= self.top && p.y <= self.bottom
-    }
 }

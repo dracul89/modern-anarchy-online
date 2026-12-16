@@ -86,7 +86,7 @@ impl Macros {
     pub fn from_bytes(bytes: &[u8]) -> Macros {
         let mut macros = Macros::default();
         let mut at = 0;
-        let mut number = |at: &mut usize| -> Option<i32> {
+        let number = |at: &mut usize| -> Option<i32> {
             let v = i32::from_be_bytes(bytes.get(*at..*at + 4)?.try_into().ok()?);
             *at += 4;
             Some(v)

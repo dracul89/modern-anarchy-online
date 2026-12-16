@@ -352,7 +352,7 @@ mod tests {
     use super::*;
 
     fn item(actions: Vec<mao_formats::item::Action>) -> GearItem {
-        GearItem { slot: 70, item_id: 11, high_id: 12, count: 1, quality: 150, bag: false, container: (0, 0), flags: 0, can: 0, name: "A thing".into(), description: String::new(), icon: None, effects: Vec::new(), actions, kind: 0 }
+        GearItem { slot: 70, item_id: 11, high_id: 12, count: 1, quality: 150, bag: false, container: (0, 0), flags: 0, can: 0, name: "A thing".into(), icon: None, effects: Vec::new(), actions, kind: 0 }
     }
 
     #[test]

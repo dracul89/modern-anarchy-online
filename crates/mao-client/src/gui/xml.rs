@@ -333,14 +333,10 @@ impl Element {
             None => default,
         }
     }
-
-    /// The child elements named `name` (any case).
-    pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Element> + 'a {
-        self.children.iter().filter(move |c| c.name.eq_ignore_ascii_case(name))
-    }
 }
 
 /// A `|`-joined list of flag names (spaces allowed) by `table`; numbers are taken as they are.
+#[cfg(test)]
 pub fn flags(text: &str, table: &[(&str, u32)]) -> u32 {
     text.split('|')
         .map(str::trim)

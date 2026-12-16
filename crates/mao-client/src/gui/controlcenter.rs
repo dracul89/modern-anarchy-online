@@ -73,7 +73,6 @@ pub const WINDOWS: &[(&str, &str)] = &[
 /// drawn.
 pub struct CCMenuView {
     pub script: String,
-    pub criteria: String,
     pub entries: Vec<Entry>,
     /// Each entry's button size (from the skin, once loaded), and whether its criteria held this frame.
     pub sizes: Vec<egui::Vec2>,
@@ -211,7 +210,7 @@ impl CCMenuView {
 
     pub fn create(tree: &mut Tree, e: &Element) -> Id {
         let criteria = e.attribute("criteria").unwrap_or("").to_string();
-        let view = CCMenuView { script: e.attribute("script").unwrap_or("").to_string(), criteria: criteria.clone(), entries: Vec::new(), sizes: Vec::new(), shown: Vec::new() };
+        let view = CCMenuView { script: e.attribute("script").unwrap_or("").to_string(), entries: Vec::new(), sizes: Vec::new(), shown: Vec::new() };
         let mut node = Node::from_element(e, 4, Box::new(view));
         // (its own criteria join its activation's, FUN_10065300's "(%s) && (%s)")
         if !criteria.trim().is_empty() {
@@ -275,7 +274,7 @@ impl Opens {
     }
 
     /// The way an entry's menu opens from a menu that opened this way: to the side it went.
-    pub fn from_entry(self) -> Opens {
+    pub fn of_sub_menu(self) -> Opens {
         if self == Opens::Left { Opens::Left } else { Opens::Right }
     }
 }
@@ -640,7 +639,7 @@ impl ControlCenter {
             // (a menu from a button in a row opens above it, from a button in a column out of the column's side; one from
             // a menu entry beside it, to the side its own menu went)
             let at = popup_at(p.opens, p.anchor, egui::vec2(width, total), depth > 0, screen);
-            let sub_opens = p.opens.from_entry();
+            let sub_opens = p.opens.of_sub_menu();
             egui::Area::new(egui::Id::unique(("cc-popup", depth))).fixed_pos(at).order(egui::Order::Foreground).show(ctx, |ui| {
                 // (the menu's area takes its whole room: its entries are drawn and hit by their own rects, which leave
                 // the area of no size, and egui then counts the pointer as over nothing. A press on an entry also went
@@ -848,8 +847,8 @@ mod tests {
         assert_eq!(popup_at(Opens::Left, right_button, size, false, screen), egui::pos2(770.0, 560.0 - 10.0 - 154.0));
         assert_eq!(popup_at(Opens::Above, left_button, size, false, screen), egui::pos2(15.0, 560.0 - 154.0));
         // (an entry's menu: beside it, its bottom the entry's, on the side its menu went)
-        assert_eq!(Opens::Left.from_entry(), Opens::Left);
-        assert_eq!(Opens::Above.from_entry(), Opens::Right);
+        assert_eq!(Opens::Left.of_sub_menu(), Opens::Left);
+        assert_eq!(Opens::Above.of_sub_menu(), Opens::Right);
         assert_eq!(popup_at(Opens::Left, right_button, size, true, screen), egui::pos2(770.0, 580.0 - 154.0));
         // (kept on the screen)
         assert_eq!(popup_at(Opens::Left, egui::Rect::from_min_size(egui::pos2(20.0, 100.0), egui::vec2(80.0, 20.0)), size, false, screen), egui::pos2(0.0, 0.0));
@@ -976,7 +975,7 @@ mod tests {
         let mut entries: Vec<Entry> = menu.children.iter().map(Entry::from_element).collect();
         let own = crate::gui::menu::own_entry(&entries[1]).unwrap();
         entries.insert(2, own);
-        let mut view = CCMenuView { script: String::new(), criteria: String::new(), entries, sizes: vec![egui::vec2(30.0, 20.0), egui::vec2(40.0, 20.0), egui::vec2(50.0, 20.0), egui::vec2(100.0, 22.0)], shown: vec![true, true, true, false] };
+        let mut view = CCMenuView { script: String::new(), entries, sizes: vec![egui::vec2(30.0, 20.0), egui::vec2(40.0, 20.0), egui::vec2(50.0, 20.0), egui::vec2(100.0, 22.0)], shown: vec![true, true, true, false] };
         let (places, size) = view.places();
         let at: Vec<(usize, [f32; 4])> = places.iter().map(|(i, r)| (*i, [r.min.x, r.min.y, r.width(), r.height()])).collect();
         // (the hidden fourth entry still sets the width; the own entry goes beside "Skills")

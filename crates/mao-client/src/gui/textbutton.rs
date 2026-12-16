@@ -49,11 +49,6 @@ impl TextButton {
         }
     }
 
-    /// `SetText`: all three texts.
-    pub fn set_text(&mut self, text: &str) {
-        self.texts = [text.to_string(), text.to_string(), text.to_string()];
-    }
-
     fn view_for(&self, state: usize, enabled: bool) -> std::cell::RefMut<'_, TextView> {
         let mut v = self.view.borrow_mut();
         v.set_text(&self.texts[state]);

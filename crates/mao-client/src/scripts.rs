@@ -255,6 +255,7 @@ impl Runner {
         true
     }
 
+    #[cfg(test)]
     pub fn running(&self) -> bool {
         self.at < self.lines.len()
     }

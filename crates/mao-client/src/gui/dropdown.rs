@@ -31,7 +31,6 @@ pub struct DropdownMenu {
     pub selection: Option<usize>,
     /// `SetMaxStringWidth`: a fixed width for the text, else the widest entry's.
     pub max_width: Option<f32>,
-    enabled: bool,
     /// The list while it is open, and a press asking for it.
     menu: Option<PopupMenu>,
     want_open: bool,
@@ -39,7 +38,7 @@ pub struct DropdownMenu {
 
 impl DropdownMenu {
     pub fn new() -> DropdownMenu {
-        DropdownMenu { enabled: true, ..Default::default() }
+        DropdownMenu::default()
     }
 
     /// `AppendItem`: its index; the first one added is selected.

@@ -47,11 +47,6 @@ impl Grid {
         let (w, h) = ((extent[0] / cell).ceil() as usize + 1, (extent[1] / cell).ceil() as usize + 1);
         Grid { origin, cell, w, h, cells: vec![0; w * h] }
     }
-
-    pub fn index(&self, x: f32, z: f32) -> Option<usize> {
-        let (ix, iz) = (((x - self.origin[0]) / self.cell).floor(), ((z - self.origin[1]) / self.cell).floor());
-        (ix >= 0.0 && iz >= 0.0 && (ix as usize) < self.w && (iz as usize) < self.h).then(|| iz as usize * self.w + ix as usize)
-    }
 }
 
 /// What the interface needs to follow the builder: a whole new grid (a new playfield) or some new cells.
@@ -78,6 +73,7 @@ pub type TileBlocks = std::sync::Mutex<std::collections::HashMap<(u32, usize), s
 /// The ground's picture: each cell's tile texture (the terrain's tile word: its index's texture, turned by its top two
 /// bits as the ground's model turns it) shrunk to a few pixels a side, so that the whole ground is at most 2048 pixels
 /// across. `tile` gives a ground texture by its instance: width, height and RGBA.
+#[cfg(test)]
 pub fn ground_picture(terrain: &Terrain, tile: impl Fn(u32) -> Option<(usize, usize, Vec<u8>)> + Sync) -> Ground {
     ground_picture_with(terrain, tile, &TileBlocks::default())
 }

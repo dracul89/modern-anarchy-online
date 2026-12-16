@@ -12,7 +12,7 @@ use mao_formats::planetmap::{PlanetMap, pack};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.len() < 10 || (args.len() - 5) % 5 != 0 {
+    if args.len() < 10 || !(args.len() - 5).is_multiple_of(5) {
         eprintln!("planetmapbuild <maps folder> <folder> <name> <type> <coords.xml> (<picture> <left> <top> <right> <bottom>)...");
         std::process::exit(2);
     }

@@ -47,7 +47,7 @@ pub struct List {
 pub fn parse(data: &[u8]) -> Option<List> {
     let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()));
     let coded = word(1)?;
-    if coded % 0x3f1 != 0 || coded / 0x3f1 == 0 || coded / 0x3f1 - 1 >= 0x7531 {
+    if coded % 0x3f1 != 0 || coded / 0x3f1 == 0 || coded / 0x3f1 > 0x7531 {
         return None;
     }
     let mut at = 5;

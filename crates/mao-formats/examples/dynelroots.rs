@@ -15,7 +15,7 @@ fn main() {
             let mesh = d.stat(12).filter(|&m| m > 0).or_else(|| {
                 *templates.entry(d.template).or_insert_with(|| {
                     let data = db.get(Id { kind: mao_formats::item::TEMPLATE, instance: d.template }).ok().flatten()?;
-                    mao_formats::item::Item::parse(&data)?.stat(12).filter(|&m| m > 0).map(|m| m as u32)
+                    mao_formats::item::Item::parse(&data)?.stat(12).filter(|&m| m > 0)
                 })
             });
             if let Some(m) = mesh {

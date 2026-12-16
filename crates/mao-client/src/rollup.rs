@@ -254,13 +254,6 @@ fn default_height(name: &str) -> f32 {
     }
 }
 
-/// The docked windows in the column's order (for the tests and the layout file).
-pub fn names() -> Vec<String> {
-    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    load(&mut state);
-    state.pages.iter().map(|p| p.name.clone()).collect()
-}
-
 /// The pages of the original's rollup area file (`aoprefs::rollup_pages`) that are windows here, each its view's
 /// `page_height` (plus one: pixels) high, or this client's starting height without one; none when no view is known.
 fn seed_pages(file: &[(String, bool, f32)]) -> Option<Vec<Page>> {

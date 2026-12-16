@@ -174,7 +174,7 @@ impl RaidBars {
             let size = crate::gui::host::preferred_pixels(&bar.tree, bar.root, false);
             bar.at = egui::pos2(bar.at.x.min(screen.max.x - size.x).max(screen.min.x), bar.at.y.min(screen.max.y - size.y).max(screen.min.y));
             let (tree, root, level) = (&mut bar.tree, bar.root, bar.level);
-            let area = egui::Area::new(egui::Id::new(name(t, k))).fixed_pos(bar.at).order(egui::Order::Middle).show(ctx, |ui| {
+            let area = egui::Area::new(egui::Id::unique(name(t, k))).fixed_pos(bar.at).order(egui::Order::Middle).show(ctx, |ui| {
                 ui.set_opacity(level);
                 let fill = egui::Color32::from_rgba_unmultiplied(palette.panel[0], palette.panel[1], palette.panel[2], 160);
                 egui::Frame::NONE.fill(fill).inner_margin(2.0).show(ui, |ui| {

@@ -226,7 +226,7 @@ pub struct Fxs {
 }
 
 thread_local! {
-    static FXS: RefCell<Fxs> = RefCell::new(Fxs {
+    static FXS: RefCell<Fxs> = const { RefCell::new(Fxs {
         data_path: PathBuf::new(),
         expansion: 0,
         named: BTreeMap::new(),
@@ -242,7 +242,7 @@ thread_local! {
         prints: Vec::new(),
         errors: Vec::new(),
         current: None,
-    });
+    }) };
 }
 
 /// The engine, briefly (never held while a value is worked out).
@@ -389,7 +389,7 @@ fn class_set_expansion(o: &Obj, expansion: u32) {
         let (vars, blobs) = {
             let mut class = o.class.borrow_mut();
             let Some(c) = class.as_mut() else { return };
-            (std::mem::take(&mut c.variables[e]), std::mem::replace(&mut c.blobs[e], Default::default()))
+            (std::mem::take(&mut c.variables[e]), std::mem::take(&mut c.blobs[e]))
         };
         for v in vars.into_values() {
             set_variable(o, v, 0);
@@ -2480,6 +2480,7 @@ pub fn has_event() -> bool {
 }
 
 /// A named object (`QueryObject`).
+#[cfg(test)]
 pub fn query(name: &str) -> Option<Obj> {
     with(|e| e.named.get(&id(name)).cloned())
 }
@@ -2504,10 +2505,6 @@ pub fn string_of(v: &Variable) -> Option<String> {
 /// A variable's elements (0 for one value) and its type.
 pub fn count_of(v: &Variable) -> u32 {
     v.count
-}
-
-pub fn kind_of(v: &Variable) -> i32 {
-    v.kind.get()
 }
 
 /// Element `i`'s float (slot 15), vector (slot 23) and word (slot 7); the value's for a single one.
@@ -2555,6 +2552,7 @@ pub fn blob_material(b: &StateBlob, owner: &Obj) -> Option<Rc<Variable>> {
 }
 
 /// The live objects (`Noname` and named).
+#[cfg(test)]
 pub fn objects() -> (usize, usize) {
     with(|e| (e.unnamed.len(), e.named.len()))
 }

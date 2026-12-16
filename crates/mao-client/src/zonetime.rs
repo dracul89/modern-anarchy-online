@@ -15,7 +15,6 @@ use mao_render::{Camera, Gpu, Renderer};
 
 /// One playfield's stages, in order, with their times.
 pub struct Timing {
-    pub playfield: u32,
     pub stages: Vec<(&'static str, Duration)>,
 }
 
@@ -76,7 +75,7 @@ pub fn run(game: &str, playfields: &[u32]) -> Result<Vec<Timing>, String> {
         let image = renderer.render_to_image(&gpu, &scene, &camera, width, height);
         lap("first frame", &mut stages);
         let _ = (props.len(), ground.map(|g| g.size), image.len());
-        let timing = Timing { playfield, stages };
+        let timing = Timing { stages };
         eprintln!(
             "zonetime {playfield}: {:.0} ms ({}) {} parts, {} instances, {} collision triangles",
             timing.total().as_secs_f64() * 1000.0,

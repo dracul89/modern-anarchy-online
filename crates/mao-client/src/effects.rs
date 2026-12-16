@@ -697,6 +697,7 @@ pub fn flare1_particles(f: &Flare1, at: [f32; 3], t: f32, salt: u32) -> Vec<Part
 /// between 2 and 50, each jittered by up to 0.01 of the line, in the first colour). All of it ends when the cast does
 /// (`length`: the casting state machine deletes the effect). Phases 3 and 4 (the projectile and the impact) are not played:
 /// no program names a template that has them.
+#[cfg(test)]
 pub fn cast_particles(c: &CastShow, t: f32) -> Vec<Particle> {
     cast_particles_on(c, t, &|_| None)
 }
@@ -2417,6 +2418,7 @@ pub fn body_scale(frames: &[(String, mao_formats::model::Matrix)]) -> f32 {
 /// The torso scale a Spiral2 takes on a body (FUN_1011230d): `GetTorsoSphereRadi` over 0.25075 (the radius of the usual
 /// body's word, 0x05000500) times the CAT mesh's frame scale (the body's scale); 1 (FUN_101121e9's default) for a body
 /// without one.
+#[cfg(test)]
 pub fn torso_scale(frames: &[(String, mao_formats::model::Matrix)]) -> f32 {
     torso_lengths(frames).map_or(1.0, |(_, r)| r / 0.25075000524520874)
 }
@@ -3810,6 +3812,7 @@ impl Shot {
 
     /// The sparks of the shot `age` seconds after it was cast; `body` is the target's posed surface when it is known (the hits
     /// thrown from it, Stars mode 15, use it).
+    #[cfg(test)]
     pub fn particles(&self, age: f32, body: Option<Body>) -> Vec<Particle> {
         self.particles_on(age, body, &|_| None)
     }
@@ -3834,7 +3837,7 @@ impl Shot {
         }
         let landed = if travelling { age - FLIGHT } else { age };
         // (the hit's particles as its own controls fade them: no fade in or out of the client's own)
-        if let (Some(hit), true) = (&self.hit, landed >= 0.0 && landed < LANDING) {
+        if let (Some(hit), true) = (&self.hit, (0.0..LANDING).contains(&landed)) {
             let from_body = match (hit, &body) {
                 (Visual::Stars(s), Some(b)) if s.mode == 15 => Some(stars_off_body(s, b, landed)),
                 _ => None,
@@ -5078,7 +5081,7 @@ mod tests {
         // (the usual body's word 0x05000500: radius 0.25075, so scale 1; none: 1)
         let usual = mao_formats::catmesh::CatMesh { colour: 0x0500_0500, ..Default::default() };
         let frame = torso_frame(&usual);
-        assert!((torso_scale(&[frame.clone()]) - 1.0).abs() < 1e-6);
+        assert!((torso_scale(std::slice::from_ref(&frame)) - 1.0).abs() < 1e-6);
         assert_eq!(torso_scale(&[]), 1.0);
         // (a body at 150%: its frames taken through the scale)
         let k = 1.5;
@@ -5796,7 +5799,7 @@ mod tests {
         // on the ring's height, out from the centre by the radius to the drift of a whole life (15 steps of 0.025)
         for p in &out {
             let r = (p.position[0] - 10.0).hypot(p.position[1] - 20.0);
-            assert!(p.position[2] == 5.0 && r >= 0.15 * 0.99 - 1e-3 && r <= 0.15 * (1.0 + 0.025 * 15.0) + 1e-3, "{r}");
+            assert!(p.position[2] == 5.0 && (0.15 * 0.99 - 1e-3..=0.15 * (1.0 + 0.025 * 15.0) + 1e-3).contains(&r), "{r}");
             assert!(p.colour[3] > 0.0 && p.colour[3] <= 1.0 && p.size == 0.1);
         }
         // no more than the 32 newest links, and a life of 0.5 s at 30 a second is 15 of them
@@ -5887,7 +5890,7 @@ broken line
         let mut parts = vec![mao_formats::model::Part { name: String::new(), world: mao_formats::model::IDENTITY, vertices: vec![mao_formats::model::Vertex { position: [0.0, 1.0, 0.0], normal: [1.0, 0.0, 0.0], uv: [0.0; 2], colour: mao_formats::model::Vertex::UNBAKED }], indices: vec![], material: Default::default() }];
         deform_parts(&mut parts, &d, 0.3);
         let x = parts[0].vertices[0].position[0];
-        assert!(x >= 0.0 && x <= 0.05 + 1e-6, "{x}");
+        assert!((0.0..=0.05 + 1e-6).contains(&x), "{x}");
         assert_eq!(parts[0].vertices[0].position[1], 1.0);
         // (FUN_100d776f's phase: t = 0.03, ((0 + 13t) × 13 + (1 − 11t) × 17 + 0) × 11 + t = 181.09; 0.05 × sin² of it × the
         // strength, 0.8 here, ramping out)

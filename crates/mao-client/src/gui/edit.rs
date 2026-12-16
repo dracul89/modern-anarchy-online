@@ -38,16 +38,18 @@ impl Caret {
 
     /// Keeps the cursor and the anchor on the text's character boundaries.
     pub fn clamp(&mut self, text: &str) {
-        let fix = |mut i: usize| {
-            i = i.min(text.len());
-            while !text.is_char_boundary(i) {
-                i -= 1;
-            }
-            i
-        };
-        self.cursor = fix(self.cursor);
-        self.anchor = self.anchor.map(fix);
+        self.cursor = on_boundary(text, self.cursor);
+        self.anchor = self.anchor.map(|a| on_boundary(text, a));
     }
+}
+
+/// The last place at or before `i` where a character of the text begins (or its end).
+fn on_boundary(text: &str, mut i: usize) -> usize {
+    i = i.min(text.len());
+    while !text.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
 }
 
 fn prev_char(text: &str, i: usize) -> usize {

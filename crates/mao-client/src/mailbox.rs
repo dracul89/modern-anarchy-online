@@ -75,6 +75,7 @@ pub struct Opened {
     pub item: Option<(String, Option<Arc<Icon>>)>,
 }
 
+#[derive(Default)]
 pub struct MailWindow {
     /// The inbox window.
     pub open: bool,
@@ -97,11 +98,6 @@ pub struct MailWindow {
     pub said: Vec<String>,
 }
 
-impl Default for MailWindow {
-    fn default() -> MailWindow {
-        MailWindow { open: false, count: None, entries: Vec::new(), selected: None, opened: None, message: Default::default(), window: None, list: None, shown: None, said: Vec::new(), deleting: None, keeper: Default::default() }
-    }
-}
 
 impl MailWindow {
     /// A sample for a headless preview.

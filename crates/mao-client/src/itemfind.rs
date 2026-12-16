@@ -213,7 +213,7 @@ impl Find {
         }
         // (Escape in the field puts the line away)
         let mut close = (field.has_focus() || field.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape));
-        let button = ui.interact(parts.close, ui.id().with("find-close"), egui::Sense::click()).on_hover_text("Put the find away: the items are back in their places.");
+        let button = ui.interact(parts.close, ui.scope_id().with("find-close"), egui::Sense::click()).on_hover_text("Put the find away: the items are back in their places.");
         painter.text(parts.close.center(), egui::Align2::CENTER_CENTER, "x", egui::FontId::proportional(13.0), if button.hovered() { hover } else { accent });
         close |= button.clicked();
         if let Some(found) = found {
@@ -222,7 +222,7 @@ impl Find {
                 let words = "Look into them";
                 let width = painter.layout_no_wrap(words.to_string(), egui::FontId::proportional(11.0), accent).size().x;
                 let at = egui::Rect::from_min_max(egui::pos2((right - width - 4.0).max(parts.line.left()), parts.line.top()), parts.line.max);
-                let look = ui.interact(at, ui.id().with("find-look"), egui::Sense::click()).on_hover_text("Uses each bag that was not looked into yet, one after the other; their windows stay shut.");
+                let look = ui.interact(at, ui.scope_id().with("find-look"), egui::Sense::click()).on_hover_text("Uses each bag that was not looked into yet, one after the other; their windows stay shut.");
                 painter.text(at.right_center(), egui::Align2::RIGHT_CENTER, words, egui::FontId::proportional(11.0), if look.hovered() { hover } else { accent });
                 if look.clicked() {
                     crate::itemindex::ask_scan();

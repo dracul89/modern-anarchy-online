@@ -77,7 +77,7 @@ impl Reader<'_> {
 pub fn all_towers(data: &[u8]) -> Option<Vec<Tower>> {
     let mut r = Reader { data, at: 1 };
     let marker = r.u32()?;
-    if marker % 0x3f1 != 0 || marker == 0 || marker / 0x3f1 - 1 >= 0x7531 {
+    if marker % 0x3f1 != 0 || marker == 0 || marker / 0x3f1 > 0x7531 {
         return None;
     }
     (0..marker / 0x3f1 - 1).map(|_| r.tower()).collect()

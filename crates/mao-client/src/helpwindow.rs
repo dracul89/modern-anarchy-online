@@ -191,7 +191,7 @@ impl Assistant {
         let (tx, rx) = channel();
         let (dir, game, sources) = (help_dir(), crate::theme::game_dir(), config().sources);
         std::thread::spawn(move || {
-            let _ = tx.send(Arc::new(mao_help::load(&Store::new(dir), game.as_deref(), &sources)));
+            let _ = tx.send(Arc::new(mao_help::load(&Store::new(dir), game, &sources)));
         });
         self.loading = Some(rx);
     }
@@ -552,7 +552,7 @@ pub fn show(ctx: &egui::Context, palette: &Palette) -> bool {
         if std::env::var("MAO_UI_PREVIEW").as_deref() == Ok("assistant") {
             w.open = true;
             w.started = true;
-            w.index = Some(Arc::new(mao_help::load(&Store::new(help_dir()), crate::theme::game_dir().as_deref(), &config().sources)));
+            w.index = Some(Arc::new(mao_help::load(&Store::new(help_dir()), crate::theme::game_dir(), &config().sources)));
             if let Ok(question) = std::env::var("MAO_HELP_QUESTION") {
                 w.question = question.clone();
                 w.asked = question;

@@ -68,7 +68,7 @@ pub fn picture(ctx: &egui::Context, src: &str) -> Option<(egui::TextureId, egui:
     match source(src)? {
         Source::Sprite(name) => crate::skin::skin(ctx)?.get(&name).map(|s| (s.texture.id(), s.size)),
         Source::Icon(id) => {
-            let cache: IconCache = ctx.data_mut(|d| d.get_temp_mut_or_default::<IconCache>(egui::Id::new("markup-icons")).clone());
+            let cache: IconCache = ctx.data_mut(|d| d.get_temp_mut_or_default::<IconCache>(egui::Id::unique("markup-icons")).clone());
             let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
             cache
                 .entry(id)

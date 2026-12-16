@@ -9,7 +9,8 @@
 
 use mao_formats::sound::sound_id;
 
-/// The sound controller's own sounds (FUN_1004496c: `GetSoundID` of each name, in its +0 to +0x24 order).
+/// The sound controller's own sounds (FUN_1004496c: `GetSoundID` of each name, in its +0 to +0x20 order; at +0x24 it keeps
+/// `SM_Sandy_Game_Feet_Atrox_Land`, which FUN_100452d3 never plays).
 pub struct Generic {
     pub walk: u32,
     pub run: u32,
@@ -20,7 +21,6 @@ pub struct Generic {
     pub tail: u32,
     pub huge: u32,
     pub land: u32,
-    pub atrox_land: u32,
 }
 
 impl Default for Generic {
@@ -35,7 +35,6 @@ impl Default for Generic {
             tail: sound_id("SM_Sandy_Swish_tail"),
             huge: sound_id("SM_Sandy_Swish_huge"),
             land: sound_id("SM_Sandy_Game_Feet_Man_Land"),
-            atrox_land: sound_id("SM_Sandy_Game_Feet_Atrox_Land"),
         }
     }
 }
@@ -43,8 +42,6 @@ impl Default for Generic {
 /// A note's event at a character.
 pub struct Note<'a> {
     pub event: i32,
-    /// The character's global position.
-    pub position: [f32; 3],
     /// Its animation set's sounds (`npc::Template::sounds`), if it has a set, and the seed picking among an event's variants.
     pub set: Option<(&'a mao_formats::npc::Template, u32)>,
     /// Its vehicle is falling (`Vehicle_t` +0x52): no steps.
@@ -486,7 +483,7 @@ pub fn effect_sounds(gfx: &mao_formats::gfx::Gfx, effect: i32) -> Vec<EffectSoun
             Some(EffectSound {
                 id,
                 velocity: [r.float(1), r.float(2), r.float(3)],
-                volume: if volume < 0.0 { 0.0 } else if 1.0 < volume { 1.0 } else { volume },
+                volume: volume.clamp(0.0, 1.0),
                 range: r.float(5),
                 delay: r.float(6),
                 defer: r.float(7),
@@ -612,7 +609,7 @@ mod tests {
     #[test]
     fn steps_swishes_and_sets() {
         let g = Generic::default();
-        let at = |event: i32| Note { event, position: [0.0; 3], set: None, falling: false, sneaking: false, material: 3, liquid: -9999.0 };
+        let at = |event: i32| Note { event, set: None, falling: false, sneaking: false, material: 3, liquid: -9999.0 };
         assert_eq!(note(&g, &at(0x26)), Some(Play { id: g.walk, volume: 1.0, material: 3 }));
         assert_eq!(note(&g, &at(0x85)), Some(Play { id: g.land, volume: 1.0, material: 3 }));
         assert_eq!(note(&g, &at(0x74)), Some(Play { id: g.kick, volume: 1.0, material: 0 }));
@@ -716,7 +713,7 @@ mod tests {
         assert_eq!(liquid_depth(None, [210.0, 19.5, 160.0]).0, -9999.0);
         // (a landing in it is silent; a step in it sounds)
         let g = Generic::default();
-        let n = |event: i32| Note { event, position: [0.0; 3], set: None, falling: false, sneaking: false, material: 9, liquid: 0.5 };
+        let n = |event: i32| Note { event, set: None, falling: false, sneaking: false, material: 9, liquid: 0.5 };
         assert_eq!(note(&g, &n(0x85)), None);
         assert_eq!(note(&g, &n(0x26)), Some(Play { id: g.walk, volume: 1.0, material: 9 }));
     }

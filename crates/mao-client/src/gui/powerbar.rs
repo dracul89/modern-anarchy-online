@@ -87,7 +87,7 @@ pub fn labels_of(label: &str, left: &str, right: &str) -> Labels {
 impl PowerBar {
     /// `SetValue`: held to 0 to 1.
     pub fn set_value(&mut self, v: f32) {
-        self.value = if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v };
+        self.value = v.clamp(0.0, 1.0);
     }
 
     /// The kept part of a picture `size` big (from its top left): `Recalculate`'s cut.

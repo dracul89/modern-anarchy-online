@@ -431,7 +431,7 @@ fn hidden_hint_alpha(seconds: f32) -> f32 {
 
 /// The short line at the top of the screen that tells the interface is hidden and which key shows it, at `alpha`.
 fn paint_hidden_hint(ctx: &egui::Context, text: &str, alpha: f32) {
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("hidden_hint")));
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("hidden_hint")));
     let font = egui::FontId::proportional(14.0);
     let galley = painter.layout_no_wrap(text.to_string(), font, egui::Color32::WHITE.gamma_multiply(alpha));
     let screen = ctx.content_rect();
@@ -1572,7 +1572,7 @@ impl Ui {
             if let Some((id, name)) = chat_window.macro_made.take() {
                 egui::DragAndDrop::set_payload(&ctx, hotbar::Action::Macro { id, name });
             }
-            requests.chat.extend(chat_window.outs.drain(..));
+            requests.chat.append(&mut chat_window.outs);
             // (a window's "?" button: its help page, `chrome::HELP_PAGES`)
             for url in crate::chrome::take_help() {
                 info_view.show_url(&url);
@@ -1642,7 +1642,7 @@ impl Ui {
             if crate::helpwindow::show(&ctx, palette) {
                 settings.save();
             }
-            tips.watch(&hud.location, *gear_open, skills_window.open, shop.open, hud.stats.get(&60).copied().unwrap_or(0) as i64);
+            tips.watch(&hud.location, *gear_open, skills_window.open, shop.open, hud.stats.get(&60).copied().unwrap_or(0));
             for url in tips.show(&ctx, palette, dt) {
                 info_view.show_url(&url);
             }
@@ -3401,7 +3401,7 @@ fn target_frame(ctx: &egui::Context, skin: &crate::skin::Skin, bar: &TargetBar, 
         if let Some(of) = &bar.target_of {
             let line = egui::Rect::from_min_size(rect.left_bottom() + egui::vec2(0.0, 1.0), egui::vec2(width, 12.0));
             if let Some(who) = bar.target_of_select {
-                let click = ui.interact(line, egui::Id::new(("target_of", bar.hostile)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let click = ui.interact(line, egui::Id::unique(("target_of", bar.hostile)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 if click.clicked() {
                     crate::team::send(crate::team::Command::Select(who));
                 }

@@ -144,11 +144,11 @@ pub fn fill_listed(cells: &mut Cells, items: &[u32], columns: usize) {
     let mut taken = BTreeSet::new();
     cells.retain(|place, cell| items.contains(place) && taken.insert(*cell));
     for &place in items {
-        if !cells.contains_key(&place) {
+        cells.entry(place).or_insert_with(|| {
             let free = first_free(&taken, columns);
             taken.insert(free);
-            cells.insert(place, free);
-        }
+            free
+        });
     }
 }
 
@@ -302,6 +302,7 @@ pub fn split_refusal(item: &Stack, count: u32, free_place: bool) -> Option<Optio
 
 /// The count typed into the split box for a stack of `count`: 1 to one less than the stack (the original's split mode
 /// keeps its number in that range, FUN_10041ca4); nothing for what is no number.
+#[cfg(test)]
 pub fn split_count(typed: &str, count: u32) -> Option<u32> {
     let n: u32 = typed.trim().parse().ok()?;
     (count > 1).then(|| n.clamp(1, count - 1))
@@ -317,7 +318,7 @@ pub fn split_entry(entries: &mut Vec<mao_net::inventory::Entry>, place: u32, cou
     if count == 0 || entries[at].count as u32 <= count {
         return None;
     }
-    let mut new = entries[at].clone();
+    let mut new = entries[at];
     new.slot = free;
     new.count = count as u16;
     entries[at].count -= count as u16;
