@@ -1556,7 +1556,7 @@ pub fn speak(kind: u8, text: String, record: Vec<u8>) {
 pub fn send_chat(out: crate::chatwindow::Out) {
     match CHAT_OUT.get() {
         Some(tx) => {
-            let _ = tx.lock().unwrap().send(out);
+            let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(out);
         }
         None => CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, "The chat server is not connected.")),
     }

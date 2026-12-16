@@ -10520,5 +10520,11 @@ Tests: `crash::tests::a_threads_panic_is_told_from_its_end`. Run in a window wit
 made to end, after three seconds (a change not kept): exit code 42 both times, the message only after the panic. The
 box itself was off in those runs.
 
-**Not done:** the other shared states still taken with `lock().unwrap()`; a failure of the chat's own thread is only in
-`crash.log`.
+**Not done:** a failure of the chat's own thread is only in `crash.log`.
+
+**Every other shared lock of the client** (the same day): `lock().unwrap()` panics in any thread that takes a lock
+another one panicked with, so the rest were made `lock().unwrap_or_else(|e| e.into_inner())` as most already were: 136
+places in `mao-client`, `mao-render` and `mao-formats` (the windows' lists, places and fades, the docks and the rollup
+column, the chat's groups, the textures decoded ahead, the database's reader, which seeks to a place of its own before
+every read). New code should take its locks that way. The patcher's database file (`mao-install`, `ctree/file.rs`)
+keeps `unwrap`: it writes the game's files, and a write broken off halfway must not be gone on with.

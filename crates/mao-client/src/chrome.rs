@@ -24,7 +24,7 @@ fn pins_path() -> std::path::PathBuf {
 }
 
 pub fn pinned(name: &str) -> bool {
-    let mut list = PINNED.lock().unwrap();
+    let mut list = PINNED.lock().unwrap_or_else(|e| e.into_inner());
     list.get_or_insert_with(|| std::fs::read_to_string(pins_path()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default()).iter().any(|n| n == name)
 }
 
@@ -32,7 +32,7 @@ pub fn pinned(name: &str) -> bool {
 /// (`WndBorder::SetPinButtonState`, 0x1015b23a: `FadeTo(1.0, 0, 200000)`), and the list is kept.
 fn set_pinned(name: &str, on: bool) {
     pinned(name);
-    let mut guard = PINNED.lock().unwrap();
+    let mut guard = PINNED.lock().unwrap_or_else(|e| e.into_inner());
     let list = guard.get_or_insert_with(Vec::new);
     list.retain(|n| n != name);
     if on {
@@ -72,12 +72,12 @@ fn level_of(fade: &Fade, now: std::time::Instant) -> f32 {
 /// A window's level now (1: solid).
 pub fn fade_level(name: &str) -> f32 {
     let now = std::time::Instant::now();
-    FADES.lock().unwrap().iter().find(|f| f.0 == name).map_or(1.0, |f| level_of(&f.1, now))
+    FADES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| f.0 == name).map_or(1.0, |f| level_of(&f.1, now))
 }
 
 fn fade_to(name: &str, to: f32, delay: f32, duration: f32) {
     let now = std::time::Instant::now();
-    let mut fades = FADES.lock().unwrap();
+    let mut fades = FADES.lock().unwrap_or_else(|e| e.into_inner());
     let hovered = fades.iter().find(|f| f.0 == name).is_some_and(|f| f.1.hovered);
     let from = fades.iter().find(|f| f.0 == name).map_or(1.0, |f| level_of(&f.1, now));
     fades.retain(|f| f.0 != name);
@@ -94,7 +94,7 @@ fn can_fade(name: &str) -> bool {
 /// A window's fading toward `to` over `duration` seconds from now, unless it is already going there: the chat window's
 /// own (FUN_100972da: `Window::FadeTo(level, 0, duration)`).
 fn fade_toward(name: &str, to: f32, duration: f32) {
-    let going = FADES.lock().unwrap().iter().find(|f| f.0 == name).map(|f| f.1.to);
+    let going = FADES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| f.0 == name).map(|f| f.1.to);
     if going != Some(to) {
         fade_to(name, to, 0.0, duration);
     }
@@ -103,7 +103,7 @@ fn fade_toward(name: &str, to: f32, duration: f32) {
 /// While a fade of the window is under way or waiting, the next frames are asked for.
 fn repaint_while_fading(ctx: &egui::Context, name: &str) {
     let now = std::time::Instant::now();
-    if let Some((_, f)) = FADES.lock().unwrap().iter().find(|f| f.0 == name) {
+    if let Some((_, f)) = FADES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| f.0 == name) {
         let end = f.start + std::time::Duration::from_secs_f32(f.duration);
         if now < end {
             ctx.request_repaint_after(if now < f.start { f.start - now } else { std::time::Duration::from_millis(30) });
@@ -127,14 +127,14 @@ fn note_hover(ctx: &egui::Context, name: &str, layer: egui::LayerId) {
         return;
     }
     let hovered = ctx.input(|i| i.pointer.hover_pos()).is_some_and(|p| ctx.layer_id_at(p) == Some(layer));
-    let before = FADES.lock().unwrap().iter().find(|f| f.0 == name).is_some_and(|f| f.1.hovered);
+    let before = FADES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| f.0 == name).is_some_and(|f| f.1.hovered);
     if hovered != before {
         if hovered {
             fade_to(name, 1.0, 0.0, 0.2);
         } else if can_fade(name) {
             fade_to(name, 0.3, 2.0, 1.0);
         }
-        let mut fades = FADES.lock().unwrap();
+        let mut fades = FADES.lock().unwrap_or_else(|e| e.into_inner());
         match fades.iter_mut().find(|f| f.0 == name) {
             Some(f) => f.1.hovered = hovered,
             None => fades.push((name.to_string(), Fade { from: 1.0, to: 1.0, start: std::time::Instant::now(), duration: 0.0, hovered })),
@@ -163,7 +163,7 @@ pub const HELP_PAGES: &[(&str, &str)] = &[
 static HELP_ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub fn take_help() -> Vec<String> {
-    std::mem::take(&mut *HELP_ASKED.lock().unwrap())
+    std::mem::take(&mut *HELP_ASKED.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// The windows Escape asked to close (`Ui::close_with_escape`): each closes the next time it is shown, as its close button would
@@ -171,7 +171,7 @@ pub fn take_help() -> Vec<String> {
 static CLOSING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub fn close_soon(name: &str) {
-    CLOSING.lock().unwrap().push(name.to_string());
+    CLOSING.lock().unwrap_or_else(|e| e.into_inner()).push(name.to_string());
 }
 
 /// The frame's menu button pressed: the window's name, where its menu goes, and the frame it was pressed in (none:
@@ -193,7 +193,7 @@ thread_local! {
 /// Where the menu of the window `name` is to be shown, when its frame's button was pressed: a window with a menu of
 /// its own asks after it has been drawn.
 pub fn frame_menu(name: &str) -> Option<egui::Pos2> {
-    let mut asked = FRAME_ASKED.lock().unwrap();
+    let mut asked = FRAME_ASKED.lock().unwrap_or_else(|e| e.into_inner());
     let at = asked.as_ref().filter(|(n, _, _)| n == name).map(|(_, at, _)| *at)?;
     *asked = None;
     Some(at)
@@ -202,12 +202,12 @@ pub fn frame_menu(name: &str) -> Option<egui::Pos2> {
 /// Asks the window `name` for its menu at `at` (a rollup page's menu button, `rollup.rs`): a window with a menu of
 /// its own takes it ([`frame_menu`]) while it is drawn.
 pub fn ask_frame_menu(name: &str, at: egui::Pos2, frame: u64) {
-    *FRAME_ASKED.lock().unwrap() = Some((name.to_string(), at, Some(frame)));
+    *FRAME_ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some((name.to_string(), at, Some(frame)));
 }
 
 /// A press of [`ask_frame_menu`] from before frame `frame` that no window took: where its menu goes (the ask is gone).
 pub fn frame_menu_left(name: &str, frame: u64) -> Option<egui::Pos2> {
-    let mut asked = FRAME_ASKED.lock().unwrap();
+    let mut asked = FRAME_ASKED.lock().unwrap_or_else(|e| e.into_inner());
     let at = asked.as_ref().filter(|(n, _, f)| n == name && f.is_none_or(|f| f < frame)).map(|(_, at, _)| *at)?;
     *asked = None;
     Some(at)
@@ -223,18 +223,18 @@ static CLOSING_NEXT: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Closes a window the next time it is shown, asked from its own menu (after it was drawn this frame).
 pub fn close_next(name: &str) {
-    CLOSING_NEXT.lock().unwrap().push(name.to_string());
+    CLOSING_NEXT.lock().unwrap_or_else(|e| e.into_inner()).push(name.to_string());
 }
 
 /// The end of a frame: Escape's requests not taken (the windows not shown) are dropped, and the menus' requests of
 /// this frame wait for the next.
 pub fn end_frame() {
-    let next = std::mem::take(&mut *CLOSING_NEXT.lock().unwrap());
-    *CLOSING.lock().unwrap() = next;
+    let next = std::mem::take(&mut *CLOSING_NEXT.lock().unwrap_or_else(|e| e.into_inner()));
+    *CLOSING.lock().unwrap_or_else(|e| e.into_inner()) = next;
 }
 
 pub(crate) fn take_closing(name: &str) -> bool {
-    let mut list = CLOSING.lock().unwrap();
+    let mut list = CLOSING.lock().unwrap_or_else(|e| e.into_inner());
     let before = list.len();
     list.retain(|n| n != name);
     list.len() != before
@@ -283,7 +283,7 @@ static DIALOG_SEEN: Mutex<Vec<(&'static str, u64)>> = Mutex::new(Vec::new());
 pub fn focus_when_new(ctx: &egui::Context, name: &'static str, field: &egui::Response) {
     static SEEN: Mutex<Vec<(&'static str, u64)>> = Mutex::new(Vec::new());
     let frame = ctx.cumulative_frame_nr();
-    let mut seen = SEEN.lock().unwrap();
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     let was = seen.iter().find(|s| s.0 == name).map(|s| s.1);
     seen.retain(|s| s.0 != name);
     seen.push((name, frame));
@@ -317,7 +317,7 @@ pub fn dialog_placed(ctx: &egui::Context, palette: &Palette, name: &'static str,
     debug_assert!(DIALOGS.contains(&name), "{name} is not listed in chrome::DIALOGS");
     let frame = ctx.cumulative_frame_nr();
     let fresh = {
-        let mut seen = DIALOG_SEEN.lock().unwrap();
+        let mut seen = DIALOG_SEEN.lock().unwrap_or_else(|e| e.into_inner());
         let was = seen.iter().find(|s| s.0 == name).map(|s| s.1);
         seen.retain(|s| s.0 != name);
         seen.push((name, frame));
@@ -390,7 +390,7 @@ pub fn text_dialog(ctx: &egui::Context, palette: &Palette, name: &'static str, t
     debug_assert!(DIALOGS.contains(&name), "{name} is not listed in chrome::DIALOGS");
     let frame = ctx.cumulative_frame_nr();
     let fresh = {
-        let mut seen = DIALOG_SEEN.lock().unwrap();
+        let mut seen = DIALOG_SEEN.lock().unwrap_or_else(|e| e.into_inner());
         let was = seen.iter().find(|s| s.0 == name).map(|s| s.1);
         seen.retain(|s| s.0 != name);
         seen.push((name, frame));
@@ -673,8 +673,8 @@ pub fn window<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str
     let title = title.to_string();
     let view = name;
     let name = name.to_string();
-    if OWN.lock().unwrap().iter().any(|n| *n == name) {
-        OWN.lock().unwrap().retain(|n| *n != name);
+    if OWN.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|n| *n == name) {
+        OWN.lock().unwrap_or_else(|e| e.into_inner()).retain(|n| *n != name);
         fade_to(&name, 1.0, 0.0, 0.0);
     }
     // (the pin and the fading are the window's: an area's for a docked view)
@@ -744,14 +744,14 @@ pub fn window<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str
             static PICTURED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
             let pictured = std::env::var("MAO_FRAME_MENU").is_ok_and(|n| n == name) && !PICTURED.swap(true, std::sync::atomic::Ordering::Relaxed);
             if response.clicked() || pictured {
-                *FRAME_ASKED.lock().unwrap() = Some((name.clone(), egui::pos2(rect.left(), rect.bottom() + 5.0), (!pictured).then(|| ctx.cumulative_frame_nr())));
+                *FRAME_ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some((name.clone(), egui::pos2(rect.left(), rect.bottom() + 5.0), (!pictured).then(|| ctx.cumulative_frame_nr())));
             }
             title_left = rect.right() + 4.0;
         }
         // (a press no window took for a menu of its own: the frame's, which has the one entry)
-        let stale = FRAME_ASKED.lock().unwrap().as_ref().filter(|(n, _, frame)| *n == name && frame.is_none_or(|f| f < ctx.cumulative_frame_nr())).map(|(_, at, _)| *at);
+        let stale = FRAME_ASKED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(n, _, frame)| *n == name && frame.is_none_or(|f| f < ctx.cumulative_frame_nr())).map(|(_, at, _)| *at);
         if let Some(at) = stale {
-            *FRAME_ASKED.lock().unwrap() = None;
+            *FRAME_ASKED.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let autofade = crate::gui::xml::ldb_named(10000, "AutofadeWindow", "Autofade Window");
             FRAME_POPUP.with(|p| *p.borrow_mut() = Some((name.clone(), menu_marked(ctx, at, &[(autofade, true, Some(!pinned(&win))), (close_entry(), true, None)]))));
         }
@@ -797,7 +797,7 @@ pub fn window<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str
             if response.clicked() {
                 match what {
                     "pin" => set_pinned(&win, !down),
-                    "help" => HELP_ASKED.lock().unwrap().extend(help.map(|page| format!("file://{page}"))),
+                    "help" => HELP_ASKED.lock().unwrap_or_else(|e| e.into_inner()).extend(help.map(|page| format!("file://{page}"))),
                     _ => close = true,
                 }
             }
@@ -835,7 +835,7 @@ pub fn bare_window(ctx: &egui::Context, palette: &Palette, name: &str, fade: (f3
     }
     crate::layout::track(name);
     {
-        let mut own = OWN.lock().unwrap();
+        let mut own = OWN.lock().unwrap_or_else(|e| e.into_inner());
         if !own.iter().any(|n| n == name) {
             own.push(name.to_string());
             drop(own);

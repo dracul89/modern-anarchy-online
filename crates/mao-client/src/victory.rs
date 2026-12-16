@@ -160,12 +160,12 @@ pub fn heard(kind: u8, sender: &str, line: &str) -> Option<Side> {
     if kind != TOWER_CHANNEL || !sender.is_empty() {
         return None;
     }
-    WARS.lock().unwrap().heard(line, Instant::now())
+    WARS.lock().unwrap_or_else(|e| e.into_inner()).heard(line, Instant::now())
 }
 
 /// `/fxscript victory <side>` (the ten minutes begun now) and `/fxscript victory off` (none: all ended).
 pub fn hold(side: Option<Side>) {
-    let mut wars = WARS.lock().unwrap();
+    let mut wars = WARS.lock().unwrap_or_else(|e| e.into_inner());
     match side {
         Some(side) => wars.start(side, Instant::now()),
         None => wars.stop(),
@@ -174,7 +174,7 @@ pub fn hold(side: Option<Side>) {
 
 /// Whether confetti falls in `playfield` now for a victory.
 pub fn celebrating(playfield: u32) -> bool {
-    WARS.lock().unwrap().celebrating(playfield, Instant::now())
+    WARS.lock().unwrap_or_else(|e| e.into_inner()).celebrating(playfield, Instant::now())
 }
 
 #[cfg(test)]

@@ -64,7 +64,7 @@ pub const WIDTH: f32 = 240.0;
 /// them, under the menus, tooltips and a view being carried (egui's higher orders).
 pub fn raise(ctx: &egui::Context) {
     let names: Vec<String> = {
-        let state = STATE.lock().unwrap();
+        let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
         state.pages.iter().filter(|p| p.shown == state.frame).map(|p| p.name.clone()).collect()
     };
     for name in names {
@@ -213,7 +213,7 @@ fn save(state: &Rollup) {
 
 /// Whether the window is a page of the rollup area now.
 pub fn docked(name: &str) -> bool {
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     load(&mut state);
     state.pages.iter().any(|p| p.name == name)
 }
@@ -226,7 +226,7 @@ fn coming_height(name: &str) -> f32 {
 
 /// Makes a page a free window again.
 pub fn undock(name: &str) {
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     load(&mut state);
     if state.pages.iter().any(|p| p.name == name) {
         state.pages.retain(|p| p.name != name);
@@ -236,7 +236,7 @@ pub fn undock(name: &str) {
 
 /// How wide the column is on screen now: the widest page drawn lately; 0 without pages.
 pub fn column_width() -> f32 {
-    let state = STATE.lock().unwrap();
+    let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     state.pages.iter().filter(|p| live(&state, p)).map(|p| p.width.max(WIDTH)).fold(0.0, f32::max)
 }
 
@@ -256,7 +256,7 @@ fn default_height(name: &str) -> f32 {
 
 /// The docked windows in the column's order (for the tests and the layout file).
 pub fn names() -> Vec<String> {
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     load(&mut state);
     state.pages.iter().map(|p| p.name.clone()).collect()
 }
@@ -278,7 +278,7 @@ fn seed_pages(file: &[(String, bool, f32)]) -> Option<Vec<Page>> {
 /// A new frame: the pages drawn from now on belong to it. Without `rollup.ini`, once the character is known, the
 /// pages are taken from the original's file for it, when it has one.
 pub fn begin_frame() {
-    let mut guard = STATE.lock().unwrap();
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let state = &mut *guard;
     state.frame += 1;
     load(state);
@@ -299,7 +299,7 @@ pub fn begin_frame() {
 
 /// `cc_rollup_controller_fade_level`, the alpha of the black behind the column (FUN_100487ff).
 pub fn set_fade(level: f32) {
-    STATE.lock().unwrap().fade = level.clamp(0.0, 1.0);
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).fade = level.clamp(0.0, 1.0);
 }
 
 /// A page's height on screen (FUN_1004844c, in pixels): its header and the row under it, or, expanded, the header,
@@ -386,7 +386,7 @@ pub fn column_target(ctx: &egui::Context, at: egui::Pos2) -> Option<Option<Strin
         return None;
     }
     let header = header_height(ctx);
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     load(&mut state);
     let on = places(&state, column.top() - state.scroll, header).into_iter().find(|(_, y, h)| at.y >= *y && at.y < y + h).map(|(n, _, _)| n);
     Some(on)
@@ -413,7 +413,7 @@ fn put_in(pages: &mut Vec<Page>, live: &dyn Fn(&Page) -> bool, view: &str, on: O
 /// its free window's room as its height.
 pub fn put(view: &str, on: Option<&str>) -> bool {
     let height = coming_height(view);
-    let mut guard = STATE.lock().unwrap();
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let state = &mut *guard;
     load(state);
     let frame = state.frame;
@@ -436,7 +436,7 @@ struct Pressed {
 /// view height here each frame, before it is shown; `None` gives the page back to its grip (their list mode). This
 /// client's own: the original's pages are sized by the grip alone.
 pub fn set_fit(name: &str, height: Option<f32>) {
-    let mut guard = STATE.lock().unwrap();
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let state = &mut *guard;
     state.fitted.retain(|n| n != name);
     let Some(height) = height else { return };
@@ -476,7 +476,7 @@ pub fn page<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str, 
     let header = header_height(ctx);
     let column = column(ctx);
     let (top, expanded, height, width, fade, backdrop, sizable) = {
-        let mut guard = STATE.lock().unwrap();
+        let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
         let state = &mut *guard;
         load(state);
         let frame = state.frame;
@@ -598,7 +598,7 @@ pub fn page<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str, 
                 ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
             }
         });
-        if let Some(p) = STATE.lock().unwrap().pages.iter_mut().find(|p| p.name == name) {
+        if let Some(p) = STATE.lock().unwrap_or_else(|e| e.into_inner()).pages.iter_mut().find(|p| p.name == name) {
             p.width = WIDTH;
         }
         shown
@@ -609,7 +609,7 @@ pub fn page<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str, 
     {
         let pointer = ctx.input(|i| i.pointer.interact_pos());
         let down = ctx.input(|i| i.pointer.primary_down());
-        let mut guard = STATE.lock().unwrap();
+        let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
         let state = &mut *guard;
         if let Some(h) = pressed.held.take() {
             state.held = Some((name.to_string(), h));

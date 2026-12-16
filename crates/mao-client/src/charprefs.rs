@@ -77,7 +77,7 @@ pub fn detached() -> bool {
 
 /// The character playing, once known.
 pub fn character() -> Option<u32> {
-    *CHARACTER.lock().unwrap()
+    *CHARACTER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The character's folder beside a settings file: `chars/<id>`.
@@ -106,7 +106,7 @@ pub fn file(name: &str) -> PathBuf {
 /// The character is known: its folder is made, and each of its files it does not have yet is copied from the shared
 /// one. Returns the files copied.
 pub fn set_character(id: u32) -> Vec<String> {
-    let mut guard = CHARACTER.lock().unwrap();
+    let mut guard = CHARACTER.lock().unwrap_or_else(|e| e.into_inner());
     if *guard == Some(id) {
         return Vec::new();
     }

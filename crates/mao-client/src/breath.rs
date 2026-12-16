@@ -72,7 +72,7 @@ pub fn note_playfield(game: &str, db: &mao_formats::resource::ResourceDatabase, 
     if !spots.is_empty() {
         eprintln!("playfield {playfield}: {} statels of snow or ice", spots.len());
     }
-    *SPOTS.lock().unwrap() = Some((playfield, std::sync::Arc::new(spots)));
+    *SPOTS.lock().unwrap_or_else(|e| e.into_inner()) = Some((playfield, std::sync::Arc::new(spots)));
 }
 
 fn read_spots(game: &str, db: &mao_formats::resource::ResourceDatabase, playfield: u32) -> Vec<[f32; 2]> {
@@ -90,7 +90,7 @@ fn read_spots(game: &str, db: &mao_formats::resource::ResourceDatabase, playfiel
 
 /// The snowy statels of the playfield last loaded (none before one is).
 pub fn cold_spots() -> std::sync::Arc<Vec<[f32; 2]>> {
-    SPOTS.lock().unwrap().as_ref().map_or_else(Default::default, |(_, s)| s.clone())
+    SPOTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or_else(Default::default, |(_, s)| s.clone())
 }
 
 /// How cold it is round `at` (0 to 1) by the snowy statels within [`COLD_REACH`] across the ground, and the snow falling

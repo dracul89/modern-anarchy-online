@@ -110,7 +110,7 @@ impl CtFile {
             if count == 0 {
                 return Err(Error::Format("automatic segments, and none"));
             }
-            let mut segments = file.segments.lock().unwrap();
+            let mut segments = file.segments.lock().unwrap_or_else(|e| e.into_inner());
             // (the header's count, then any further segment files that say they belong: an install whose segments and
             // index were updated without the main file's header counts more of them than it says)
             for k in 1..word(&header, 0xcc) {
@@ -176,7 +176,7 @@ impl CtFile {
 
     /// Reads `buf.len()` bytes at `position`, across segments.
     pub fn read(&self, mut position: u64, buf: &mut [u8]) -> Result<()> {
-        let mut segments = self.segments.lock().unwrap();
+        let mut segments = self.segments.lock().unwrap_or_else(|e| e.into_inner());
         let auto = self.flags() & AUTO_SEGMENTS != 0;
         let mut done = 0;
         while done < buf.len() {

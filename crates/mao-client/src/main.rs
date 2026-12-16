@@ -266,7 +266,7 @@ impl Textures {
     /// Whether a texture has no see-through pixel (a missing one counts as opaque); looks at a prefetched copy before decoding again.
     pub fn is_opaque(&self, kind: u32, instance: u32) -> bool {
         let opaque = |t: &Texture| t.rgba[..(t.width as usize * t.height as usize * 4).min(t.rgba.len())].chunks_exact(4).all(|p| p[3] >= 250);
-        if let Some(texture) = self.ready.lock().unwrap().get(&(kind, instance)) {
+        if let Some(texture) = self.ready.lock().unwrap_or_else(|e| e.into_inner()).get(&(kind, instance)) {
             return texture.as_ref().is_none_or(opaque);
         }
         self.get(kind, instance).is_none_or(|t| opaque(&t))
@@ -290,8 +290,8 @@ impl Textures {
 
     /// A texture for the renderer's upload: one decoded ahead by [`Textures::prefetch`] (mip levels and all), else decoded now.
     pub fn get_for_upload(&self, kind: u32, instance: u32) -> Option<Texture> {
-        self.handed.lock().unwrap().insert((kind, instance));
-        if let Some(texture) = self.ready.lock().unwrap().remove(&(kind, instance)) {
+        self.handed.lock().unwrap_or_else(|e| e.into_inner()).insert((kind, instance));
+        if let Some(texture) = self.ready.lock().unwrap_or_else(|e| e.into_inner()).remove(&(kind, instance)) {
             return texture;
         }
         self.get(kind, instance)
@@ -308,7 +308,7 @@ impl Textures {
         wanted.sort_unstable();
         wanted.dedup();
         {
-            let (handed, ready) = (self.handed.lock().unwrap(), self.ready.lock().unwrap());
+            let (handed, ready) = (self.handed.lock().unwrap_or_else(|e| e.into_inner()), self.ready.lock().unwrap_or_else(|e| e.into_inner()));
             wanted.retain(|k| !handed.contains(k) && !ready.contains_key(k));
         }
         profile!("[profile] prefetch: {} textures to decode", wanted.len());
@@ -317,7 +317,7 @@ impl Textures {
 
     /// The textures decoded ahead and not taken yet (`zonetime`).
     pub fn waiting(&self) -> usize {
-        self.ready.lock().unwrap().len()
+        self.ready.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     /// Decodes ahead, as [`Textures::prefetch`] does, only the textures of a model that the renderer was never handed and
@@ -329,7 +329,7 @@ impl Textures {
         wanted.sort_unstable();
         wanted.dedup();
         {
-            let (handed, ready) = (self.handed.lock().unwrap(), self.ready.lock().unwrap());
+            let (handed, ready) = (self.handed.lock().unwrap_or_else(|e| e.into_inner()), self.ready.lock().unwrap_or_else(|e| e.into_inner()));
             wanted.retain(|k| !handed.contains(k) && !ready.contains_key(k));
         }
         self.decode_ahead(&wanted);
@@ -364,7 +364,7 @@ impl Textures {
                     DECODE_NS[0].fetch_add((t1 - t0).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
                     DECODE_NS[1].fetch_add((t2 - t1).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
                     DECODE_NS[2].fetch_add((t3 - t2).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
-                    self.ready.lock().unwrap().insert((kind, instance), texture);
+                    self.ready.lock().unwrap_or_else(|e| e.into_inner()).insert((kind, instance), texture);
                 });
             }
         });
@@ -1921,8 +1921,8 @@ fn run(args: &[String]) -> Result<(), String> {
             let mut model = load_terrain(&db, number).unwrap_or_default();
             if std::env::var_os("MAO_NO_PROPS").is_none() {
                 add_props(game, &db, number, &mut model);
-                *STATEL_EFFECTS.lock().unwrap() = statel_effects(game, &db, number);
-                *PREVIEW_LAMPS.lock().unwrap() = lamps::lights(game, &db, number);
+                *STATEL_EFFECTS.lock().unwrap_or_else(|e| e.into_inner()) = statel_effects(game, &db, number);
+                *PREVIEW_LAMPS.lock().unwrap_or_else(|e| e.into_inner()) = lamps::lights(game, &db, number);
                 breath::note_playfield(game, &db, number);
                 footprints::note_preview(&db, number);
                 footprints::note_playfield(game, &db, number);
@@ -1942,7 +1942,7 @@ fn run(args: &[String]) -> Result<(), String> {
             if let Some(shell) = load_room_shell(&db, number) {
                 viewer::PREVIEW_INTERIOR.store(true, std::sync::atomic::Ordering::Relaxed);
                 let base = mao_formats::playfield::load_anarchy(&db, number).and_then(|a| a.environment);
-                *viewer::PREVIEW_AMBIENT.lock().unwrap() = Some(environment::compute(&mao_formats::areas::load(&db, number), base.as_ref(), [0.0; 3], 1, 0.0, 1.0).ambient);
+                *viewer::PREVIEW_AMBIENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(environment::compute(&mao_formats::areas::load(&db, number), base.as_ref(), [0.0; 3], 1, 0.0, 1.0).ambient);
                 if model.instances.is_empty() {
                     let ground = model.parts.len();
                     model.instances.extend((0..ground).map(|i| (i, model::IDENTITY)));
@@ -1978,7 +1978,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     // MAO_TIMER_BARS=<kind:fill,...>: the game's timer bars in their places (e.g. `1:1,1:0.3,3:0.6,5:0.8`).
                     if let Ok(list) = std::env::var("MAO_TIMER_BARS") {
                         let bars = list.split(',').filter_map(|kv| kv.split_once(':')).enumerate().filter_map(|(place, (k, f))| Some((place, k.trim().parse().ok()?, f.trim().parse().ok()?))).collect();
-                        *ui::TIMERS.lock().unwrap() = bars;
+                        *ui::TIMERS.lock().unwrap_or_else(|e| e.into_inner()) = bars;
                     }
                     // MAO_NOTIFY=<line|line|...>: lines in the notification window.
                     if let Ok(lines) = std::env::var("MAO_NOTIFY") {
@@ -2024,7 +2024,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         }
                         let mut window = stats::StatsWindow::default();
                         window.open = true;
-                        *hud.stats_preview.lock().unwrap() = Some(window);
+                        *hud.stats_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     // MAO_UI_PREVIEW=skills (MAO_COMPARE=<`stat stored shown` file> for real numbers): the Skills window.
                     if preview.as_deref() == Some("skills") {
@@ -2049,7 +2049,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         hud.stats = shown;
                         let mut window = skills::SkillsWindow::default();
                         window.open = true;
-                        *hud.skills_preview.lock().unwrap() = Some(window);
+                        *hud.skills_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     // MAO_UI_PREVIEW=pets MAO_NANOS=<id:ms,id:ms,...>: those programs run on the sample's first pet.
                     if preview.as_deref() == Some("pets") {
@@ -2086,7 +2086,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             rollup::undock("NCU");
                             window.start = (egui::pos2(100.0, 170.0), egui::vec2(780.0, 190.0));
                         }
-                        *hud.ncu_preview.lock().unwrap() = Some(window);
+                        *hud.ncu_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     // MAO_UI_PREVIEW=chat (MAO_CHAT_INPUT=/te): the chat window with sample lines and, with an input, the command list.
                     // MAO_UI_PREVIEW=friends MAO_FRIENDS=<name:1,name:0,...> (1 = online): the friends list.
@@ -2109,7 +2109,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             hud.loot = vec![loot::LootView { opened: 0, own: std::env::var_os("MAO_LOOT_OWN").is_some(), title: loot::title(kind).to_string(), handle, identity: (kind, 0), items: gear::from_entries(&db, &textures, &entries, 220) }];
                             let mut window = loot::LootWindow::default();
                             window.open = true;
-                            *hud.loot_preview.lock().unwrap() = Some(window);
+                            *hud.loot_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                         }
                     }
                     // MAO_UI_PREVIEW=damage: the damage meter with sample fights (MAO_DAMAGE_ROW=<n>: that row's detail; `DamageWindow::preview` has the rest).
@@ -2119,7 +2119,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         let mut tools = extras::Extras::default();
                         tools.damage.open = true;
                         tools.damage.preview();
-                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                        *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
                     }
                     // MAO_UI_PREVIEW=healer (MAO_HEALER_ALONE=1: no team): the healer window over a raid of two teams
                     // with a doctor's own heals from the game (Superior Healing, Complete Healing, Team Healing ...);
@@ -2146,14 +2146,14 @@ fn run(args: &[String]) -> Result<(), String> {
                         }
                         let mut tools = extras::Extras::default();
                         tools.healer.open = true;
-                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                        *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
                     }
                     // MAO_UI_PREVIEW=bagrules: the bag rules with three rules, one of them for a bag no longer carried.
                     if preview.as_deref() == Some("bagrules") {
                         let mut tools = extras::Extras::default();
                         tools.bag_rules.open = true;
                         tools.bag_rules.preview = Some(bagrules::sample());
-                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                        *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
                     }
                     // MAO_UI_PREVIEW=bankrules: the same window at its bank page, two rules, the bank open.
                     if preview.as_deref() == Some("bankrules") {
@@ -2162,7 +2162,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         tools.bag_rules.page = bagrules::Page::Bank;
                         tools.bag_rules.preview = Some(bagrules::sample());
                         tools.bag_rules.preview_bank = Some(bankrules::sample());
-                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                        *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
                     }
                     // MAO_UI_PREVIEW=allbags (MAO_BAGS=<file>, MAO_BAGS_FIND=<text>, MAO_BAGS_KIND=<n>): the view over
                     // all bags, of a character read from the file's lines (`allbags::preview_from`).
@@ -2174,14 +2174,14 @@ fn run(args: &[String]) -> Result<(), String> {
                         tools.allbags.text = std::env::var("MAO_BAGS_FIND").unwrap_or_default();
                         tools.allbags.kind = std::env::var("MAO_BAGS_KIND").ok().and_then(|k| k.parse().ok());
                         tools.allbags.open = true;
-                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                        *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
                     }
                     // MAO_UI_PREVIEW=find (MAO_FIND=<text>): the item finder over two sample characters.
                     if preview.as_deref() == Some("find") {
                         let mut tools = extras::Extras::default();
                         tools.finder.preview = Some(itemindex::sample_at(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) - 600));
                         tools.finder.look_for(&std::env::var("MAO_FIND").unwrap_or_else(|_| "pistol".to_string()));
-                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                        *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
                     }
                     // MAO_UI_PREVIEW=implants (MAO_IMPLANT_TAB=<n>): the implant designer on a set that climbs, made of
                     // the game's own clusters for Treatment and the abilities, held against made-up stats.
@@ -2191,7 +2191,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             let (design, stats) = implants::sample(&data);
                             let mut tools = extras::Extras::default();
                             tools.implants.set_preview(data, stats, design, std::env::var("MAO_IMPLANT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0));
-                            *hud.extras_preview.lock().unwrap() = Some(tools);
+                            *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
                         }
                     }
                     // MAO_PAD=wheel[:<slice>] | pointer | r2 | l2 (with any preview): what the controller shows over the game.
@@ -2210,7 +2210,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         tools.search.look_for(&std::env::var("MAO_SEARCH").unwrap_or_default());
                         tools.search.set_entries(search::sample());
                         tools.search.preview(std::env::var("MAO_SEARCH_ROW").ok().and_then(|n| n.parse().ok()).unwrap_or(0));
-                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                        *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
                     }
                     // MAO_UI_PREVIEW=crafting (MAO_CRAFT=<text to find>, MAO_CRAFT_PAGE=<a name>): the tradeskill guide
                     // read from the game's items; MAO_CRAFT_SAMPLE=1: over a made-up guide, things owned and tried.
@@ -2220,7 +2220,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         tools.crafting.preview = Some(if std::env::var_os("MAO_CRAFT_SAMPLE").is_some() { sample } else { (std::sync::Arc::new(mao_formats::crafting::Guide::of_database(&db)), sample.1, Default::default()) });
                         tools.crafting.look_for(&std::env::var("MAO_CRAFT").unwrap_or_default());
                         tools.crafting.page = std::env::var("MAO_CRAFT_PAGE").ok();
-                        *hud.extras_preview.lock().unwrap() = Some(tools);
+                        *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
                     }
                     // MAO_ALERT=<text> (with any preview): an error box with the text (`chrome::alert`).
                     if let Ok(text) = std::env::var("MAO_ALERT") {
@@ -2242,7 +2242,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         let mut window = perks::PerksWindow::default();
                         window.open = true;
                         window.select_tab(std::env::var("MAO_PERK_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0));
-                        *hud.perks_preview.lock().unwrap() = Some(window);
+                        *hud.perks_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     // (MAO_UI_PREVIEW=vehicles: the vehicles window on the research preview's data, every captured global
                     // goal finished)
@@ -2271,7 +2271,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             rollup::undock("Nano programs");
                             window.start = Some((egui::pos2(40.0, 150.0), egui::vec2(880.0, 230.0)));
                         }
-                        *hud.programs_preview.lock().unwrap() = Some(window);
+                        *hud.programs_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     if preview.as_deref() == Some("friends") {
                         hud.friends = std::env::var("MAO_FRIENDS")
@@ -2289,7 +2289,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         let mut window = friends::FriendsWindow::default();
                         window.open = true;
                         window.demo = std::env::var_os("MAO_FRIENDS_MENU").is_some();
-                        *hud.friends_preview.lock().unwrap() = Some(window);
+                        *hud.friends_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     if preview.as_deref() == Some("chat") {
                         use chatwindow::{Kind, Line};
@@ -2326,7 +2326,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         if let Ok(text) = std::env::var("MAO_CHAT_INPUT") {
                             window.type_text(&text);
                         }
-                        *hud.chat_preview.lock().unwrap() = Some(window);
+                        *hud.chat_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     if preview.as_deref() == Some("map") {
                         // MAO_UI_PREVIEW=map: walk a path through the playfield, revealing the map as the game would.
@@ -2367,13 +2367,13 @@ fn run(args: &[String]) -> Result<(), String> {
                         hud.heading = 0.6;
                         hud.camera_yaw = 4.0;
                         hud.map_dots = vec![([cx + 20.0, cz + 10.0], automap::DotKind::Player), ([cx - 15.0, cz + 25.0], automap::DotKind::Hostile), ([cx + 5.0, cz - 30.0], automap::DotKind::Friendly)];
-                        *hud.map_preview.lock().unwrap() = Some(map);
+                        *hud.map_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(map);
                     }
                     // (the shortcut bar's preview takes the action icons from here)
                     if preview.as_deref() == Some("shortcutbar") {
                         let mut window = actions::ActionsWindow::default();
                         window.load_icons(&textures.clone_handle());
-                        *hud.actions_preview.lock().unwrap() = Some(window);
+                        *hud.actions_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     if preview.as_deref() == Some("actions") {
                         let mut window = actions::ActionsWindow::default();
@@ -2383,7 +2383,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             actions::set_toggles(actions::Toggles { fighting: true, sitting: true, walking: true, sneaking: true, camping: true, crawling: true });
                         }
                         window.load_icons(&textures.clone_handle());
-                        *hud.actions_preview.lock().unwrap() = Some(window);
+                        *hud.actions_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     if preview.as_deref() == Some("npcchat") {
                         // A conversation as the server's messages would give it.
@@ -2401,7 +2401,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         if std::env::var_os("MAO_NPC_TRADE").is_some() {
                             window.apply(Event::StartTrade(npc, 3, "Bring me three Old Bones and I will reward you.".into()));
                         }
-                        *hud.npc_chat_preview.lock().unwrap() = Some(window);
+                        *hud.npc_chat_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     // (MAO_UI_PREVIEW=trade: a trade with a player, the partner's credits in and accepted)
                     if preview.as_deref() == Some("trade") {
@@ -2409,7 +2409,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         window.apply(shop::Change::PlayerOpen { partner: 0x57d8, name: "Humility".into() });
                         window.apply(shop::Change::PartnerCredits(250_000));
                         window.apply(shop::Change::Confirmed { ours: false });
-                        *hud.shop_preview.lock().unwrap() = Some(window);
+                        *hud.shop_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     if preview.as_deref() == Some("shop") {
                         // The captured stock (MAO_CAPTURE=<capture.log>) in the window.
@@ -2430,7 +2430,7 @@ fn run(args: &[String]) -> Result<(), String> {
                                         window.apply(shop::Change::Bought(r));
                                     }
                                 }
-                                *hud.shop_preview.lock().unwrap() = Some(window);
+                                *hud.shop_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                                 // (MAO_SHOP_GEAR=1: the capture's inventory open beside it, to drag from)
                                 if std::env::var_os("MAO_SHOP_GEAR").is_some() {
                                     hud.gear = net::capture_entries(&log.to_string_lossy()).map(|e| gear::from_entries(&db, &textures, &e, 220)).unwrap_or_default();
@@ -2486,7 +2486,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             });
                             window.opened = Some(mailbox::Opened { mail, item });
                         }
-                        *hud.mail_preview.lock().unwrap() = Some(window);
+                        *hud.mail_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     if preview.as_deref() == Some("missionlog") {
                         // The captured mission log (MAO_CAPTURE=<capture.log>, its first `QuestFullUpdate`) in the journal.
@@ -2498,7 +2498,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             let mut window = missionlog::MissionLog::default();
                             window.open = true;
                             window.set(missionlog::missions_from(&value, &icon));
-                            *hud.mission_log_preview.lock().unwrap() = Some(window);
+                            *hud.mission_log_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                         }
                     }
                     if preview.as_deref() == Some("tracker") {
@@ -2530,7 +2530,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         window.tracker_open = true;
                         window.set(missions);
                         window.pick(std::env::var("MAO_TRACKER_PICK").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
-                        *hud.mission_log_preview.lock().unwrap() = Some(window);
+                        *hud.mission_log_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     if preview.as_deref() == Some("planetmap") {
                         // The planet map over the playfield shown (MAO_WAYPOINT=pf,x,z for a waypoint).
@@ -2541,7 +2541,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             let p: Vec<f32> = v.split(',').filter_map(|n| n.trim().parse().ok()).collect();
                             (p.len() == 3).then(|| (p[0] as u32, [p[1], 0.0, p[2]]))
                         });
-                        *hud.planet_preview.lock().unwrap() = Some(window);
+                        *hud.planet_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     if preview.as_deref() == Some("mission") {
                         // The captured offers (MAO_CAPTURE=<capture.log>) in the window.
@@ -2567,7 +2567,7 @@ fn run(args: &[String]) -> Result<(), String> {
                                 }
                                 window.set_offers(offers);
                                 window.selected = Some(3);
-                                *hud.mission_preview.lock().unwrap() = Some(window);
+                                *hud.mission_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                             }
                         }
                     }

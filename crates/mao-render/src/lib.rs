@@ -618,7 +618,7 @@ fn next_id() -> u32 {
 /// The bind group of the texture `key` (the white one without a texture), made once and kept.
 fn texture_bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, white: &wgpu::TextureView, binds: &std::sync::Mutex<HashMap<Option<(u32, u32)>, TextureBind>>, key: Option<(u32, u32)>, view: Option<&wgpu::TextureView>) -> TextureBind {
     let key = key.filter(|_| view.is_some());
-    let mut binds = binds.lock().unwrap();
+    let mut binds = binds.lock().unwrap_or_else(|e| e.into_inner());
     binds
         .entry(key)
         .or_insert_with(|| TextureBind {
@@ -3229,11 +3229,11 @@ impl Renderer {
                             note_see_through(see_through, *key, t);
                         }
                         let view = t.as_ref().map(|t| upload_blocks(gpu, t, compress, false));
-                        made.lock().unwrap().push((*key, view));
+                        made.lock().unwrap_or_else(|e| e.into_inner()).push((*key, view));
                     });
                 }
             });
-            for (key, view) in made.into_inner().unwrap() {
+            for (key, view) in made.into_inner().unwrap_or_else(|e| e.into_inner()) {
                 cache.insert(key, view);
             }
             // (the decoded pictures, hundreds of megabytes on a big playfield, given back on a thread of their own: freed
@@ -3907,7 +3907,7 @@ impl Renderer {
         // (`MAO_GPU_REPORT=1`: what the device holds, every other second: a count that only climbs is a leak)
         if std::env::var_os("MAO_GPU_REPORT").is_some() {
             static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-            let mut last = LAST.lock().unwrap();
+            let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
             if last.is_none_or(|t| t.elapsed().as_secs() >= 2) {
                 *last = Some(std::time::Instant::now());
                 if let Some(r) = gpu.instance.generate_report() {

@@ -442,9 +442,9 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
                 scene.lighting = Some(([r, g, b], [0.0; 3]));
             }
         }
-        scene.ambient = PREVIEW_AMBIENT.lock().unwrap().unwrap_or([0.0; 3]);
+        scene.ambient = PREVIEW_AMBIENT.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or([0.0; 3]);
     }
-    scene.lights = crate::PREVIEW_LAMPS.lock().unwrap().clone();
+    scene.lights = crate::PREVIEW_LAMPS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     // (`MAO_LAMP_GAIN=<times>`: the lamps that much stronger, to see where they reach)
     if let Some(g) = std::env::var("MAO_LAMP_GAIN").ok().and_then(|v| v.parse::<f32>().ok()) {
         scene.lights.iter_mut().for_each(|l| l.strength *= g);
@@ -848,7 +848,7 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
             let e = camera.eye();
             let before = scene.particles.len();
             let list = std::env::var_os("MAO_STATEL_EFFECTS_LIST").is_some();
-            for (effect, stand) in crate::STATEL_EFFECTS.lock().unwrap().iter() {
+            for (effect, stand) in crate::STATEL_EFFECTS.lock().unwrap_or_else(|e| e.into_inner()).iter() {
                 // (`MAO_STATEL_EFFECTS_LIST`: each effect's template and place, to find one to look at)
                 if list {
                     eprintln!("statel effect {:#x} at {:?}", effect.id, stand.at);
@@ -3351,7 +3351,7 @@ impl ApplicationHandler for App {
                     // and +0x50, read once per playfield)
                     let toggle_playfield = {
                         static READ: std::sync::Mutex<(u32, u32)> = std::sync::Mutex::new((u32::MAX, 0));
-                        let mut read = READ.lock().unwrap();
+                        let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
                         if read.0 != self.hud.playfield {
                             let record = self.textures.db().get(mao_formats::resource::Id { kind: mao_formats::playfield::KIND, instance: self.hud.playfield }).ok().flatten();
                             *read = (self.hud.playfield, record.as_deref().and_then(mao_formats::playfield::flag_words).map_or(0, |w| w[0]));
