@@ -571,7 +571,7 @@ impl Item {
         for at in (first..words.len()).step_by(2) {
             let (name_len, description_len) = ((words[at] & 0xffff) as usize, (words[at] >> 16) as usize);
             let start = (at + 1) * 4;
-            if name_len < 2 || name_len > 80 || description_len > 4000 || start + name_len + description_len > data.len() {
+            if !(2..=80).contains(&name_len) || description_len > 4000 || start + name_len + description_len > data.len() {
                 continue;
             }
             let name = &data[start..start + name_len];
@@ -612,7 +612,7 @@ mod tests {
         assert!(launcher.stats.contains(&(2, 12500)) && launcher.icon() == Some(26692), "{:?}", launcher.stats);
         assert_eq!(launcher.stats.len(), flame.stats.len());
         let (mut seen, mut odd) = (0usize, Vec::new());
-        for id in db.ids().unwrap().into_iter().flatten().filter(|i| i.kind == TEMPLATE) {
+        for id in db.ids().unwrap().flatten().filter(|i| i.kind == TEMPLATE) {
             let Some(item) = db.get(id).ok().flatten().as_deref().and_then(Item::parse) else { continue };
             seen += 1;
             if let Some(&(0x17, n)) = item.stats.get(1) {

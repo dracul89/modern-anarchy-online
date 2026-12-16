@@ -1262,7 +1262,7 @@ fn perk_ids(list: Option<&mao_net::schema::Value>) -> Vec<u32> {
 /// (0 once finished), the research window's personal research.
 fn perk_entries(list: Option<&mao_net::schema::Value>) -> Vec<(u32, i64)> {
     let Some(mao_net::schema::Value::List(items)) = list else { return Vec::new() };
-    items.iter().filter_map(|i| Some((i.get("SkillId")?.as_int()? as u32, i.get("Unknown3").and_then(mao_net::schema::Value::as_int).unwrap_or(0) as i64))).collect()
+    items.iter().filter_map(|i| Some((i.get("SkillId")?.as_int()? as u32, i.get("Unknown3").and_then(mao_net::schema::Value::as_int).unwrap_or(0)))).collect()
 }
 
 /// The chat connection is opened once per run; the lines it receives wait here for the world loop, and what the chat window sends goes
@@ -1278,9 +1278,9 @@ static BUDDIES: std::sync::Mutex<(u64, BTreeMap<u32, (String, bool, bool)>)> = s
 /// Messages" (GUI.dll FUN_100a6487: the node of kind 2 and the buddy add of kind 0).
 fn recent_message(chat: &mut mao_net::chat::Chat, id: u32, name: &str) -> Result<(), mao_net::chat::Error> {
     let mut buddies = BUDDIES.lock().unwrap_or_else(|e| e.into_inner());
-    if !buddies.1.contains_key(&id) {
+    if let std::collections::btree_map::Entry::Vacant(e) = buddies.1.entry(id) {
         chat.send(&mao_net::chat::buddy_add_packet(id, true))?;
-        buddies.1.insert(id, (name.to_string(), false, true));
+        e.insert((name.to_string(), false, true));
         buddies.0 += 1;
     }
     Ok(())
@@ -1590,7 +1590,7 @@ impl crate::requirements::Context for World {
         self.is_own(character).then(|| self.lc_district.as_ref().is_some_and(|d| d.2 > 0))
     }
     fn shield_result(&self, character: crate::requirements::Holder) -> Option<u32> {
-        self.is_own(character).then(|| match self.own_fight_mode {
+        self.is_own(character).then_some(match self.own_fight_mode {
             None => 0x28,
             Some(1) => 8,
             Some(_) => 0,
@@ -3360,7 +3360,7 @@ impl World {
         if let Some((seconds, period, day, server_time)) = m.game_time() {
             self.game_clock.set(seconds);
             self.game_clock.set_day(day);
-            self.game_clock.set_server_time(server_time as i32);
+            self.game_clock.set_server_time(server_time);
             // (the perk window's untraining timer counts in the server's time)
             self.perks_changed = true;
             let (hour, minute) = self.game_clock.time();
@@ -5602,7 +5602,7 @@ impl World {
                     }
                     // (a thing's `AnimPlay` or `AnimPos` told: its model plays from now, `prop_anim_time`)
                     if self.props.contains_key(&m.identity.1) {
-                        let told = |key: i64| items.iter().filter(|i| i.get("Item1").and_then(mao_net::schema::Value::as_int) == Some(key)).filter_map(|i| i.get("Item2")?.as_int()).last().map(|v| v as u32);
+                        let told = |key: i64| items.iter().filter(|i| i.get("Item1").and_then(mao_net::schema::Value::as_int) == Some(key)).filter_map(|i| i.get("Item2")?.as_int()).next_back().map(|v| v as u32);
                         let (play, pos) = (told(501), told(500));
                         if play.is_some() || pos.is_some() {
                             let old = self.prop_anim.get(&m.identity.1).copied().unwrap_or((0, 0, Instant::now()));
@@ -5610,11 +5610,11 @@ impl World {
                         }
                     }
                     // (the `Fatness` stat set: the body is asked for again at that build, FUN_1006288f → FUN_1003e464)
-                    let fatness = items.iter().filter(|i| i.get("Item1").and_then(mao_net::schema::Value::as_int) == Some(47)).filter_map(|i| i.get("Item2")?.as_int()).last();
+                    let fatness = items.iter().filter(|i| i.get("Item1").and_then(mao_net::schema::Value::as_int) == Some(47)).filter_map(|i| i.get("Item2")?.as_int()).next_back();
                     if let (Some(fatness), Some(info)) = (fatness, self.infos.get_mut(&m.identity.1)) {
                         info.fatness = fatness as u8;
                     }
-                    let health = items.iter().filter(|i| i.get("Item1").and_then(mao_net::schema::Value::as_int) == Some(27)).filter_map(|i| i.get("Item2")?.as_int()).last();
+                    let health = items.iter().filter(|i| i.get("Item1").and_then(mao_net::schema::Value::as_int) == Some(27)).filter_map(|i| i.get("Item2")?.as_int()).next_back();
                     if let Some(hp) = health {
                         let id = m.identity.1;
                         if let Some(old) = self.last_hp.insert(id, hp) {
@@ -6907,7 +6907,6 @@ struct Characters {
     drawn: std::collections::HashMap<u32, Option<(u32, u32)>>,
     /// The weapon each character held when last drawn, in or out of a fight, to play the wield and the unwield.
     wielded: std::collections::HashMap<u32, Option<(u32, u32)>>,
-    started: Instant,
     /// Machine models by mesh instance, with each part's animation.
     props: std::collections::HashMap<u32, Option<(Vec<Part>, Vec<Option<mao_formats::model::Animated>>)>>,
     /// Their models for the mouse at a moment of their animation, by mesh instance and the moment's bits
@@ -7093,7 +7092,6 @@ enum Stage {
     Idle,
     Start,
     Loop,
-    Stop,
 }
 
 #[derive(Clone, Copy)]
@@ -7566,7 +7564,7 @@ impl Characters {
         let head_meshes = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).map(|(_, _, instance)| instance).collect();
         let head_races = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).map(|(_, name, instance)| (instance, crate::bareskin::race_of_head(name))).collect();
         let head_bodies = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).filter_map(|(_, name, instance)| Some((instance, crate::bareskin::body_of_head(name)?))).collect();
-        Ok(Characters { head_meshes, head_races, head_bodies, creature_body: None, build: 1, robe: 0, backwards: false, crawling: false, db, index, anims: Default::default(), ids: Default::default(), prop_picks: Default::default(), bodies: Default::default(), creatures: Default::default(), lying: Default::default(), mesh_templates: None, creature_anims: Default::default(), motions: Default::default(), segment: 0, stacks: Default::default(), anims_by_id: Default::default(), notes: Vec::new(), movement_keys: Default::default(), movement_handles: Default::default(), socials_started: Default::default(), social_loops: Default::default(), social_looping: false, swings_started: Default::default(), drawn: Default::default(), wielded: Default::default(), started: Instant::now(), props: Default::default(), statics: Default::default(), vehicles: Default::default(), frames: Default::default(), cat_parts: Default::default(), creature_fight: Default::default(), creature_fought: Default::default(), creature_last: Default::default() })
+        Ok(Characters { head_meshes, head_races, head_bodies, creature_body: None, build: 1, robe: 0, backwards: false, crawling: false, db, index, anims: Default::default(), ids: Default::default(), prop_picks: Default::default(), bodies: Default::default(), creatures: Default::default(), lying: Default::default(), mesh_templates: None, creature_anims: Default::default(), motions: Default::default(), segment: 0, stacks: Default::default(), anims_by_id: Default::default(), notes: Vec::new(), movement_keys: Default::default(), movement_handles: Default::default(), socials_started: Default::default(), social_loops: Default::default(), social_looping: false, swings_started: Default::default(), drawn: Default::default(), wielded: Default::default(), props: Default::default(), statics: Default::default(), vehicles: Default::default(), frames: Default::default(), cat_parts: Default::default(), creature_fight: Default::default(), creature_fought: Default::default(), creature_last: Default::default() })
     }
 
     /// A machine's or door's model as the mouse meets it at a moment of its animation: every part where the animation
@@ -7723,9 +7721,7 @@ impl Characters {
         // (the original's calibration file says how fast each movement animation of a creature plays)
         let rate = rate * crate::effects::calibration(record.mesh.unwrap_or(0), anim_id);
         let hold = started && matches!(action, mao_formats::appearance::Action::Idle | mao_formats::appearance::Action::IdleSwim) && matches!(key, 100 | 101);
-        if !self.anims_by_id.contains_key(&anim_id) {
-            self.anims_by_id.insert(anim_id, (Arc::new(anim.clone()), *length));
-        }
+        self.anims_by_id.entry(anim_id).or_insert_with(|| (Arc::new(anim.clone()), *length));
         let length = *length;
         // (an attack swings as FUN_1006a782 makes it: a body with weapon attachment points (`Attractor03_lefthand`,
         // `HasWeaponAttractors`) the weapon's actions, one without `unarmed-rswing` (0x40a); the animation from the creature's own
@@ -7772,9 +7768,7 @@ impl Characters {
                     });
                     let (a, length) = loaded.as_ref()?;
                     let speed = 1.0;
-                    if !self.anims_by_id.contains_key(&anim) {
-                        self.anims_by_id.insert(anim, (Arc::new(a.clone()), *length));
-                    }
+                    self.anims_by_id.entry(anim).or_insert_with(|| (Arc::new(a.clone()), *length));
                     let claims = mao_formats::appearance::action_name(action).map_or(0, |(_, mask)| (!mask & 3) as u32);
                     Some((anim, *length, claims, speed))
                 });
@@ -7796,9 +7790,7 @@ impl Characters {
                 Some((a, length))
             });
             let (a, length) = loaded.as_ref()?;
-            if !self.anims_by_id.contains_key(&anim) {
-                self.anims_by_id.insert(anim, (Arc::new(a.clone()), *length));
-            }
+            self.anims_by_id.entry(anim).or_insert_with(|| (Arc::new(a.clone()), *length));
             Some((anim, *length))
         });
         // The creature's stack: its movement looping at priority 0 on layer 2, as a player's.
@@ -7941,9 +7933,7 @@ impl Characters {
                 Some((a, length))
             });
             if let Some((a, length)) = loaded {
-                if !self.anims_by_id.contains_key(&anim) {
-                    self.anims_by_id.insert(anim, (Arc::new(a.clone()), *length));
-                }
+                self.anims_by_id.entry(anim).or_insert_with(|| (Arc::new(a.clone()), *length));
                 if !kept {
                     self.creature_last.insert(id, (key, anim));
                 }
@@ -8323,7 +8313,7 @@ impl Characters {
         // first step, and the stop (FUN_1006f0ac → FUN_1006c5ae → FUN_1006c370) goes straight to the idle's loop; neither the
         // start before `loopstart` nor the tail after `loopend` is played, and the mesh's own blending eases the change)
         match (st.stage, moving) {
-            (Stage::Idle | Stage::Stop, Some(a)) => *st = Motion { stage: Stage::Loop, action: a, clock: 0.0, tick: now },
+            (Stage::Idle, Some(a)) => *st = Motion { stage: Stage::Loop, action: a, clock: 0.0, tick: now },
             (Stage::Start | Stage::Loop, Some(a)) if a != st.action => *st = Motion { stage: Stage::Loop, action: a, clock: 0.0, tick: now },
             (Stage::Start | Stage::Loop, None) => *st = Motion { stage: Stage::Idle, action: Idle, clock: 0.0, tick: now },
             _ => {}
@@ -8336,7 +8326,6 @@ impl Characters {
             Stage::Idle => 0,
             Stage::Start => 1,
             Stage::Loop => 2,
-            Stage::Stop => 3,
         };
         if stage == Stage::Idle {
             return (Idle, None);
@@ -9078,9 +9067,7 @@ fn shift_uv(p: &mut Part, [a, b, c, d]: [f32; 4]) {
 /// neither "face" nor "under" in it (FUN_10070f1f).
 fn outer_texture(p: &mut Part, skin: Option<u32>) {
     if let Some(t) = skin.filter(|_| !p.material.name.contains("face") && !p.material.name.contains("under")) {
-        for tex in &mut p.material.textures {
-            *tex = (0xf6954, t);
-        }
+        p.material.textures.fill((0xf6954, t));
     }
 }
 
@@ -9963,7 +9950,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                         chat.send(&mao_net::chat::lookup_packet(&name))?;
                                     }
                                 },
-                                Out::Camp | Out::Perf | Out::Pet(_) | Out::Tower(_) | Out::Duel(_) | Out::PetDuel(_) | Out::Server(_) | Out::FxScript(_) | Out::Quit | Out::Follow | Out::Inspect | Out::Window { .. } | Out::ToggleWindow { .. } | Out::Assist { .. } | Out::Waypoint { .. } | Out::SelectSelf | Out::SetOption { .. } | Out::DValue { .. } | Out::TextCommand { .. } | Out::OrgCommand { .. } | Out::RaidCommand { .. } | Out::RolePlay | Out::ViewDist(_) | Out::CharDist(_) => {}
+                                Out::Camp | Out::Perf | Out::Pet(_) | Out::Tower(_) | Out::Duel(_) | Out::PetDuel(_) | Out::Server(_) | Out::FxScript(_) | Out::Quit | Out::Follow | Out::Window { .. } | Out::ToggleWindow { .. } | Out::Assist { .. } | Out::Waypoint { .. } | Out::SelectSelf | Out::SetOption { .. } | Out::DValue { .. } | Out::TextCommand { .. } | Out::OrgCommand { .. } | Out::RaidCommand { .. } | Out::RolePlay | Out::ViewDist(_) | Out::CharDist(_) => {}
                                 Out::Befriend { name } => match ids.get(&name.to_lowercase()) {
                                     Some(&id) => {
                                         chat.send(&mao_net::chat::buddy_add_packet(id, false))?;
@@ -10150,7 +10137,6 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
         }
         state.refresh_mods(&gear_db);
         let mut pending_gear = first_inventory.map(|e| crate::gear::from_entries(&gear_db, &gear_textures, &e, state.stats.get(&0x36).copied().unwrap_or(1)));
-        let mut keys = crate::viewer::Input::default();
         let mut raw = crate::viewer::Input::default();
         // The notes' sounds: the controller's own (FUN_1004496c), the tiles' materials (N3's `n3TilemapController_t`, from
         // 0xf4258:1) and the CRT `rand()` FUN_10045976 picks an event's variant with.
@@ -10539,7 +10525,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                 }
                             }
                             3 if player_trade.is_some() && naming(own) => pending_shop_changes.push(crate::shop::Change::Confirmed { ours: true }),
-                            1 | 3 if player_trade.is_some_and(|p| naming(p)) => pending_shop_changes.push(crate::shop::Change::Confirmed { ours: false }),
+                            1 | 3 if player_trade.is_some_and(naming) => pending_shop_changes.push(crate::shop::Change::Confirmed { ours: false }),
                             2 if player_trade.is_some() => {
                                 player_trade = None;
                                 trade_cash.end();
@@ -10616,7 +10602,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                 let terminal = |playfield: u32, instance: u32| crate::table_dynels(&gear_db, playfield).into_iter().find(|d| d.0 == crate::missionlog::TERMINAL_TYPE && d.1 == instance).map(|d| d.2);
                                 let reward = |low: u32| {
                                     let template = gear_db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: low }).ok().flatten().and_then(|d| mao_formats::item::Item::parse(&d))?;
-                                    Some((template.name.clone(), template.icon().and_then(&icon)))
+                                    Some((template.name.clone(), template.icon().and_then(icon)))
                                 };
                                 crate::missionlog::fill(&mut missions, &names, &terminal, &reward);
                                 if new {
@@ -10944,7 +10930,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     Err(_) => break,
                 }
             }
-            keys = raw;
+            let mut keys = raw;
             // (while the mouse steers, the turn keys step sideways: `N3Msg_MovementChanged` 0x10018bc4 makes 12 a 7, 9 a
             // 5 and their stops 8 and 6 while its mouse-look flag is up)
             if keys.looking && keys.turn != 0 {
@@ -11697,14 +11683,13 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
             // The mail windows: check the inbox at the nearest known terminal, or send a mail.
             while let Ok(command) = mail_rx.try_recv() {
                 match command {
-                    crate::mailbox::MailCommand::Inbox => match crate::mailbox::nearest_terminal(&thread_db, current, position[0], position[2]) {
-                        Some(serial) => {
+                    crate::mailbox::MailCommand::Inbox => {
+                        if let Some(serial) = crate::mailbox::nearest_terminal(&thread_db, current, position[0], position[2]) {
                             uses += 1;
                             let _ = connection.send(&n3::use_object(own, uses, (0xc773, serial)));
                             inbox_due = Some(Instant::now() + Duration::from_millis(900));
                         }
-                        None => {}
-                    },
+                    }
                     crate::mailbox::MailCommand::Open(id) => {
                         let _ = connection.send(&mao_net::mail::open(own, id));
                     }
@@ -12832,7 +12817,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                 // item that can go nowhere is left alone.)
                 let item = state.worn.iter().find(|e| e.slot == keys.fire.1 && !e.is_bag()).cloned();
                 let unusable = item.as_ref().is_some_and(|e| template_stat(e.low_id, 30).is_some_and(|can| can & 8 == 0));
-                if let (true, Some(e)) = (unusable, item.clone()) {
+                if let (true, Some(e)) = (unusable, item) {
                     let taken = |place: u32| state.worn.iter().any(|w| w.slot == place);
                     let to = if e.slot >= inventory::BACKPACK_FIRST {
                         // (the wear page from stat 76: 1 the weapons' places, 2 the clothes' sixteen on, 3 and 5 the implants'
@@ -13228,9 +13213,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                 rise = height - base;
                 if airborne && vy <= 0.0 && rise <= 0.0 {
                     (airborne, rise) = (false, 0.0);
-                } else if airborne && rise < 0.0 {
-                    rise = 0.0;
-                } else if !airborne {
+                } else if !airborne || rise < 0.0 {
                     rise = 0.0;
                 }
                 let previous_height = position[1];
@@ -13856,7 +13839,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         }
                         let (liquid, kind) = crate::sounds::liquid_depth(crate::liquid::current().as_deref(), at);
                         let material = crate::sounds::liquid_material(crate::sounds::ground_material(terrain.as_deref(), &tile_materials, at), liquid, kind);
-                        let note = crate::sounds::Note { event, position: at, set, falling: id == own && airborne, sneaking: state.sneaking.contains(&id), material, liquid };
+                        let note = crate::sounds::Note { event, set, falling: id == own && airborne, sneaking: state.sneaking.contains(&id), material, liquid };
                         if let Some(p) = crate::sounds::note(&generic, &note) {
                             crate::audio::with(|m| m.play_game_sound(p.id, at, 0.0, p.volume, p.material, 0.0, 100, 1, 0, [0.0; 3]));
                             // (FUN_100452d3: a landing played without a set starts the environment's effect 0x2c there)
@@ -13966,13 +13949,13 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     let key: Vec<(u32, Vec<u32>)> = lists.iter().map(|(pet, list)| (*pet, list.iter().map(|n| n.0).collect())).collect();
                     if key != pet_nanos_told {
                         pet_nanos_told = key;
-                        let (level, now) = (state.stats.get(&0x36).copied().unwrap_or(1), Instant::now());
+                        let now = Instant::now();
                         crate::pets::set_nanos(
                             lists
                                 .into_iter()
                                 .map(|(pet, list)| {
                                     let running: Vec<(u32, u32)> = list.iter().map(|&(nano, left, since)| (nano, left.unwrap_or(0).saturating_sub(since.elapsed().as_millis().min(u128::from(u32::MAX)) as u32))).collect();
-                                    (pet, Arc::new(crate::ncu::describe(&gear_db, &gear_textures, &running, level, now)))
+                                    (pet, Arc::new(crate::ncu::describe(&gear_db, &gear_textures, &running, now)))
                                 })
                                 .collect(),
                         );
@@ -13986,7 +13969,6 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                     let key = [0, 1].map(|k| ids[k].map(|id| (id, lists[k].iter().flatten().map(|n| n.0).collect::<Vec<u32>>())));
                     (key != target_nanos_told).then(|| {
                         target_nanos_told = key;
-                        let level = state.stats.get(&0x36).copied().unwrap_or(1);
                         lists.map(|list| {
                             list.map(|list| {
                                 let now = Instant::now();
@@ -14004,7 +13986,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                         (nano, whole.saturating_sub(since.elapsed().as_millis().min(u128::from(u32::MAX)) as u32))
                                     })
                                     .collect();
-                                crate::ncu::describe(&gear_db, &gear_textures, &running, level, now)
+                                crate::ncu::describe(&gear_db, &gear_textures, &running, now)
                             })
                         })
                     })
@@ -14378,7 +14360,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
                         crate::perks::PerkState { catalog: crate::perks::catalog(&gear_db), owned: state.perks.clone(), server_offset: state.game_clock.server_time() as i64 - unix }
                     }),
-                    programs: std::mem::take(&mut state.programs_changed).then(|| crate::nanoprograms::describe(&gear_db, &gear_textures, &state.program_ids, state.stats.get(&0x36).copied().unwrap_or(1))),
+                    programs: std::mem::take(&mut state.programs_changed).then(|| crate::nanoprograms::describe(&gear_db, &gear_textures, &state.program_ids)),
                     duel: std::mem::take(&mut state.duel_events)
                         .into_iter()
                         .map(|(what, flag, other)| (what, flag, state.names.get(&other).map(|n| n.0.clone()).or_else(|| state.infos.get(&other).map(|i| i.name.clone())).unwrap_or_default()))
@@ -14401,7 +14383,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         flying_told
                     }),
                     inspected: inspected_now,
-                    nanos: std::mem::take(&mut state.nano_list_changed).then(|| crate::ncu::describe(&gear_db, &gear_textures, &state.nano_times, state.stats.get(&0x36).copied().unwrap_or(1), state.nano_times_at.unwrap_or_else(Instant::now))),
+                    nanos: std::mem::take(&mut state.nano_list_changed).then(|| crate::ncu::describe(&gear_db, &gear_textures, &state.nano_times, state.nano_times_at.unwrap_or_else(Instant::now))),
                     missions: pending_missions.take(),
                     mission_status: pending_mission_status.take(),
                     mission_accepted: std::mem::take(&mut pending_mission_accepted),
@@ -14434,7 +14416,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                             let name = state.names.get(&t).map(|n| n.0.clone()).filter(|n| !n.is_empty()).or_else(|| state.infos.get(&t).map(|i| i.name.clone()))?;
                             let p = if t == own { position } else { state.position_of(t)? };
                             let distance = ((p[0] - position[0]).powi(2) + (p[2] - position[2]).powi(2)).sqrt();
-                            let hp = state.health.get(&t).map(|&(hp, max)| (hp as i64, max as i64)).or_else(|| state.last_hp.get(&t).map(|&hp| (hp as i64, 0)));
+                            let hp = state.health.get(&t).map(|&(hp, max)| (hp, max)).or_else(|| state.last_hp.get(&t).map(|&hp| (hp, 0)));
                             let character = t == own || state.infos.contains_key(&t);
                             let level = if t == own { Some(own_level) } else { state.levels.get(&t).map(|&l| l as i64) };
                             let fill = if character { crate::nametag::consider_colour(crate::nametag::consider(own_level, range, level.unwrap_or(0))) } else { 0xff_ffff };
@@ -15273,7 +15255,7 @@ fn walk(game: &str, who: &str, target_x: f32, target_z: f32, seconds: u64) -> Re
         connection.send(&n3::action(own, n3::STAND)).map_err(|e| e.to_string())?;
     }
     std::thread::sleep(Duration::from_millis(std::env::var("MAO_WALK_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(600)));
-    let mut playfield = character.proxy[1];
+    let playfield = character.proxy[1];
     eprintln!("start at ({:.1}, {:.1}, {:.1}) in playfield {playfield}; walking to ({target_x}, {target_z})", position[0], position[1], position[2]);
     let (dx, dz) = (target_x - position[0], target_z - position[2]);
     let heading = dx.atan2(dz);
@@ -15353,7 +15335,6 @@ fn walk(game: &str, who: &str, target_x: f32, target_z: f32, seconds: u64) -> Re
                 state.add(&frame);
                 if let Some((pf, at)) = state.arrival.take() {
                     eprintln!("[{:6.1}] ZONED to playfield {pf}, arrival ({:.1}, {:.1}, {:.1}) (from {playfield} at ({:.1}, {:.1}))", clock.elapsed().as_secs_f32(), at[0], at[1], at[2], position[0], position[2]);
-                    playfield = pf;
                     return Ok(());
                 }
             }
@@ -15965,7 +15946,7 @@ mod door_tests {
         let _ = ITEM_DB.set(db.clone());
         let item = |slot: u32, id: u32| inventory::Entry { slot, flags: 1, count: 1, container: (0, 0), low_id: id, high_id: id, quality: 1, extra: 0 };
         let bullets = item(0x40, 158951);
-        let mut w = World { own: 7, worn: vec![bullets.clone()], ..World::default() };
+        let mut w = World { own: 7, worn: vec![bullets], ..World::default() };
         w.stats.extend([(0x36, 20), (60, 4), (148, 40)]);
         assert_eq!(w.use_refusal(&bullets, &db), Some(vec![Say::Named("Feedback_UnableToPerformThisAction")]), "no SMG in hand");
         w.worn.push(item(6, 124042));
@@ -15991,7 +15972,7 @@ mod door_tests {
         let sword = inventory::Entry { slot: 71, flags: 161, count: 1, container: (0, 0), low_id: 297289, high_id: 297289, quality: 1, extra: 0 };
         let recharger = inventory::Entry { slot: 64, flags: 1, count: 30, container: (0, 0), low_id: 291082, high_id: 291082, quality: 1, extra: 0 };
         let own = 7;
-        let mut w = World { own, worn: vec![sword.clone(), recharger.clone()], ..World::default() };
+        let mut w = World { own, worn: vec![sword, recharger], ..World::default() };
         w.stats.insert(0x36, 5);
         // (the stat never told: judged as 0, the use goes out, and the stat is named as untold)
         assert_eq!(w.use_refusal(&sword, &db), None);
@@ -16038,7 +16019,7 @@ mod door_tests {
         let entry = |slot: u32, low_id: u32, high_id: u32, quality: u32| inventory::Entry { slot, flags: 0, count: 1, container: (0, 0), low_id, high_id, quality, extra: 0 };
         let (new, old) = (entry(79, 36782, 36777, 30), entry(7, 252158, 252158, 1));
         let short = Some(vec![Say::Told(Told::AtLeast { target: false, stat: 161, value: 76 })]);
-        let mut w = World { own: 7, worn: vec![old.clone(), new.clone()], ..World::default() };
+        let mut w = World { own: 7, worn: vec![old, new], ..World::default() };
         w.stats.insert(161, 40);
         assert_eq!(w.wear_refusal(&new, 7, &db, Some(&old)), short);
         assert_eq!(w.wear_refusal(&new, 7, &db, None), short);
@@ -16058,7 +16039,7 @@ mod door_tests {
         // (the deck: the worn belt gives two places, so a unit goes onto the first two and not the third; and the
         // belt neither comes off nor is changed while a unit is on)
         let unit = entry(80, 36779, 36779, 1);
-        w.worn.push(unit.clone());
+        w.worn.push(unit);
         w.item_mods = crate::derived::worn_modifiers(&db, &w.worn, 1);
         assert_eq!(w.item_mods.get(&45), Some(&2));
         assert_eq!((w.wear_refusal(&unit, 9, &db, None), w.wear_refusal(&unit, 10, &db, None)), (None, None));
@@ -17577,7 +17558,7 @@ mod door_tests {
         assert_eq!(w.special_refusal(148, Some(9), &clear), Some(Vec::new()));
         assert_eq!(w.special_refusal(crate::actions::SEARCH, None, &clear), None);
         assert!(w.game_lines.iter().any(|l| l.text == crate::feedback::plain("Feedback_FearActivated")));
-        assert!(w.own_stunned() == false, "flag 4 still lets it move");
+        assert!(!w.own_stunned(), "flag 4 still lets it move");
         w.spell_outcomes(vec![(me, crate::spelllist::Outcome::Control { state: 1, begin: false, told: false })]);
         assert_eq!(w.special_refusal(148, Some(9), &clear), None);
     }
@@ -17691,7 +17672,7 @@ mod door_tests {
         let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
         let own = 0x4deb97f9;
         let mut w = World { own, ..World::default() };
-        let mut tell = |w: &mut World, body: &str| w.add(&Message { kind: mao_net::city::TRANSPORT_SIGNAL, identity: (0xc350, own), data: hex(body) }.frame(1));
+        let tell = |w: &mut World, body: &str| w.add(&Message { kind: mao_net::city::TRANSPORT_SIGNAL, identity: (0xc350, own), data: hex(body) }.frame(1));
         let city = "0000c4190000c0000020e1660000c79e0000177a";
         // (the charge before any session: not heard)
         tell(&mut w, "000000000f3f000000");
@@ -18908,7 +18889,7 @@ mod movement_tests {
         let mut w = World { own: 1, ..World::default() };
         w.add(&Message { kind: 0x7f544905, identity: (0xc75b, 0x1324d839), data: hex("000000000b0000c3507b0828a10020da15000f424f000000000040000023790000000080023203000000170003ca30000002bd00000001000002be0003ca30000002bf0003ca300000019c00000001000001f500000002000001f400000000000000000000000200000032000003f100000003") }.frame(1));
         assert_eq!(w.vendor_templates.get(&0x1324d839), Some(&0x3ca30));
-        assert!(w.props.get(&0x1324d839).is_none() && w.objects.get(&0x1324d839).is_none() && w.vendors.get(&0x1324d839).is_none());
+        assert!(!w.props.contains_key(&0x1324d839) && !w.objects.contains_key(&0x1324d839) && !w.vendors.contains_key(&0x1324d839));
     }
 
     /// A level-up as the original's capture of 2026-10-30 has it (level 2, 145 experience): the experience's line
@@ -19185,7 +19166,7 @@ mod prop_anim_tests {
         // (another character's level is not the client's)
         let mut w = super::World { own: 7, ..Default::default() };
         w.add(&super::Message { kind: 0x7f405a16, identity: (0xc350, 8), data: hex("00000000030000209b0000109000000fd200001bee000000000000000400000104") }.frame(7));
-        assert!(w.stats.get(&54).is_none() && w.game_lines.is_empty());
+        assert!(!w.stats.contains_key(&54) && w.game_lines.is_empty());
     }
 
     /// `MAO_GAME`: a thing the server tells of (a gas fire of Arete Landing, as the original's capture of 2026-10-30 has

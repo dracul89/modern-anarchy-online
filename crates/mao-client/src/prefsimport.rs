@@ -418,7 +418,7 @@ pub fn shortcut_bars(dir: &Path, macro_of: &dyn Fn(i32) -> Option<(i32, String)>
             let action = match kind {
                 0xdeb0 => Some(Action::Special { id, name: name_of(mao_formats::item::TEMPLATE, id), icon: None }),
                 crate::gui::iteminfo::NANO_IDENTITY => Some(Action::Nano { id, name: name_of(0xfde85, id), icon: None }),
-                crate::macros::TYPE => i32::try_from(id).ok().and_then(|n| macro_of(n)).map(|(id, name)| Action::Macro { id, name }),
+                crate::macros::TYPE => i32::try_from(id).ok().and_then(macro_of).map(|(id, name)| Action::Macro { id, name }),
                 _ => None,
             };
             match action {

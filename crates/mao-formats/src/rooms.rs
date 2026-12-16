@@ -1362,8 +1362,8 @@ mod tests {
     fn doors_that_face_each_other_are_linked() {
         // two 2 x 2 rooms side by side along x: room 0 at x 0..4 with a door on cell 1's far x side, room 1 at x 4..8 with
         // a door on cell 0's near x side; a third door that meets nothing is a way out
-        let a = Room { flags: 0, rect: [0, 0, 2, 2], position: [2.0, 0.0, 2.0], links: vec![(0xffff, 1 << 2 | 1), (0xffff, 0 << 2 | 3)], name: String::new(), water: Vec::new(), light: Vec::new(), attractors: Vec::new() };
-        let b = Room { flags: 0, rect: [0, 0, 2, 2], position: [6.0, 0.0, 2.0], links: vec![(7, 0 << 2 | 3)], name: String::new(), water: Vec::new(), light: Vec::new(), attractors: Vec::new() };
+        let a = Room { flags: 0, rect: [0, 0, 2, 2], position: [2.0, 0.0, 2.0], links: vec![(0xffff, 1 << 2 | 1), (0xffff, 3)], name: String::new(), water: Vec::new(), light: Vec::new(), attractors: Vec::new() };
+        let b = Room { flags: 0, rect: [0, 0, 2, 2], position: [6.0, 0.0, 2.0], links: vec![(7, 3)], name: String::new(), water: Vec::new(), light: Vec::new(), attractors: Vec::new() };
         let mut rooms = RoomPlayfield { number: 1, name: String::new(), tilemap: 1, rooms: vec![a, b] };
         rooms.connect_doors(&grid(8, 8, vec![0; 64]));
         let doors: Vec<Vec<Door>> = rooms.rooms.iter().map(|r| r.doors().collect()).collect();

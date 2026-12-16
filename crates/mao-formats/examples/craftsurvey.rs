@@ -36,7 +36,7 @@ fn main() {
     println!("{total} item templates");
     for (kind, (count, stats, examples)) in kinds {
         let mut top: Vec<(u32, u32)> = stats.into_iter().collect();
-        top.sort_by(|a, b| b.1.cmp(&a.1));
+        top.sort_by_key(|t| std::cmp::Reverse(t.1));
         println!("action {kind}: {count} items; stats asked most: {:?}; e.g. {:?}", &top[..top.len().min(8)], examples);
     }
     println!("descriptions that say: {words:?}");

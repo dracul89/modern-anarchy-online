@@ -162,8 +162,6 @@ pub struct Input<'a> {
     pub cold: f32,
     /// The wind across the ground (metres a second, world x and y).
     pub wind: [f32; 2],
-    /// The day's light, 0 to 1.
-    pub light: f32,
 }
 
 impl Breath {
@@ -272,6 +270,7 @@ impl Breath {
     }
 
     /// How many puffs are in the air.
+    #[cfg(test)]
     pub fn puff_count(&self) -> usize {
         self.wisps.len()
     }
@@ -313,7 +312,7 @@ mod tests {
         assert!(head.mouth.y > 5.0 && head.mouth.z < 1.7);
         let mut breath = Breath::default();
         let heads = [head];
-        let input = Input { on: true, eye: Vec3::new(5.0, 1.0, 2.5), heads: &heads, cold: 1.0, wind: [0.0, 0.0], light: 1.0 };
+        let input = Input { on: true, eye: Vec3::new(5.0, 1.0, 2.5), heads: &heads, cold: 1.0, wind: [0.0, 0.0] };
         // (until a breath is well out: one comes within the slowest rest between two)
         for _ in 0..(6 * 60) {
             breath.step(1.0 / 60.0, &input);
@@ -335,7 +334,7 @@ mod tests {
         let head = Head { who: 3, mouth: Vec3::new(0.0, 0.0, 1.6), facing: Vec3::X, speed: 0.0 };
         let heads = [head];
         let mut breath = Breath::default();
-        let warm = Input { on: true, eye: Vec3::new(-3.0, 0.0, 2.0), heads: &heads, cold: 0.0, wind: [0.0, 0.0], light: 1.0 };
+        let warm = Input { on: true, eye: Vec3::new(-3.0, 0.0, 2.0), heads: &heads, cold: 0.0, wind: [0.0, 0.0] };
         for _ in 0..600 {
             breath.step(1.0 / 60.0, &warm);
         }
@@ -352,7 +351,7 @@ mod tests {
     fn running_breathes_quicker() {
         let count = |speed: f32| {
             let heads = [Head { who: 9, mouth: Vec3::new(0.0, 0.0, 1.6), facing: Vec3::X, speed }];
-            let input = Input { on: true, eye: Vec3::new(-3.0, 0.0, 2.0), heads: &heads, cold: 1.0, wind: [0.0, 0.0], light: 1.0 };
+            let input = Input { on: true, eye: Vec3::new(-3.0, 0.0, 2.0), heads: &heads, cold: 1.0, wind: [0.0, 0.0] };
             let mut breath = Breath::default();
             for _ in 0..(3 * 60) {
                 breath.step(1.0 / 60.0, &input);

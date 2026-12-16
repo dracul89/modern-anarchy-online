@@ -9,7 +9,7 @@ fn main() {
     let kind = u32::from_str_radix(args[1].trim_start_matches("0x"), 16).expect("a spell type in hex");
     let limit: usize = args.get(2).and_then(|a| a.parse().ok()).unwrap_or(60);
     let mut found = 0usize;
-    for id in db.ids().expect("the ids").into_iter().flatten().filter(|i| i.kind == mao_formats::item::TEMPLATE || i.kind == 0xfde85) {
+    for id in db.ids().expect("the ids").flatten().filter(|i| i.kind == mao_formats::item::TEMPLATE || i.kind == 0xfde85) {
         let Some(data) = db.get(Id { kind: id.kind, instance: id.instance }).ok().flatten() else { continue };
         for (event, spells) in mao_formats::spell::lists(&data) {
             for s in spells.iter().filter(|s| s.kind == kind) {

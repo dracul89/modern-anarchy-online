@@ -84,7 +84,7 @@ impl SpellList {
         // (FUN_100a71ae: a count that is a positive multiple of 1009 below 1000 spells, else the stream fails)
         let count = word(p)?;
         p += 4;
-        if count == 0 || count % 0x3f1 != 0 || count / 0x3f1 - 1 >= 1000 {
+        if count == 0 || count % 0x3f1 != 0 || count / 0x3f1 > 1000 {
             return None;
         }
         let mut list = SpellList::default();

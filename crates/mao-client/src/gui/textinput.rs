@@ -36,10 +36,7 @@ pub fn label_position(s: &str) -> u8 {
 }
 
 /// The field itself (its layout and children do the work).
-pub struct TextInputView {
-    pub label: String,
-    pub position: u8,
-}
+pub struct TextInputView;
 
 impl Control for TextInputView {
     fn class(&self) -> &'static str {
@@ -86,7 +83,7 @@ pub fn create(tree: &mut Tree, e: &Element) -> Id {
     let label = e.text("label", "");
     let position = label_position(&e.text("label_position", ""));
     // (View(element, 0, true): its own flags 0)
-    let id = tree.add(Node::from_element(e, 0, Box::new(TextInputView { label: label.clone(), position })));
+    let id = tree.add(Node::from_element(e, 0, Box::new(TextInputView)));
     // the editor: the element's text view, typing on
     let editor = TextView::create(tree, e);
     {

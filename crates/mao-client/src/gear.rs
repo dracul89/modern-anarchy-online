@@ -36,7 +36,6 @@ pub struct GearItem {
     /// The template's `Can` flags (stat 0x1e: 0x200 stackable, 0x1000000 not to be split).
     pub can: u32,
     pub name: String,
-    pub description: String,
     pub icon: Option<Arc<Icon>>,
     /// What the item adds to the stats when worn (`derived::effects`: stat, amount), for the tooltip.
     pub effects: Vec<(u32, i64)>,
@@ -491,7 +490,6 @@ pub fn from_entries(db: &ResourceDatabase, textures: &crate::Textures, entries: 
                 flags: template.as_ref().and_then(|t| t.stat(0)).unwrap_or(0),
                 can: template.as_ref().and_then(|t| t.stat(30)).unwrap_or(0),
                 name: template.as_ref().map_or_else(|| format!("Item #{:x}", e.low_id), |t| t.name.clone()),
-                description: template.map(|t| t.description).unwrap_or_default(),
                 icon,
                 effects: if e.is_bag() { Vec::new() } else { crate::derived::effects(db, e, level) },
                 actions: if e.is_bag() { Vec::new() } else { crate::derived::actions(db, e) },
@@ -594,8 +592,6 @@ impl GearWindow {
     pub fn set_wear_open(&mut self, open: bool) {
         self.windows.wear_open = open;
     }
-
-    /// Opens the box that asks how many to split off the stack at a place, as Ctrl+click on it does (the previews use it).
 
     pub fn texture(&mut self, ctx: &egui::Context, icon: &Icon) -> egui::TextureId {
         self.textures

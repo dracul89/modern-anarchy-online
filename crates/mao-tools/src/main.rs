@@ -125,7 +125,7 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             println!("cells by (type, flags, piece, wall bits):");
             for ((place, flags, piece, bits), n) in histogram {
-                println!("  type {place:3} flags {flags:#04x} piece {piece:4} bits {bits:#03x}: {n}");
+                println!("  type {place:3} flags {flags:#04x} piece {piece:4} bits {bits:#x}: {n}");
             }
             let needed = grid.pieces_needed(&rooms);
             let missing: Vec<u16> = needed.iter().copied().filter(|&p| db.get(Id { kind: mao_formats::dungeon::PIECE, instance: p as u32 }).ok().flatten().is_none()).collect();

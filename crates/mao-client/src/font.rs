@@ -158,6 +158,7 @@ impl BitmapFont {
     }
 
     /// The text broken into lines no wider than `width`: at spaces, or inside a word longer than a line.
+    #[cfg(test)]
     pub fn wrap(&self, text: &str, width: f32) -> Vec<String> {
         let mut lines = Vec::new();
         let mut line = String::new();
@@ -193,17 +194,6 @@ impl BitmapFont {
             lines.push(line);
         }
         lines
-    }
-
-    /// Word-wrapped text across the available width, as a widget.
-    pub fn label(&self, ui: &mut egui::Ui, text: &str, color: egui::Color32) -> egui::Response {
-        let width = ui.available_width().max(20.0);
-        let lines = self.wrap(text, width);
-        let (rect, response) = ui.allocate_exact_size(egui::vec2(width, lines.len() as f32 * self.line_height), egui::Sense::hover());
-        for (i, line) in lines.iter().enumerate() {
-            self.paint(ui.painter(), egui::pos2(rect.left(), rect.top() + i as f32 * self.line_height), line, color);
-        }
-        response
     }
 }
 

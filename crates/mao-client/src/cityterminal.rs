@@ -466,7 +466,7 @@ impl CityTerminalWindow {
             // it comes when the pointer has rested, as every tip does, and a button down takes it away)
             let measure = crate::gui::font::Measure { ctx: Some(ui.ctx().clone()) };
             let env = crate::gui::host::Env { skin: skin.as_deref(), palette, measure: &measure };
-            let source = egui::Id::new("city-map-tip");
+            let source = egui::Id::unique("city-map-tip");
             let place = pointer.filter(|_| held == u32::MAX && !ui.input(|i| i.pointer.any_down())).map(|p| g.world(content(p)));
             let body = place.map_or(String::new(), pointer_text);
             crate::gui::tooltip::hover(ui.ctx(), &env, source, place.map(|_| source.with(&body)), &crate::gui::xml::ldb_named(10000, "PointerPosition", "Pointer position"), &body);
@@ -587,7 +587,7 @@ impl CityTerminalWindow {
         self.tab = tab;
         if let Some((layer, clip, rect)) = dock {
             // (drawn after the window's own views, in their layer, inside the dock)
-            let mut ui = egui::Ui::new(ctx.clone(), egui::Id::new("city-map-dock"), egui::UiBuilder::new().layer_id(layer).max_rect(rect));
+            let mut ui = egui::Ui::new(ctx.clone(), egui::Id::unique("city-map-dock"), egui::UiBuilder::new().layer_id(layer).max_rect(rect));
             ui.set_clip_rect(rect.intersect(clip));
             self.show_map(&mut ui, palette, ground, own_side);
         }

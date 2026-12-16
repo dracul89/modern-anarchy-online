@@ -174,6 +174,7 @@ pub struct Mission {
     /// The steps, for this client's own step list ([`step_lines`]).
     pub steps: Vec<Step>,
     /// Who gave it (the identity after the mission's text): a character's, or a mission terminal's.
+    #[cfg_attr(not(test), allow(dead_code))] // (only the tests ask who)
     pub origin: (u32, u32),
     /// The schema's `Unknown23`: how many are left to kill of a kill-several step (the capture's "Terminate 5
     /// Malfunctioning Cleaning Robots" came with 5 and later with 3).
@@ -895,7 +896,7 @@ fn page_of(m: &Mission, now: u32, reader: Reader, item: &dyn Fn(u32) -> Option<(
     if m.xp > 0 {
         let row = match reader {
             Reader::Points => Some(printf_ints(&info_text("NumPoints"), &[m.xp as i32])),
-            Reader::ShadowKnowledge(standing) => Some(printf_ints(&info_text("IT_QuestSKReward"), &[sk_for_xp(standing, m.xp as i64) as i32])),
+            Reader::ShadowKnowledge(standing) => Some(printf_ints(&info_text("IT_QuestSKReward"), &[sk_for_xp(standing, m.xp) as i32])),
             Reader::NoRow => None,
         };
         if let Some(row) = row {

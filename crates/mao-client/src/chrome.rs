@@ -269,11 +269,6 @@ pub fn show_alerts(ctx: &egui::Context, palette: &Palette) {
     }
 }
 
-/// The error boxes waiting (for tests and the scripts' log).
-pub fn alerts_waiting() -> Vec<String> {
-    ALERTS.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
-}
-
 /// When each message box was last shown (the frame), to tell a new showing from the next frame of one.
 static DIALOG_SEEN: Mutex<Vec<(&'static str, u64)>> = Mutex::new(Vec::new());
 
@@ -586,10 +581,7 @@ pub fn window<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str
     // drawn by the view shown in it with its tabs, and titled with nothing but them — FUN_1003c78b makes it with an
     // empty title; a view behind another's tab is open but not drawn)
     let docked = if crate::docks::dockable(name) {
-        match crate::docks::enter(name, title) {
-            Some(shown) => Some(shown),
-            None => return None,
-        }
+        Some(crate::docks::enter(name, title)?)
     } else {
         None
     };
@@ -673,7 +665,7 @@ pub fn window<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str
     let title = title.to_string();
     let view = name;
     let name = name.to_string();
-    if OWN.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|n| *n == name) {
+    if OWN.lock().unwrap_or_else(|e| e.into_inner()).contains(&name) {
         OWN.lock().unwrap_or_else(|e| e.into_inner()).retain(|n| *n != name);
         fade_to(&name, 1.0, 0.0, 0.0);
     }
@@ -1489,13 +1481,13 @@ mod tests {
         assert_eq!(frame(vec![button(at, false)]), (false, false, false, false));
         // (pressed on the button, moved off it: the look goes; let go there: nothing)
         frame(vec![button(at, true)]);
-        assert_eq!(frame(vec![egui::Event::PointerMoved(beside)]).3, false);
+        assert!(!frame(vec![egui::Event::PointerMoved(beside)]).3);
         assert_eq!(frame(vec![button(beside, false)]), (false, false, false, false));
         // (pressed, moved off and back, held two seconds, let go on it: the plain button's click, which the
         // interface library's own is not)
         frame(vec![button(at, true)]);
         frame(vec![egui::Event::PointerMoved(beside)]);
-        assert_eq!(frame(vec![egui::Event::PointerMoved(at + egui::vec2(20.0, 5.0))]).3, true);
+        assert!(frame(vec![egui::Event::PointerMoved(at + egui::vec2(20.0, 5.0))]).3);
         clock.set(clock.get() + 2.0);
         assert_eq!(frame(vec![button(at + egui::vec2(20.0, 5.0), false)]), (false, false, true, false));
     }

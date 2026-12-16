@@ -18,12 +18,7 @@ const NANO: u32 = 0xfde85;
 pub struct Program {
     pub id: u32,
     pub name: String,
-    pub description: String,
     pub icon: Option<Arc<Icon>>,
-    /// The NCU memory it takes (its quality stat).
-    pub cost: u32,
-    /// What it changes in the stats (`derived::nano_modifiers`).
-    pub effects: Vec<(u32, i64)>,
     /// Its school's grid ([`school`]).
     pub school: usize,
     /// What the list mode's columns show: the costs, range and delays (`ncu::Columns`), the nano's whole time in
@@ -117,9 +112,9 @@ fn save_hidden(hidden: &BTreeSet<u32>) {
     }
 }
 
-/// The programs with their names, icons and effects from the database, in the order of the list given (the original's
+/// The programs with their names and icons from the database, in the order of the list given (the original's
 /// `N3Msg_GetNanoSpellList`, which `NanoView_c` FUN_100d513f adds them in).
-pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, ids: &[u32], level: i64) -> Vec<Program> {
+pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, ids: &[u32]) -> Vec<Program> {
     let mut icons: HashMap<u32, Option<Arc<Icon>>> = HashMap::new();
     ids
         .iter()
@@ -135,9 +130,7 @@ pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, ids: &[u32], 
             Program {
                 id,
                 name: template.as_ref().map_or_else(|| format!("Nano #{id}"), |t| t.name.clone()),
-                description: template.as_ref().map(|t| t.description.clone()).unwrap_or_default(),
                 icon,
-                cost: template.as_ref().and_then(|t| t.stat(54)).filter(|&c| c < 999).unwrap_or(0),
                 school: school(template.as_ref().and_then(|t| t.stat(405))),
                 columns: template.as_ref().map(|t| crate::ncu::Columns::of(|n| t.stat(n), false, false)).unwrap_or_default(),
                 // (the stat is in hundredths of a second)
@@ -145,7 +138,6 @@ pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, ids: &[u32], 
                 strain: template.as_ref().and_then(|t| t.stat(75)).filter(|s| *s != 1_234_567_890).unwrap_or(0),
                 stacking: template.as_ref().and_then(|t| t.stat(551)).filter(|s| *s != 1_234_567_890).unwrap_or(0),
                 heal: data.as_deref().and_then(|d| crate::healer::heal_in(db, d)),
-                effects: data.as_deref().map(|d| item::nano_modifiers_at(d, level)).unwrap_or_default().into_iter().map(|(s, a)| (s, a as i64)).collect(),
             }
         })
         .collect()
@@ -642,7 +634,7 @@ mod tests {
     use super::*;
 
     fn program(id: u32, school: usize) -> Program {
-        Program { id, name: String::new(), description: String::new(), icon: None, cost: 0, effects: Vec::new(), school, columns: Default::default(), time_ms: 0, strain: 0, stacking: 0, heal: None }
+        Program { id, name: String::new(), icon: None, school, columns: Default::default(), time_ms: 0, strain: 0, stacking: 0, heal: None }
     }
 
     #[test]

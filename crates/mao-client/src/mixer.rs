@@ -26,7 +26,7 @@ impl Pcm {
             use rodio::Source;
             let decoder = decoder.ok()?;
             let (rate, channels) = (decoder.sample_rate().get(), decoder.channels().get());
-            let samples: Vec<f32> = decoder.map(|s| s as f32).collect();
+            let samples: Vec<f32> = decoder.collect();
             (channels <= 2 && !samples.is_empty()).then_some(Pcm { rate, channels, samples })
         };
         match read_sample(data)? {
@@ -402,11 +402,13 @@ impl Engine {
     }
 
     /// Channels taken (for the tests).
+    #[cfg(test)]
     pub fn channels(&self) -> i32 {
         self.channels
     }
 
     /// Moves the handles on by `frames` without a device (for the tests).
+    #[cfg(test)]
     pub fn advance(&mut self, frames: usize) {
         let mut out = vec![0.0; frames * 2];
         self.voices().render(&mut out);
@@ -499,6 +501,7 @@ impl Streams {
     }
 
     /// Moves the voices on by `frames` without a device (for the tests).
+    #[cfg(test)]
     pub fn advance(&self, frames: usize) {
         let mut out = vec![0.0; frames * 2];
         self.voices().render(&mut out);

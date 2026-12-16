@@ -226,7 +226,7 @@ mod raid_tests {
         t.known(2).unwrap().health = (40, 50);
         t.set_all(2, None, vec![vec![mate(2, "Mate"), mate(1, "Own")]]);
         assert_eq!((names(&t.members), t.leader, t.raid, t.members[0].health), (vec!["Mate", "Own"], Some(2), None, (40, 50)));
-        assert!(t.leads() == false && !t.in_raid());
+        assert!(!t.leads() && !t.in_raid());
         t.set_all(1, Some(2), vec![vec![mate(7, "Far")], Vec::new(), vec![mate(1, "Own"), mate(2, "Mate")], Vec::new(), Vec::new(), vec![mate(8, "Last")]]);
         assert_eq!((names(&t.members), names(t.raid_team(0)), names(t.raid_team(5)), t.raid, t.leads()), (vec!["Own", "Mate"], vec!["Far"], vec!["Last"], Some(2), true));
         assert_eq!(t.members[1].health, (40, 50));

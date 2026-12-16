@@ -129,11 +129,6 @@ impl InfoView {
         }
     }
 
-    /// `InfoViewModule_c::ShowText`: opens the window on markup.
-    pub fn show_text(&mut self, markup: &str) {
-        self.show_url(&format!("text://{markup}"));
-    }
-
     /// FUN_100ee39b: a page into the history and the window.
     pub fn show_page(&mut self, url: &str, text: &str) {
         self.open = true;

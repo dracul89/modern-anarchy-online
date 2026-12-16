@@ -114,6 +114,7 @@ impl Reader {
 
     /// The next whole message, if all of it has arrived. The body is cut
     /// to the header's size (the padding is dropped).
+    #[allow(clippy::should_implement_trait)] // (not an iterator: it can fail, and has more to give once more has arrived)
     pub fn next(&mut self) -> Result<Option<Frame>, Error> {
         loop {
             if self.buffer.len() < HEADER {

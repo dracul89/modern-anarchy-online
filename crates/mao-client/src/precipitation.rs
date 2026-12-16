@@ -138,7 +138,7 @@ impl LineCloud {
     pub fn step(&mut self, axes: &[V3; 3], fall: V3, wind: V3) {
         let fall = [dot(fall, axes[0]), dot(fall, axes[1]), dot(fall, axes[2])];
         let wind = [dot(wind, axes[0]), dot(wind, axes[1]), dot(wind, axes[2])];
-        let (axis, low) = ((self.phase / 2) as usize, self.phase % 2 == 0);
+        let (axis, low) = ((self.phase / 2) as usize, self.phase.is_multiple_of(2));
         let count = self.heads.len();
         for k in (0..count).rev() {
             let c = &mut self.heads[k][axis];
@@ -273,7 +273,7 @@ fn tint(eye: V3, camera: &[V3; 3], colour: V3, fade: f32, out: &mut Vec<ShellVer
 
 /// The sheets as a shell for the scene (none when there is nothing to draw).
 pub fn shell(vertices: Vec<ShellVertex>) -> Option<mao_render::Shell> {
-    (!vertices.is_empty()).then(|| mao_render::Shell { sprite: NO_SPRITE, additive: false, vertices })
+    (!vertices.is_empty()).then_some(mao_render::Shell { sprite: NO_SPRITE, additive: false, vertices })
 }
 
 /// The weather table held by `/fxscript storm` or `/fxscript weather` (`crate::fxtest`), over the game's.

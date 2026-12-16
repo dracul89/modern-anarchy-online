@@ -665,6 +665,61 @@ fn rect((x, y, w, h): (i32, i32, u32, u32)) -> wry::Rect {
     wry::Rect { position: wry::dpi::PhysicalPosition::new(x, y).into(), size: wry::dpi::PhysicalSize::new(w.max(1), h.max(1)).into() }
 }
 
+/// `mao-client web store|market`: a window with nothing but the page (no game, so the headers are zeros), to see the page
+/// and its proxy work.
+#[cfg(any(windows, target_os = "macos"))]
+pub fn test_window(mode: Mode) -> Result<(), String> {
+    use winit::application::ApplicationHandler;
+    use winit::event::WindowEvent;
+    use winit::event_loop::{ActiveEventLoop, EventLoop};
+    use winit::window::{Window, WindowId};
+
+    struct App {
+        mode: Mode,
+        window: Option<Window>,
+        page: Option<Page>,
+    }
+    impl ApplicationHandler for App {
+        fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+            if self.window.is_some() {
+                return;
+            }
+            let window = event_loop.create_window(Window::default_attributes().with_title(self.mode.title()).with_window_icon(crate::icon::window_icon()).with_inner_size(winit::dpi::PhysicalSize::new(1024, 768))).expect("a window");
+            let size = window.inner_size();
+            let request = Request { mode: self.mode, headers: headers(0, None, 0, &|_| 0) };
+            let data = std::env::temp_dir().join("mao-browser-test");
+            match Page::open(&window, &request, (0, 0, size.width, size.height), data, Default::default()) {
+                Ok(page) => self.page = Some(page),
+                Err(e) => {
+                    eprintln!("the page could not be opened: {e}");
+                    event_loop.exit();
+                }
+            }
+            self.window = Some(window);
+        }
+        fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+            match event {
+                WindowEvent::CloseRequested => event_loop.exit(),
+                WindowEvent::Resized(size) => {
+                    if let Some(page) = self.page.as_mut() {
+                        page.place((0, 0, size.width, size.height));
+                    }
+                }
+                _ => {}
+            }
+        }
+        fn about_to_wait(&mut self, _: &ActiveEventLoop) {
+            if let (Some(page), Some(window)) = (self.page.as_mut(), self.window.as_ref()) {
+                let size = window.inner_size();
+                page.place((0, 0, size.width, size.height));
+            }
+        }
+    }
+    let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
+    event_loop.set_control_flow(winit::event_loop::ControlFlow::wait_duration(std::time::Duration::from_millis(100)));
+    event_loop.run_app(&mut App { mode, window: None, page: None }).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -763,59 +818,4 @@ mod tests {
         jar.take("lang=; Max-Age=0");
         assert_eq!(jar.header().as_deref(), Some("sid=2"));
     }
-}
-
-/// `mao-client web store|market`: a window with nothing but the page (no game, so the headers are zeros), to see the page
-/// and its proxy work.
-#[cfg(any(windows, target_os = "macos"))]
-pub fn test_window(mode: Mode) -> Result<(), String> {
-    use winit::application::ApplicationHandler;
-    use winit::event::WindowEvent;
-    use winit::event_loop::{ActiveEventLoop, EventLoop};
-    use winit::window::{Window, WindowId};
-
-    struct App {
-        mode: Mode,
-        window: Option<Window>,
-        page: Option<Page>,
-    }
-    impl ApplicationHandler for App {
-        fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-            if self.window.is_some() {
-                return;
-            }
-            let window = event_loop.create_window(Window::default_attributes().with_title(self.mode.title()).with_window_icon(crate::icon::window_icon()).with_inner_size(winit::dpi::PhysicalSize::new(1024, 768))).expect("a window");
-            let size = window.inner_size();
-            let request = Request { mode: self.mode, headers: headers(0, None, 0, &|_| 0) };
-            let data = std::env::temp_dir().join("mao-browser-test");
-            match Page::open(&window, &request, (0, 0, size.width, size.height), data, Default::default()) {
-                Ok(page) => self.page = Some(page),
-                Err(e) => {
-                    eprintln!("the page could not be opened: {e}");
-                    event_loop.exit();
-                }
-            }
-            self.window = Some(window);
-        }
-        fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-            match event {
-                WindowEvent::CloseRequested => event_loop.exit(),
-                WindowEvent::Resized(size) => {
-                    if let Some(page) = self.page.as_mut() {
-                        page.place((0, 0, size.width, size.height));
-                    }
-                }
-                _ => {}
-            }
-        }
-        fn about_to_wait(&mut self, _: &ActiveEventLoop) {
-            if let (Some(page), Some(window)) = (self.page.as_mut(), self.window.as_ref()) {
-                let size = window.inner_size();
-                page.place((0, 0, size.width, size.height));
-            }
-        }
-    }
-    let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
-    event_loop.set_control_flow(winit::event_loop::ControlFlow::wait_duration(std::time::Duration::from_millis(100)));
-    event_loop.run_app(&mut App { mode, window: None, page: None }).map_err(|e| e.to_string())
 }

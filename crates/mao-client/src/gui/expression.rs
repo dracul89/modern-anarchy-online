@@ -37,10 +37,12 @@
 //! such calls, so re-entering through [`Host::variable`] is allowed.
 
 use std::cell::RefCell;
+#[cfg(test)]
 use std::collections::BTreeMap;
 
 use super::variant::Variant;
 
+#[cfg(test)]
 fn lower(text: &mut [u8]) {
     text.make_ascii_lowercase();
 }
@@ -801,13 +803,11 @@ pub fn parse(state: &RefCell<State>, text: &[u8], host: &mut dyn Host) -> bool {
 /// `AddConstant`'s table (a `std::map<std::string, Variant>` at
 /// 1002E788): names lowercased, looked up after the contexts.
 #[derive(Default)]
+#[cfg(test)]
 pub struct Constants(BTreeMap<Vec<u8>, Variant>);
 
+#[cfg(test)]
 impl Constants {
-    pub const fn new() -> Constants {
-        Constants(BTreeMap::new())
-    }
-
     /// `AddConstant`: adds or replaces.
     pub fn add(&mut self, name: &[u8], value: &Variant) {
         let mut key = name.to_vec();

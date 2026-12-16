@@ -4,7 +4,7 @@ Two workflows in `.github/workflows`:
 
 | Workflow | Runs when | What it does |
 |---|---|---|
-| `ci.yml` (CI) | a push to `main`, a pull request, or by hand | builds the workspace and runs its tests on Windows and Linux; builds it on macOS |
+| `ci.yml` (CI) | a push to `main`, a pull request, or by hand | builds the workspace and runs its tests on Windows and Linux; builds it on macOS; runs clippy, which must find nothing |
 | `release.yml` (Release) | a tag `v<version>` is pushed, or by hand | tests, packages the client, and for a tag drafts a GitHub release with the archives |
 
 ## Making a release
@@ -161,6 +161,10 @@ requests and runs started by hand.
   program that the build machines have, with the run's own token (`contents: write` for that one job only).
 - Rust `stable`, as installed by `rustup` on the machine at the time. To pin it, put a `rust-toolchain.toml` in the
   repository's root; `rustup` then takes that version everywhere, the workflows included.
+- Clippy runs with a Rust version of its own (`CLIPPY_RUST` in `ci.yml`), so that a new Rust with new rules does not
+  fail a run by itself. To raise it: change the number, run the command below with that version, mend what it finds.
+  The rules left out, and why, are in `Cargo.toml` under `[workspace.lints.clippy]`. The same check on your machine:
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 - `--locked` everywhere: a build that would change `Cargo.lock` fails instead, so what is released is what was
   committed.
 

@@ -444,6 +444,7 @@ fn group_name(text: &str) -> Option<(&str, &str)> {
 /// FUN_100b348c gives `/<emote>` 1 and `/emote` 2). `/org` and `/team` are registered by none of them: the input line
 /// hands such a line whole to Gamecode's text commands (`N3Msg_TextCommand` 0x10017743 → FUN_1003fe10), which read
 /// its words from a `strstream` with `>>` (FUN_10043ec8, FUN_100441b7): cut at blanks, as `split_whitespace` does.
+#[cfg(test)]
 pub const PIECES: &[(&str, i32)] = &[
     ("anon", 2), ("terminate", 1), ("version", -1), ("rp", 1), ("reclaim", 1),
     ("fxscript", 3), ("help", 2), ("selectself", 1), ("bug", 2), ("showfile", 2), ("tipoftheday", 2), ("option", 3), ("setoption", 3),

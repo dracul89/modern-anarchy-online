@@ -12,9 +12,6 @@ pub const BUBBLE_SHEET: u16 = 0xb102;
 const SILT: u32 = 520;
 const SILT_BOX: f32 = 20.0;
 
-/// The head above the character's feet, where its breath leaves (metres).
-const HEAD: f32 = 1.65;
-
 /// A breath: how many seconds between them, the bubbles in one, and how long one lives at most.
 const BREATH_EVERY: f32 = 3.6;
 const BREATH_BUBBLES: u32 = 6;

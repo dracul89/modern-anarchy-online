@@ -137,11 +137,13 @@ pub mod grid {
     pub const SELECTED: &str = "GFX_GUI_SELECTED_ICON";
 
     /// The columns a width holds.
+    #[cfg(test)]
     pub fn columns(width: f32) -> usize {
         ((width / STEP).floor() as usize).max(1)
     }
 
     /// A cell's top left (`GridPosToViewPos` 0x101330b7, auto arranged).
+    #[cfg(test)]
     pub fn place(k: usize, columns: usize) -> (f32, f32) {
         (BORDER + (k % columns) as f32 * STEP, BORDER + (k / columns) as f32 * STEP)
     }
@@ -206,7 +208,7 @@ pub struct GridMode {
 /// count even past `most / used rows`, until the window is next sized; that leaves items in a last row with no
 /// slots under them, and is not followed here.)
 pub fn virtual_cells(most: usize, view_cols: usize, used: (usize, usize)) -> (usize, usize) {
-    let fit = if used.1 > 0 { most / used.1 } else { most };
+    let fit = most.checked_div(used.1).unwrap_or(most);
     let across = fit.min(view_cols.max(1)).max(used.0).max(1);
     (fit.max(used.0).max(1), most.div_ceil(across).max(used.1))
 }
@@ -377,7 +379,7 @@ impl Rows {
     /// 0x101340ff: `most % columns` when that is not nought). The others: their cells counted along the rows.
     fn slot_rows(&self, g: &GridMode) -> (usize, usize) {
         let cols = g.cols().max(1);
-        let whole = |n: usize| (n.div_ceil(cols), if n % cols != 0 { n % cols } else { cols.min(n) });
+        let whole = |n: usize| (n.div_ceil(cols), if !n.is_multiple_of(cols) { n % cols } else { cols.min(n) });
         match g.placed_cells() {
             Some((_, rows)) if g.fill_rows == 0 && self.find.is_none() => (rows, whole(g.max_items.max(0) as usize).1),
             _ => whole(self.cells(g)),
@@ -784,7 +786,7 @@ impl Control for Header {
             Mouse::Down => {
                 // (FUN_1013b23f: the label under the pointer; within 2 of its right edge, or of the next one's left, a resize)
                 let labels = self.labels();
-                let Some(k) = labels.iter().position(|&(_, l, r)| at.x >= l && at.x < r) else { return None };
+                let k = labels.iter().position(|&(_, l, r)| at.x >= l && at.x < r)?;
                 let (id, l, r) = labels[k];
                 let edge = if at.x >= r - EDGE && id != -1 {
                     Some(id)
@@ -919,11 +921,6 @@ pub fn set_list_mode(tree: &mut Tree, id: Id, list: bool) {
         node.hidden = 1;
     }
     tree.relayout = true;
-}
-
-/// `GetLayoutMode() == 1`.
-pub fn list_mode(tree: &Tree, id: Id) -> bool {
-    parts(tree, id).and_then(|(_, _, rows)| tree.control::<Rows>(rows)).is_some_and(|r| r.grid.is_none())
 }
 
 /// Changes a grid's settings (the wear view's spacing, cells, labels and picture).
@@ -1073,7 +1070,7 @@ pub fn update(tree: &mut Tree, id: Id) {
         let bar = v.bar_width.get() + 1.0;
         let visible = v.visible.get();
         // (the room with no bar beside the cells, where the bar comes and goes as needed)
-        (visible.x, (v.v_mode == 2 && v.v_bar.get()).then(|| (visible.x + bar, visible.y)))
+        (visible.x, (v.v_mode == 2 && v.v_bar.get()).then_some((visible.x + bar, visible.y)))
     });
     if width <= 0.0 {
         return;
@@ -1284,6 +1281,7 @@ impl Keeper {
     }
 
     /// The sort kept for the list mode.
+    #[cfg(test)]
     pub fn list_sort(&self) -> Option<(i32, i32)> {
         self.0.as_ref().map(|k| k.sort)
     }

@@ -41,7 +41,7 @@ fn main() {
             rows.push((count, format!("{} {:?}: turn {turn:.2}, shift {shift:.1}; {count} statels in {fields} playfields", id.instance, names.get(&id.instance).map(String::as_str).unwrap_or("?"))));
         }
     }
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.0));
     for (_, row) in &rows {
         println!("{row}");
     }

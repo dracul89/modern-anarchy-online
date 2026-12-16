@@ -274,7 +274,7 @@ impl RaidWindow {
         if let Some(c) = &self.carried
             && let Some(at) = ctx.input(|i| i.pointer.latest_pos())
         {
-            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("raid-member-drag")));
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("raid-member-drag")));
             let r = egui::Rect::from_center_size(at, CARRIED);
             let font = crate::gui::font::Measure { ctx: Some(ctx.clone()) }.egui_font(crate::gui::font::FontId::NORMAL);
             painter.text(r.left_center() + egui::vec2(2.0, 0.0), egui::Align2::LEFT_CENTER, &c.name, font, egui::Color32::from_rgb(palette.text[0], palette.text[1], palette.text[2]));

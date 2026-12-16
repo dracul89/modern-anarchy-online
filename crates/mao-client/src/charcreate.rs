@@ -516,7 +516,7 @@ impl Canvas<'_> {
         let middle = self.at(at);
         let rect = egui::Rect::from_min_size(egui::pos2((middle.x - size.x * 0.5).floor(), (middle.y - size.y * 0.5).floor()), size);
         let sense = if self.live && enabled { egui::Sense::click() } else { egui::Sense::hover() };
-        let response = self.ui.interact(rect, self.ui.id().with(key), sense);
+        let response = self.ui.interact(rect, self.ui.scope_id().with(key), sense);
         let picture = if !enabled || !self.live {
             &stem[0]
         } else if response.is_pointer_button_down_on() {
@@ -762,7 +762,7 @@ impl Creating {
         let heads = self.breed_and_sex().map(|(breed, sex)| heads_of(game, breed, sex)).unwrap_or_default();
         let shadowlands = keeper_and_shade(EXPANSIONS.load(std::sync::atomic::Ordering::Relaxed), SL_PROFESSIONS.load(std::sync::atomic::Ordering::Relaxed));
         let busy = self.pending.is_some();
-        egui::Area::new(egui::Id::new("character-creation")).fixed_pos(screen.min).order(egui::Order::Background).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique("character-creation")).fixed_pos(screen.min).order(egui::Order::Background).show(ctx, |ui| {
             ui.set_clip_rect(screen);
             ui.allocate_rect(screen, egui::Sense::hover());
             // the black over the picture, and the intro's lines

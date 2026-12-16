@@ -333,7 +333,7 @@ mod tests {
         assert!(s.entries.len() > 20, "{}", s.entries.len());
         for w in s.entries.windows(2) {
             let d = w[1].start - w[0].start;
-            assert!(d >= MIN_LENGTH - 1.0 && d <= MAX_LENGTH * 2.0, "{d}");
+            assert!((MIN_LENGTH - 1.0..=MAX_LENGTH * 2.0).contains(&d), "{d}");
         }
         assert!(s.entries.last().unwrap().start < PERIOD);
         // the same day gives the same schedule; another day another

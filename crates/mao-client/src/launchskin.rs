@@ -19,7 +19,7 @@ pub const STARS: &str = "stars";
 pub const FRAME: [f32; 2] = [794.0, 575.0];
 /// The emblem's own size.
 pub const EMBLEM: [f32; 2] = [161.0, 285.0];
-const SEED: u64 = 0x5eed_0f_a_517;
+const SEED: u64 = 0x005e_ed0f_a517;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Background {

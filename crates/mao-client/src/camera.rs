@@ -102,8 +102,10 @@ pub fn playfield_line_of_sight(ground: Option<&crate::vehicle::Ground>, terrain:
 }
 
 /// A surface that is only a line-of-sight test (the tests): nothing to be near, nothing to be stopped by.
+#[cfg(test)]
 pub struct Sight<F>(pub F);
 
+#[cfg(test)]
 impl<F: FnMut([f32; 3], [f32; 3]) -> bool> Surface for Sight<F> {
     fn line_of_sight(&mut self, a: [f32; 3], b: [f32; 3]) -> bool {
         (self.0)(a, b)
@@ -194,6 +196,7 @@ impl LookTarget {
     }
 
     /// The attractor's place forgotten (a new body: `+0x240`).
+    #[allow(dead_code)] // (the original's camera has it; nothing here calls it yet)
     pub fn new_body(&mut self) {
         self.held = None;
     }
@@ -224,7 +227,6 @@ const DEFAULT_SPEED: f32 = 16.0;
 /// The maximum force is `mass × speed / 0.3` (`_DAT_1003d8b8`), which makes the brake distance `0.3 × speed`.
 const FORCE_TIME: f32 = 0.3;
 const SPEED_FACTOR: f32 = 6.0;
-const DEFAULT_DISTANCE: f32 = 5.0;
 const DEFAULT_DIRECTION: [f32; 3] = [0.0, 1.5, -4.5];
 const MIN_DISTANCE: f32 = 0.8;
 const MAX_DISTANCE: f32 = 25.0;
@@ -749,7 +751,7 @@ mod tests {
             let (mut low, mut high) = (f32::MAX, f32::MIN);
             for frame in 0..(2.0 * fps) as usize {
                 let time = frame as f32 / fps;
-                let head = 1.6 + if ((time * 24.0) as usize) % 2 == 0 { 0.05 } else { -0.05 };
+                let head = 1.6 + if ((time * 24.0) as usize).is_multiple_of(2) { 0.05 } else { -0.05 };
                 let y = t.update(ORIGINAL_FPS / fps, Some([0.0, head, 0.0]), false, false)[1];
                 if time > 1.0 {
                     (low, high) = (low.min(y), high.max(y));
@@ -804,7 +806,7 @@ mod tests {
         // it at 11.0, the camera flexed two units up sees over it
         c.update(0.016, look, 0.0, 0.0, Inputs::default(), &mut Sight(clear));
         let before = c.pos;
-        let mut blocked = |a: [f32; 3], b: [f32; 3]| {
+        let blocked = |a: [f32; 3], b: [f32; 3]| {
             if (a[2] - 97.0) * (b[2] - 97.0) >= 0.0 {
                 return true;
             }
@@ -916,7 +918,7 @@ mod tests {
         let mut c = SteeringCamera::new(Mode::Locked);
         let look = [0.0, 0.0, 0.0];
         // a wall 2 units behind the character (at z = -2)
-        let mut wall = |a: [f32; 3], b: [f32; 3]| !(a[2].min(b[2]) < -2.0);
+        let wall = |a: [f32; 3], b: [f32; 3]| !(a[2].min(b[2]) < -2.0);
         let (eye, _) = c.update(0.016, look, 0.0, 7.0, Inputs::default(), &mut Sight(wall));
         assert!(eye[2] > -2.0 && eye[2] < -1.0, "{eye:?}");
     }

@@ -76,6 +76,7 @@ pub fn set_value(tree: &mut Tree, id: Id, index: i32) {
 }
 
 /// `SetValue` by the shown view's name.
+#[cfg(test)]
 pub fn show_named(tree: &mut Tree, id: Id, name: &str) {
     if let Some(k) = tree.get(id).children.iter().position(|&c| tree.get(c).name.eq_ignore_ascii_case(name)) {
         set_value(tree, id, k as i32);

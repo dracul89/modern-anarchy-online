@@ -194,6 +194,11 @@ pub fn available(aou_mod: &str) -> Vec<String> {
     out
 }
 
+/// The game's folder, when `set_game_dir` was given one.
+pub fn game_dir() -> Option<&'static Path> {
+    GAME.get().map(PathBuf::as_path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,9 +270,4 @@ mod tests {
         // An unreadable folder falls back to the built-in look.
         assert_eq!(plain(load("nowhere-at-all/xyz", "")), Palette::built_in());
     }
-}
-
-/// The game's folder, when `set_game_dir` was given one.
-pub fn game_dir() -> Option<&'static Path> {
-    GAME.get().map(PathBuf::as_path)
 }

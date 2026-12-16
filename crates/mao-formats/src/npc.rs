@@ -14,7 +14,7 @@ pub const TEMPLATE: u32 = 0xfde97;
 
 /// A list's count, counted as 1009 × (count + 1).
 fn count(word: u32) -> Option<usize> {
-    (word >= 1009 && word % 1009 == 0).then(|| (word / 1009 - 1) as usize)
+    (word >= 1009 && word.is_multiple_of(1009)).then(|| (word / 1009 - 1) as usize)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

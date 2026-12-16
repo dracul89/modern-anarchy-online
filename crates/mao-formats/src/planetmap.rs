@@ -362,7 +362,7 @@ mod tests {
         assert!(map.tile(0, 6).is_none());
 
         // (found in its folder, and opened with its coordinates)
-        let found = discover(&[root.clone()]);
+        let found = discover(std::slice::from_ref(&root));
         assert_eq!(found, vec![Found { root: root.clone(), index: "made/made.txt".into(), name: "A made map".into(), kind: "Rubika".into() }]);
         let opened = PlanetMap::open(&root, "made/made.txt").unwrap();
         // (the map's origin: the rectangle's left, and its bottom less the top once more)

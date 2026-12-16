@@ -13,6 +13,22 @@ publish = false
 # `#[allow(unsafe_code)]` and kept to a few lines: the monitor's work area, mao-client viewer.rs `work_area`)
 unsafe_code = "deny"
 
+# CI runs clippy and fails on a warning (.github/workflows/ci.yml, "Clippy"). Its default rules hold but for these:
+[workspace.lints.clippy]
+# The original client's numbers and comparisons are kept as its code has them: its own 6.2831 is not TAU, a constant is
+# written with the digits it was read with, and `!(a < b)` is not `a >= b` for a value that is not a number.
+approx_constant = "allow"
+excessive_precision = "allow"
+neg_cmp_op_on_partial_ord = "allow"
+# Matters of style this code does its own way.
+chunks_exact_to_as_chunks = "allow"
+collapsible_if = "allow"
+doc_lazy_continuation = "allow"
+field_reassign_with_default = "allow"
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
 [workspace.dependencies]
 mao-formats = { path = "crates/mao-formats" }
 mao-net = { path = "crates/mao-net" }

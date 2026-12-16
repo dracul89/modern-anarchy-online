@@ -25,6 +25,7 @@ pub enum Colour {
     Yellow,
     Purple,
     Red,
+    #[allow(dead_code)] // (one of the original's pointers, kept with the rest; nothing shows it)
     Gray,
 }
 
@@ -49,6 +50,7 @@ pub enum Detail {
     PickUp,
     Operate,
     LookAt,
+    #[allow(dead_code)] // (one of the original's pointers, kept with the rest; nothing shows it)
     Question,
     Denied,
     Talk,

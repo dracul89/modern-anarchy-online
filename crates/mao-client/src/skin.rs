@@ -50,10 +50,6 @@ impl Layer {
         let &(offset, length) = self.index.get(name)?;
         self.atlas.get(offset..offset + length)
     }
-
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.index.keys().map(String::as_str)
-    }
 }
 
 /// A sprite's pixels with the green key made transparent, and its size.

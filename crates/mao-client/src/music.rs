@@ -29,8 +29,6 @@ const INTERVAL: u32 = 50;
 #[derive(Clone, Debug)]
 struct Taken {
     from: usize,
-    /// The project's transition's place in its sample's list (its pick weight's key), none for a made one.
-    index: Option<usize>,
     t: Transition,
 }
 
@@ -313,7 +311,7 @@ impl Player {
                 self.weights.insert((from, k), 1);
             }
         }
-        Some(Taken { from, index: Some(chosen), t: self.project.samples[from].transitions[chosen].clone() })
+        Some(Taken { from, t: self.project.samples[from].transitions[chosen].clone() })
     }
 
     /// FUN_10008bd8: a made transition's fades by the event's kind: from 1 to 0 and 0 to 1, along an arc below kind 7, with the
@@ -396,7 +394,7 @@ impl Player {
                                 self.manager_fades(&mut t, a);
                             }
                             done = true;
-                            Some(Taken { from: s, index: None, t })
+                            Some(Taken { from: s, t })
                         } else {
                             self.pick(s, &same)
                         }
@@ -701,6 +699,7 @@ impl Player {
     }
 
     /// The layer the manager is after (`SampleManager_t` +0x14).
+    #[cfg(test)]
     pub fn layer(&self) -> i32 {
         self.manager.layer
     }

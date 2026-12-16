@@ -61,14 +61,11 @@ pub fn right_click(stays: bool) -> (bool, &'static str) {
 pub struct NanoInfo {
     pub id: u32,
     pub name: String,
-    pub description: String,
     pub icon: Option<Arc<Icon>>,
     /// The time left when the server told us, the nano's whole duration (both in milliseconds) and when we were told.
     pub remaining_ms: u32,
     pub total_ms: u32,
     pub at: Instant,
-    /// What the nano changes in the stats (`derived::nano_modifiers`), for the tooltip.
-    pub effects: Vec<(u32, i64)>,
     /// The NCU memory the nano takes ([`ncu_cost`]): the nano's own quality stat when its flags say it takes any (the sum over
     /// the running nanos was the original's current NCU for two characters, exactly); the free nano programs carry 999 there
     /// and, but for a few, lack the flags that count.
@@ -169,8 +166,8 @@ impl NanoInfo {
     }
 }
 
-/// The running nanos `(id, time left in milliseconds)` with their names, icons and effects from the database.
-pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, running: &[(u32, u32)], level: i64, at: Instant) -> Vec<NanoInfo> {
+/// The running nanos `(id, time left in milliseconds)` with their names and icons from the database.
+pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, running: &[(u32, u32)], at: Instant) -> Vec<NanoInfo> {
     let mut icons: HashMap<u32, Option<Arc<Icon>>> = HashMap::new();
     running
         .iter()
@@ -183,7 +180,6 @@ pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, running: &[(u
                     .or_insert_with(|| textures.get(item::ICON_TYPE, icon_id).map(|t| Arc::new(Icon { id: icon_id, width: t.width as usize, height: t.height as usize, rgba: t.rgba })))
                     .clone()
             });
-            let effects = data.as_deref().map(|d| item::nano_modifiers_at(d, level)).unwrap_or_default().into_iter().map(|(s, a)| (s, a as i64)).collect();
             let lists = data.as_deref().map(mao_formats::spell::lists).unwrap_or_default();
             let team = lists.iter().any(|(_, spells)| spells.iter().any(|s| s.kind == TEAM_CAST));
             let alone = data.is_some() && self_only(&lists, template.as_ref().and_then(|t| t.stat(30)).unwrap_or(0));
@@ -191,12 +187,10 @@ pub fn describe(db: &ResourceDatabase, textures: &crate::Textures, running: &[(u
             NanoInfo {
                 id,
                 name: template.as_ref().map_or_else(|| format!("Nano #{id}"), |t| t.name.clone()),
-                description: template.as_ref().map(|t| t.description.clone()).unwrap_or_default(),
                 icon,
                 remaining_ms,
                 total_ms: template.as_ref().and_then(|t| t.stat(DURATION)).unwrap_or(0).saturating_mul(10),
                 at,
-                effects,
                 cost: template.as_ref().map_or(0, |t| ncu_cost(t.stat(0).unwrap_or(0) as i64, t.stat(54).unwrap_or(0))),
                 columns,
             }
@@ -234,6 +228,7 @@ pub fn self_only(lists: &[(u32, Vec<mao_formats::spell::Spell>)], can: u32) -> b
 }
 
 /// `mm:ss` (or `h:mm:ss`) of a time in milliseconds.
+#[cfg(test)]
 pub fn clock(ms: u32) -> String {
     let seconds = ms / 1000;
     if seconds >= 3600 {
@@ -722,7 +717,7 @@ mod tests {
         let Some(game) = std::env::var_os("MAO_GAME") else { return };
         let db = Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
         let textures = crate::Textures::new(db.clone());
-        let nanos = describe(&db, &textures, &[(263605, 5_000), (263621, 5_000), (266818, 6_000)], 220, Instant::now());
+        let nanos = describe(&db, &textures, &[(263605, 5_000), (263621, 5_000), (266818, 6_000)], Instant::now());
         assert_eq!(nanos.iter().map(|n| (n.name.as_str(), n.icon.as_ref().map(|i| i.id))).collect::<Vec<_>>(), [("Ignore Pain", Some(39354)), ("Violation Buffer", Some(39354)), ("Ignore Pain", Some(16373))]);
         let template = db.get(Id { kind: NANO, instance: 263605 }).unwrap().and_then(|d| Item::parse(&d)).unwrap();
         assert_eq!(template.icon(), None);
@@ -731,7 +726,7 @@ mod tests {
 
     #[test]
     fn a_target_window_lists_the_hostile_nanos_to_start_with() {
-        let nano = |kind: u8, ncu: u32, hidden: bool| NanoInfo { id: 1, name: String::new(), description: String::new(), icon: None, remaining_ms: 0, total_ms: 0, at: Instant::now(), effects: Vec::new(), cost: 0, columns: Columns { kind, ncu, hidden, ..Default::default() } };
+        let nano = |kind: u8, ncu: u32, hidden: bool| NanoInfo { id: 1, name: String::new(), icon: None, remaining_ms: 0, total_ms: 0, at: Instant::now(), cost: 0, columns: Columns { kind, ncu, hidden, ..Default::default() } };
         // (FUN_100458b0: with "Hostile Only" a nano needs the hostile flag and an NCU cost; without, only the unlisted are out)
         assert!(TargetNcu::listed(&nano(2, 30, false), true) && !TargetNcu::listed(&nano(1, 30, false), true) && !TargetNcu::listed(&nano(2, 999, false), true));
         assert!(TargetNcu::listed(&nano(1, 30, false), false) && TargetNcu::listed(&nano(2, 999, false), false) && !TargetNcu::listed(&nano(2, 30, true), false));
@@ -749,7 +744,7 @@ mod tests {
     #[test]
     fn the_time_left_counts_down_from_when_we_were_told() {
         let at = Instant::now();
-        let nano = NanoInfo { id: 1, name: String::new(), description: String::new(), icon: None, remaining_ms: 10_000, total_ms: 20_000, at, effects: Vec::new(), cost: 0, columns: Columns::default() };
+        let nano = NanoInfo { id: 1, name: String::new(), icon: None, remaining_ms: 10_000, total_ms: 20_000, at, cost: 0, columns: Columns::default() };
         assert_eq!(nano.left(at), 10_000);
         assert_eq!(nano.left(at + std::time::Duration::from_secs(4)), 6_000);
         assert_eq!(nano.left(at + std::time::Duration::from_secs(60)), 0);

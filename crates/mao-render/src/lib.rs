@@ -715,9 +715,8 @@ struct GpuPart {
     /// follower turned with the character between updates, [`Scene::move_follow_turned`]).
     shift: Vec3,
     turn: Mat4,
-    /// The model part this draw came from, and its texture (what a reused part must match: see `Renderer::reupload`).
+    /// The model part this draw came from.
     source: usize,
-    texture: Option<(u32, u32)>,
     /// A low-detail part: drawn only when the mesh it stands in for is far (`Lod::low`), never on its own.
     low_only: bool,
     /// Which faces are left out ([`faces_of`]).
@@ -1411,7 +1410,7 @@ impl Camera {
             return None;
         }
         let (x, y) = (clip.x / clip.w, clip.y / clip.w);
-        (x.abs() <= 1.2 && y.abs() <= 1.2).then(|| [x * 0.5 + 0.5, 0.5 - y * 0.5])
+        (x.abs() <= 1.2 && y.abs() <= 1.2).then_some([x * 0.5 + 0.5, 0.5 - y * 0.5])
     }
 
     /// The line from the eye through a point of the screen ((x, y) in 0..1 from the top left): its start (on the near
@@ -3160,7 +3159,6 @@ impl Renderer {
                 uniform,
                 shift: Vec3::ZERO, turn: Mat4::IDENTITY,
                 source: index,
-                texture: key,
                 low_only: false,
                 faces: faces_of(material.two_sided, &m),
                 lod: None,
@@ -3199,7 +3197,8 @@ impl Renderer {
             low_of_head.entry((head, head_world.map(f32::to_bits))).or_default().push((j, world.map(f32::to_bits)));
         }
         let mut cache = self.textures.borrow_mut();
-        let (mut tex_time, mut geo_time, mut tex_count) = (std::time::Duration::ZERO, std::time::Duration::ZERO, 0u32);
+        let (mut tex_time, mut tex_count);
+        let mut geo_time = std::time::Duration::ZERO;
         let upload_started = std::time::Instant::now();
         let before_upload = fn_started.elapsed();
         let fetched;
@@ -3259,7 +3258,7 @@ impl Renderer {
         }
         let mut packs: Vec<(Vec<GpuVertex>, Vec<u16>)> = vec![(Vec::new(), Vec::new())];
         let mut geometry: HashMap<usize, Option<Packed>> = HashMap::new();
-        let mut parts: Vec<GpuPart> = Vec::new();
+        let mut parts: Vec<GpuPart>;
         for &(index, _) in &draw_list {
             let geo_started = std::time::Instant::now();
             geometry.entry(index).or_insert_with(|| {
@@ -3359,7 +3358,7 @@ impl Renderer {
                     if let Some(&(lo, hi)) = plant_box.get(&index) {
                         uniform.sway = sway_of(&model.parts[index].world, &world, lo, hi);
                     }
-                    Some(GpuPart { vertices: vb.clone(), vertex_id: *vertex_id, base_vertex: packed.base_vertex, indices: ib.clone(), index_id: *index_id, first_index: packed.first_index, index_count: packed.count, geometry: packed.id, characters: false, bind: packed.bind.clone(), center, radius, uniform, shift: Vec3::ZERO, turn: Mat4::IDENTITY, source: index, texture: model.parts[index].material.textures.first().copied(), low_only: low_parts.contains(&index), faces: faces_of(material.two_sided, &m), lod: None, drawn: Default::default(), before: Default::default() })
+                    Some(GpuPart { vertices: vb.clone(), vertex_id: *vertex_id, base_vertex: packed.base_vertex, indices: ib.clone(), index_id: *index_id, first_index: packed.first_index, index_count: packed.count, geometry: packed.id, characters: false, bind: packed.bind.clone(), center, radius, uniform, shift: Vec3::ZERO, turn: Mat4::IDENTITY, source: index, low_only: low_parts.contains(&index), faces: faces_of(material.two_sided, &m), lod: None, drawn: Default::default(), before: Default::default() })
                 })
                 .collect()
         };
@@ -4628,7 +4627,7 @@ impl Encoder {
 /// time (0.3 s against 11.6 s). The meshes' textures, a thousand of them in a playfield, go the quick way; the sky's and
 /// the effects' sheets and the liquids', few and of soft gradients where BC3's colour steps would show, the fine one.
 pub fn block_levels(t: &Texture, fine_alpha: bool) -> Option<Blocks> {
-    if t.width < 8 || t.height < 8 || t.width % 4 != 0 || t.height % 4 != 0 {
+    if t.width < 8 || t.height < 8 || !t.width.is_multiple_of(4) || !t.height.is_multiple_of(4) {
         return None;
     }
     let chain;
@@ -5154,8 +5153,8 @@ mod tests {
             scene.player = Some(at);
             renderer.render_to_image(&gpu, scene, &camera, 160, 120)
         };
-        let mut setup = || {
-            let mut renderer = Renderer::new(&gpu, format);
+        let setup = || {
+            let renderer = Renderer::new(&gpu, format);
             let mut scene = renderer.upload(&gpu, &pillar_scene(), &mut |_, _| None);
             scene.sun = Some(Vec3::new(1.0, 0.0, 0.7));
             (renderer, scene)
@@ -5245,7 +5244,7 @@ mod tests {
         // The 1x1 level is the average of the 2x1 level's two pixels.
         let two = &data[32..40];
         for c in 0..4 {
-            assert_eq!(data[40 + c], ((two[c] as u32 + two[4 + c] as u32 + 1) / 2) as u8);
+            assert_eq!(data[40 + c], (two[c] as u32 + two[4 + c] as u32).div_ceil(2) as u8);
         }
         // A 1x1 texture has just its one level.
         let one = Texture { width: 1, height: 1, format: mao_formats::texture::Format::Png, rgba: vec![9, 9, 9, 9], mips: 1, packed: None };

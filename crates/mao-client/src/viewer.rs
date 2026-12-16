@@ -737,7 +737,7 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     }
     // `MAO_MOTES=<seconds>[,indoors]`: the ambient particles as they stand after that many seconds of frames (`motes.rs`),
     // in the day's light (`MAO_DAYLIGHT`), with the camera's target as the ground.
-    if let Some(v) = std::env::var("MAO_MOTES").ok() {
+    if let Ok(v) = std::env::var("MAO_MOTES") {
         let mut parts = v.split(',');
         let seconds = parts.next().and_then(|s| s.trim().parse::<f32>().ok()).unwrap_or(10.0);
         let indoors = parts.next().is_some_and(|s| s.trim() == "indoors");
@@ -775,7 +775,7 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         let frames = ((seconds.max(0.0) * 60.0) as usize).max(1);
         // (a runner moves along its facing; the camera does not follow it, so the head stays put and is given the speed)
         let heads = [crate::breath::Head { who: 1, mouth: target, facing: right, speed }];
-        let input = crate::breath::Input { on: true, eye, heads: &heads, cold, wind: [0.6, 0.2], light: scene.daylight };
+        let input = crate::breath::Input { on: true, eye, heads: &heads, cold, wind: [0.6, 0.2] };
         for _ in 0..frames {
             breath.step(1.0 / 60.0, &input);
         }
@@ -977,8 +977,7 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     // (`MAO_BENCH_PAN=<yaw>[,<dx>,<dy>]`: each frame turns the camera by that much and moves its target, so the picture is
     // taken in motion: what the temporal anti-aliasing and FSR 3 leave behind things that move)
     let pan: Vec<f32> = std::env::var("MAO_BENCH_PAN").ok().map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect()).unwrap_or_default();
-    let mut camera = camera;
-    let mut step = |camera: &mut Camera| {
+    let step = |camera: &mut Camera| {
         if let Some(&yaw) = pan.first() {
             camera.yaw += yaw;
             camera.target.x += pan.get(1).copied().unwrap_or(0.0);
@@ -1648,6 +1647,7 @@ fn press_slot(ui: &mut Ui, slot: usize, keys: &mut Input, hud: &mut Hud) {
 /// How far the mouse turns the character and the camera, in radians a count, at the default `MouseTurnSensitivity` (10):
 /// GUI.dll FUN_1002ccbe takes the counts over 1000 (InputConfig_t's FrameProcess, 0x1001b253) times that preference,
 /// and N3.dll's `MouseCameraControl` turns by them in radians. Until 2026-11-18 a fixed 0.005, half the original's.
+#[cfg(test)]
 const MOUSE_TURN: f32 = 0.01;
 
 /// [`MOUSE_TURN`] by the player's `MouseTurnSensitivity` (1 to 20), read at every motion as the original reads it.
@@ -3657,7 +3657,7 @@ impl ApplicationHandler for App {
                         // (a screenshot asked for: what each of the sky's layers is, for its notes)
                         let mut labels = self.screenshot.then(Vec::new);
                         let mut caches = SkyCaches { meshes: &mut self.script_meshes, mesh_sheets: &mut self.mesh_sheets, named: &mut self.named_sheets, labels: labels.as_mut() };
-                        let (backdrops, others) = sky_draws(frame, eye, forward, self.settings.view_distance as f32, sky_fog(&w.scene), &self.textures, &mut w.renderer, &w.gpu, &mut caches);
+                        let (backdrops, others) = sky_draws(frame, eye, forward, self.settings.view_distance, sky_fog(&w.scene), &self.textures, &mut w.renderer, &w.gpu, &mut caches);
                         if let Some(labels) = labels {
                             self.sky_labels = labels;
                         }
@@ -3764,7 +3764,7 @@ impl ApplicationHandler for App {
                                 })
                                 .collect();
                             let wind = self.wind.now();
-                            let input = crate::breath::Input { on, eye, heads: &heads, cold, wind: [wind[0], wind[1]], light: self.daylight };
+                            let input = crate::breath::Input { on, eye, heads: &heads, cold, wind: [wind[0], wind[1]] };
                             self.breath.step(frame_time.min(0.5), &input);
                             self.breath.particles(self.daylight, &mut sparks);
                         }
@@ -4298,7 +4298,7 @@ impl ApplicationHandler for App {
                                         None => format!("Can't find option &lt;{}&gt;.", escape(&name)),
                                     },
                                     (Some(cc), Some(text)) => {
-                                        let old = cc.store.get(&name).map_or("none".to_string(), &shown);
+                                        let old = cc.store.get(&name).map_or("none".to_string(), shown);
                                         match cc.store.eval(&text, &self.hud.stats, &|_| None) {
                                             Some(mut new) => {
                                                 if let Some((low, high)) = cc.store.range(&name) {
@@ -4322,7 +4322,6 @@ impl ApplicationHandler for App {
                                 };
                                 ui.chat.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, mao_net::chat::plain(&line)).with_markup("", &line));
                             }
-                            crate::chatwindow::Out::Inspect => self.keys.inspect = self.keys.inspect.wrapping_add(1),
                             crate::chatwindow::Out::Follow => self.keys.follow = self.keys.follow.wrapping_add(1),
                             // (`/viewdist`, `/chardist`: the original's preference and value set, which the option
                             // window shows, and this client's distances from them as the option window maps them)

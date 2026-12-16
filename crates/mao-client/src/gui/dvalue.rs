@@ -252,11 +252,6 @@ impl Store {
         }
     }
 
-    /// A value set without counting as a change (no observer told).
-    pub fn set_quietly(&mut self, name: &str, value: Variant) {
-        self.values.insert(name.to_string(), value);
-    }
-
     pub fn take_changed(&mut self) -> Vec<String> {
         std::mem::take(&mut self.changed)
     }
@@ -265,7 +260,7 @@ impl Store {
     /// `extra` for the caller's own names: the value, `None` when the text is not an expression.
     pub fn eval(&self, text: &str, stats: &BTreeMap<u32, i64>, extra: &dyn Fn(&str) -> Option<Variant>) -> Option<Variant> {
         thread_local! {
-            static STATE: RefCell<State> = RefCell::new(State::new());
+            static STATE: RefCell<State> = const { RefCell::new(State::new()) };
         }
         struct Ctx<'a> {
             store: &'a Store,

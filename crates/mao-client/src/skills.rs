@@ -24,12 +24,6 @@ pub fn take_resets() -> Vec<u32> {
     std::mem::take(&mut *RESETS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// Whether IP raise a stat: the abilities (16..21) and the skills (100..168), the ranges the original's cost lookup
-/// (`N3Msg_GetSkillCost`, FUN_10062521) prices by the breed's and the profession's tables.
-pub fn trainable(stat: u32) -> bool {
-    (16..=21).contains(&stat) || (100..=168).contains(&stat)
-}
-
 
 use crate::derived::Breakdown;
 use crate::theme::Palette;

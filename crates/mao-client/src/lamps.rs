@@ -48,8 +48,6 @@ pub fn lamp_of(name: &str) -> Option<([f32; 3], f32, f32)> {
         13.0
     } else if n.contains("small") || n.contains("desktop") || n.contains("table") || n.contains("candle") {
         5.0
-    } else if fire {
-        9.0
     } else {
         9.0
     };

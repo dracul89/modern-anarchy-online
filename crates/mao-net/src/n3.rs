@@ -725,7 +725,7 @@ impl InfoBody {
         }
         let counted = |data: &[u8], at: &mut usize| -> Option<usize> {
             let n = int(data, at)? as u32;
-            (n % 0x3f1 == 0 && n / 0x3f1 >= 1 && n / 0x3f1 - 1 < 0x7531).then(|| (n / 0x3f1 - 1) as usize)
+            (n.is_multiple_of(0x3f1) && n / 0x3f1 >= 1 && n / 0x3f1 - 1 < 0x7531).then(|| (n / 0x3f1 - 1) as usize)
         };
         if self.flags & 1 != 0 {
             self.rank = Some(short_text(data, at)?);
@@ -2036,7 +2036,7 @@ mod tests {
     fn a_full_updates_meshes_follow_its_clothes() {
         let hex = "000017a6000000000000000000000000000000010000000000000000000000020000000000000000000000030000000000000000000000040000000000000000000007e20000009d3a00000000040000000000";
         let tail: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
-        // (no clothes: the list is found by its meshes all the same only when a cloth is worn, as `cloth_list` wants one)
+        // (no clothes: the list is found by its meshes all the same only when a cloth is worn, as `cloth_and_listed_meshes` wants one)
         assert_eq!(cloth_and_meshes(&tail), (Vec::new(), Vec::new()));
         let mut worn = tail.clone();
         worn[8..12].copy_from_slice(&0x1234u32.to_be_bytes());
@@ -2680,15 +2680,6 @@ fn texture_overrides(rest: &[u8]) -> Vec<(String, u32)> {
 /// The body parts a cloth record's slot indexes (`ClothData_t::GetName`).
 const CLOTH_PARTS: [&str; 6] = ["hands", "body", "feet", "arms", "legs", "head"];
 
-/// The cloth list in the rest of an entity message: the same counted-vector
-/// marker as the textures, then a record per slot 0, 1, 2...: an `i32` id (the
-/// slot; its high 16 bits above 0 mean two more `i32`s follow the record), the
-/// texture's instance and a second number. Slot 0 and above with a nonzero
-/// instance are kept.
-fn cloth_list(rest: &[u8]) -> Vec<(String, u32)> {
-    cloth_and_meshes(rest).0
-}
-
 /// The position given to a mesh that takes the head's place (a helmet: position 0 with the flag's bit 1): the body's
 /// own head is not drawn with it. See [`shown_meshes`].
 pub const HEAD_REPLACED: u8 = 0x80;
@@ -2751,6 +2742,7 @@ pub fn shown_meshes(list: &[(u8, u8, u32, u32)]) -> Vec<(u8, u32, u32)> {
 /// the mesh's instance, a texture to put on it (0: its own) and its flags; given as the meshes that are drawn
 /// ([`shown_meshes`]). From the original's capture of 2026-10-30: a player's update ends its five clothes with
 /// `000007e2` and `00 00009d3a 00000000 04`, the head 40250 (`head_opifexmale02`) with flags 4.
+#[cfg(test)]
 fn cloth_and_meshes(rest: &[u8]) -> (Vec<(String, u32)>, Vec<(u8, u32, u32)>) {
     let (clothes, meshes, _) = cloth_and_listed_meshes(rest);
     (clothes, shown_meshes(&meshes))
@@ -3505,10 +3497,10 @@ mod text_command_tests {
         assert_eq!(org_ask(&asked(9, 7, Vec::new())), Some(OrgAsk::Promotion { member: (0xc350, 7) }));
         assert_eq!((org_ask(&asked(5, 7, text("Us"))), org_ask(&asked(7, 7, vec![0, 0])), org_ask(&info), org_ask(&contract)), (None, None, None, None));
         // (a confirmed promotion is command 10 with the byte 1)
-        assert_eq!(org_command(1, 10, (0xc350, 7), 0, "", true).body.ends_with(&[0, 10, 0, 0, 0xc3, 0x50, 0, 0, 0, 7, 0, 0, 0, 0, 1]), true);
+        assert!(org_command(1, 10, (0xc350, 7), 0, "", true).body.ends_with(&[0, 10, 0, 0, 0xc3, 0x50, 0, 0, 0, 7, 0, 0, 0, 0, 1]));
         // (an organization command: number, identity, window; a text only for those that have one; a byte for 10)
-        assert_eq!(org_command(1, 5, (0xc350, 7), 2, "ignored", false).body.ends_with(&[0, 5, 0, 0, 0xc3, 0x50, 0, 0, 0, 7, 0, 0, 0, 2]), true);
-        assert_eq!(org_command(1, 0xd, (0, 0), 0, "Abc", false).body.ends_with(&[0, 0xd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, b'A', b'b', b'c']), true);
-        assert_eq!(org_command(1, 10, (0xc350, 7), 0, "", true).body.ends_with(&[0, 0, 0, 7, 0, 0, 0, 0, 1]), true);
+        assert!(org_command(1, 5, (0xc350, 7), 2, "ignored", false).body.ends_with(&[0, 5, 0, 0, 0xc3, 0x50, 0, 0, 0, 7, 0, 0, 0, 2]));
+        assert!(org_command(1, 0xd, (0, 0), 0, "Abc", false).body.ends_with(&[0, 0xd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, b'A', b'b', b'c']));
+        assert!(org_command(1, 10, (0xc350, 7), 0, "", true).body.ends_with(&[0, 0, 0, 7, 0, 0, 0, 0, 1]));
     }
 }

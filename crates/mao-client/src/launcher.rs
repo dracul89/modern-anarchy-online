@@ -69,6 +69,7 @@ pub fn sex(id: i32) -> &'static str {
 }
 
 /// One line about a character: `level 220 male Solitus Enforcer, Old Athen`.
+#[cfg(test)]
 pub fn describe(c: &Character) -> String {
     let who = [sex(c.sex), breed(c.breed), profession(c.profession)].iter().filter(|w| !w.is_empty()).copied().collect::<Vec<_>>().join(" ");
     let mut text = format!("level {} {who}", c.level);

@@ -175,7 +175,7 @@ mod tests {
     fn interior() -> Interior {
         // three 2 x 2 rooms in a row along x, each joined to the next by a doorway on its far x side
         let room = |x: f32, links: Vec<(u16, u16)>| Room { flags: 0, rect: [0, 0, 2, 2], position: [x, 0.0, 2.0], links, name: String::new(), water: Vec::new(), light: Vec::new(), attractors: Vec::new() };
-        let rooms = vec![room(2.0, vec![(1, 1 << 2 | 1)]), room(6.0, vec![(0, 0 << 2 | 3), (2, 1 << 2 | 1)]), room(10.0, vec![(1, 0 << 2 | 3)])];
+        let rooms = vec![room(2.0, vec![(1, 1 << 2 | 1)]), room(6.0, vec![(0, 3), (2, 1 << 2 | 1)]), room(10.0, vec![(1, 3)])];
         let cells = vec![1u8; 16];
         let tables = mao_formats::dungeon::Tables::new(&[0, 1], &[], Default::default());
         let images = mao_formats::dungeon::CellImages { width: 4, height: 4, places: &cells, doors: &[], choices: None };

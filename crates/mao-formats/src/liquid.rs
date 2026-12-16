@@ -188,7 +188,7 @@ pub fn shape(kind: u32, a: V3, b: V3, c: V3, out: &mut Vec<Surface>) {
 
 /// The surfaces of a set of water triangles (points in the server's frame, x, height, z), in the viewer's Z-up world
 /// (x, the server's z, height) with their normals turned the same way.
-pub fn surfaces<'a>(triangles: impl IntoIterator<Item = (u32, [V3; 3])>) -> Vec<Surface> {
+pub fn surfaces(triangles: impl IntoIterator<Item = (u32, [V3; 3])>) -> Vec<Surface> {
     let mut out = Vec::new();
     for (kind, [a, b, c]) in triangles {
         shape(kind & 0x1f, a, b, c, &mut out);

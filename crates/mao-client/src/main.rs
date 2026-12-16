@@ -666,7 +666,7 @@ pub(crate) fn static_prop_anims(db: &ResourceDatabase, playfield: u32) -> Vec<(u
         .filter_map(|(i, d)| {
             let template = *templates.entry(d.template).or_insert_with(|| {
                 let item = db.get(Id { kind: mao_formats::item::TEMPLATE, instance: d.template }).ok().flatten().and_then(|data| mao_formats::item::Item::parse(&data));
-                let stat = |k: u32| item.as_ref().and_then(|t| t.stat(k)).unwrap_or(0) as u32;
+                let stat = |k: u32| item.as_ref().and_then(|t| t.stat(k)).unwrap_or(0);
                 (stat(501), stat(500))
             });
             let anim = (d.stat(501).unwrap_or(template.0), d.stat(500).unwrap_or(template.1));
@@ -689,7 +689,7 @@ pub(crate) fn approach_doors(db: &ResourceDatabase, playfield: u32) -> std::coll
         .into_iter()
         .filter(|d| d.kind == 0xc748)
         .filter(|d| {
-            let template = *flags.entry(d.template).or_insert_with(|| db.get(Id { kind: mao_formats::item::TEMPLATE, instance: d.template }).ok().flatten().and_then(|x| mao_formats::item::Item::parse(&x)).and_then(|i| i.stat(0)).unwrap_or(0) as u32);
+            let template = *flags.entry(d.template).or_insert_with(|| db.get(Id { kind: mao_formats::item::TEMPLATE, instance: d.template }).ok().flatten().and_then(|x| mao_formats::item::Item::parse(&x)).and_then(|i| i.stat(0)).unwrap_or(0));
             !door_locked(d.stat(0).unwrap_or(template))
         })
         .map(|d| (d.instance >> 16) as u8)
@@ -2056,7 +2056,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         let running: Vec<(u32, u32)> = std::env::var("MAO_NANOS").unwrap_or_default().split(',').filter_map(|e| { let (id, ms) = e.split_once(':')?; Some((id.trim().parse().ok()?, ms.trim().parse().ok()?)) }).collect();
                         // (the sample's three pets, counted as the character counts its own: the Pets menu is shown by it)
                         hud.stats.insert(458, 3);
-                        pets::set_nanos(vec![(0x7b1e6d64, std::sync::Arc::new(ncu::describe(&db, &textures, &running, 220, std::time::Instant::now())))]);
+                        pets::set_nanos(vec![(0x7b1e6d64, std::sync::Arc::new(ncu::describe(&db, &textures, &running, std::time::Instant::now())))]);
                     }
                     // MAO_UI_PREVIEW=ncu MAO_NANOS=<id:ms,id:ms,...> (MAO_COMPARE=<stat file> for the NCU memory): the NCU window.
                     if preview.as_deref() == Some("ncu") {
@@ -2065,7 +2065,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             .split(',')
                             .filter_map(|e| { let (id, ms) = e.split_once(':')?; Some((id.trim().parse().ok()?, ms.trim().parse().ok()?)) })
                             .collect();
-                        hud.nanos = ncu::describe(&db, &textures, &running, 220, std::time::Instant::now());
+                        hud.nanos = ncu::describe(&db, &textures, &running, std::time::Instant::now());
                         if let Some(t) = std::env::var_os("MAO_COMPARE").and_then(|f| std::fs::read_to_string(f).ok()) {
                             hud.stats = t.lines().filter_map(|l| { let v: Vec<i64> = l.split_whitespace().take(3).filter_map(|x| x.parse().ok()).collect(); (v.len() == 3).then(|| (v[0] as u32, v[2])) }).collect();
                         }
@@ -2125,7 +2125,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     // with a doctor's own heals from the game (Superior Healing, Complete Healing, Team Healing ...);
                     // one member not here, one too far, one dead.
                     if preview.as_deref() == Some("healer") {
-                        hud.programs = nanoprograms::describe(&db, &textures, &[28676, 28650, 43887, 42401, 42405, 42398, 28665], 220);
+                        hud.programs = nanoprograms::describe(&db, &textures, &[28676, 28650, 43887, 42401, 42405, 42398, 28665]);
                         hud.character_name = "Docmedic".into();
                         hud.stats.extend([(27, 2300), (1, 3100), (214, 1800), (221, 2400)]);
                         if std::env::var_os("MAO_HEALER_ALONE").is_none() {
@@ -2255,7 +2255,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     }
                     if preview.as_deref() == Some("nanos") {
                         let ids: Vec<u32> = std::env::var("MAO_PROGRAMS").unwrap_or_default().split(',').filter_map(|t| t.trim().parse().ok()).collect();
-                        hud.programs = nanoprograms::describe(&db, &textures, &ids, 220);
+                        hud.programs = nanoprograms::describe(&db, &textures, &ids);
                         let mut window = nanoprograms::ProgramsWindow::default();
                         window.open = true;
                         // (MAO_PROGRAMS_SCHOOL=<0..6>: the school's list shown, 6 the hidden ones; MAO_PROGRAMS_HIDDEN=<id,...>)
@@ -2523,7 +2523,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         let terminal = |playfield: u32, instance: u32| table_dynels(&db, playfield).into_iter().find(|d| d.0 == missionlog::TERMINAL_TYPE && d.1 == instance).map(|d| d.2);
                         let reward = |low: u32| {
                             let template = db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: low }).ok().flatten().and_then(|d| mao_formats::item::Item::parse(&d))?;
-                            Some((template.name.clone(), template.icon().and_then(&icon)))
+                            Some((template.name.clone(), template.icon().and_then(icon)))
                         };
                         missionlog::fill(&mut missions, &names, &terminal, &reward);
                         let mut window = missionlog::MissionLog::default();

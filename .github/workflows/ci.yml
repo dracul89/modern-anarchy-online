@@ -1,4 +1,4 @@
-# Builds the workspace and runs its tests on every push to main and on every pull request.
+# Builds the workspace, runs its tests and runs clippy on every push to main and on every pull request.
 #
 # Windows is the system the client is developed and played on: its job has to pass. Linux is built and tested too, but
 # the client has not been played there, so that job may fail without failing the run. macOS is built on every run
@@ -8,6 +8,9 @@
 #
 # No game is installed on the build machines, so the tests that read the game's files skip themselves (MAO_GAME is not
 # set), and the render tests run on the machine's software graphics device or skip when there is none.
+# Clippy must find nothing (its rules: Cargo.toml, `[workspace.lints.clippy]`). It runs with a Rust version of its own,
+# named in its job, so that a new Rust with new rules does not fail a run by itself; raise the version by hand.
+#
 # See docs/RELEASING.md.
 name: CI
 
@@ -50,6 +53,28 @@ env:
   CARGO_NET_RETRY: 5
 
 jobs:
+  clippy:
+    name: Clippy
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CLIPPY_RUST: 1.99.0
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust ${{ env.CLIPPY_RUST }} with clippy
+        run: |
+          rustup toolchain install "$CLIPPY_RUST" --profile minimal --component clippy --no-self-update
+          rustup default "$CLIPPY_RUST"
+          cargo clippy --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: clippy
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}

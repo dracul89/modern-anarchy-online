@@ -20,6 +20,7 @@ use Kind::{Plain, Texture};
 #[derive(Clone, Copy)]
 enum ArgDef {
     /// Complex type, spell stat, default.
+    #[allow(dead_code)] // (the defaults are the original's table's, kept whole; nothing asks for one)
     I(i32, i32, i32),
     /// Complex type, string index.
     S(i32, u32),

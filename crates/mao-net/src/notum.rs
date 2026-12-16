@@ -123,7 +123,7 @@ pub fn score(m: &Message) -> Option<(Vec<i32>, Vec<i32>)> {
         return None;
     }
     let mut r = Reader { data: &m.data, at: 1 };
-    let mut list = |r: &mut Reader| -> Option<Vec<i32>> {
+    let list = |r: &mut Reader| -> Option<Vec<i32>> {
         let count = r.count()?;
         (0..count).map(|_| r.word().map(|w| w as i32)).collect()
     };

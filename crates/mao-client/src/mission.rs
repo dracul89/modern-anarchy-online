@@ -445,6 +445,7 @@ impl MissionWindow {
     }
 
     /// Whether the helper is asking again and again just now.
+    #[cfg(test)]
     pub fn rolling(&self) -> bool {
         self.roll.is_some()
     }

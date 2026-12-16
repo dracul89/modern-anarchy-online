@@ -592,20 +592,20 @@ impl VolGrid {
     /// Reads the record's words (none when the curves run past the payload).
     pub fn read(r: &Record) -> Option<VolGrid> {
         let mut at = 17;
-        let mut curve = |colour: bool| -> Option<Vec<(f32, u32)>> {
+        let mut curve = || -> Option<Vec<(f32, u32)>> {
             let count = usize::try_from(*r.payload.get(at)?).ok()?;
             at += 1;
             let mut keys = Vec::with_capacity(count);
             for _ in 0..count {
                 let (t, v) = (*r.payload.get(at)?, *r.payload.get(at + 1)?);
                 at += 2;
-                keys.push((f32::from_bits(t as u32), if colour { v as u32 } else { v as u32 }));
+                keys.push((f32::from_bits(t as u32), v as u32));
             }
             Some(keys)
         };
         let float = |keys: Vec<(f32, u32)>| keys.into_iter().map(|(t, v)| (t, f32::from_bits(v))).collect::<Vec<_>>();
-        let (height, width, depth) = (float(curve(false)?), float(curve(false)?), float(curve(false)?));
-        let (middle, top) = (curve(true)?, curve(true)?);
+        let (height, width, depth) = (float(curve()?), float(curve()?), float(curve()?));
+        let (middle, top) = (curve()?, curve()?);
         Some(VolGrid { flags: r.int(0) as u32, duration: r.float(8), material: r.int(9), across: r.int(14).max(0) as u32, up: r.int(15).max(0) as u32, deep: r.int(16).max(0) as u32, spin: r.float(13), height, width, depth, middle, top })
     }
 }
@@ -1220,13 +1220,6 @@ impl Shield2 {
             colours,
             pushes,
         })
-    }
-
-    /// The key of `f` (FUN_1011678b / FUN_1011689d's search): the first whose time is at most `f` with the next's past it,
-    /// else none (the last value holds).
-    fn segment(times: impl Iterator<Item = f32> + Clone, f: f32) -> Option<usize> {
-        let t: Vec<f32> = times.collect();
-        (0..t.len().saturating_sub(1)).find(|&i| t[i] <= f && f < t[i + 1])
     }
 
     /// The colour (ARGB) at the fraction `f` (FUN_1011678b): the last key's (white with none), or the two keys about `f`
@@ -3121,7 +3114,7 @@ mod tests {
     #[test]
     fn records_are_read_to_the_last_word_and_trees_follow_references() {
         // two records: a parent (kind 1001) naming its child (2004) and a float
-        let data = bytes(&[2, 1000, 1001, 3, 5, 2004_0, 0x3f80_0000, 20040, 2004, 2, 5, -1]);
+        let data = bytes(&[2, 1000, 1001, 3, 5, 20040, 0x3f80_0000, 20040, 2004, 2, 5, -1]);
         let gfx = Gfx::parse(&data).unwrap();
         assert_eq!(gfx.records.len(), 2);
         assert_eq!(gfx.get(1000).unwrap().kind, 1001);
