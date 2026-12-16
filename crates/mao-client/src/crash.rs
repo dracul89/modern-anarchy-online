@@ -59,6 +59,13 @@ pub fn guarded<T>(what: &str, f: impl FnOnce() -> T) -> Option<T> {
     result.ok()
 }
 
+/// How a thread that is over ended: what it panicked with, or `None` when it came to its own end. (Its channels are
+/// let go while it unwinds, so whoever sees one closed may be here before the thread is quite done: this waits for it.)
+pub fn panic_of(thread: std::thread::JoinHandle<()>) -> Option<String> {
+    let payload = thread.join().err()?;
+    Some(payload.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_else(|| "(no message)".into()))
+}
+
 /// Whether a failure is told in a box: by default where there is no console to say it in (the packaged program);
 /// `MAO_ERROR_BOX=1` asks for the box in any build, `MAO_ERROR_BOX=0` forbids it (an unattended run must not wait for
 /// a click).
@@ -147,6 +154,26 @@ mod tests {
         std::panic::set_hook(quiet);
         assert_eq!(none, None);
         assert_eq!(GUARDED.with(|g| g.get()), 0);
+    }
+
+    /// A thread's ending: its panic's message, of either kind; none for one that ended by itself. The channel such a
+    /// thread held is closed either way, which is all the window used to see.
+    #[test]
+    fn a_threads_panic_is_told_from_its_end() {
+        let quiet = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let run = |f: fn()| {
+            let (tx, rx) = std::sync::mpsc::channel::<()>();
+            let thread = std::thread::spawn(move || {
+                let _held = tx;
+                f();
+            });
+            assert!(rx.recv().is_err());
+            panic_of(thread)
+        };
+        let ends = [run(|| {}), run(|| panic!("a plain one")), run(|| panic!("number {}", 7))];
+        std::panic::set_hook(quiet);
+        assert_eq!(ends, [None, Some("a plain one".to_string()), Some("number 7".to_string())]);
     }
 
     /// The box is for the packaged program, unless the setting says otherwise; its text names the log.

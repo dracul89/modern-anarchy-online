@@ -1277,7 +1277,7 @@ static BUDDIES: std::sync::Mutex<(u64, BTreeMap<u32, (String, bool, bool)>)> = s
 /// One a tell goes to or comes from who is not on the list becomes a temporary buddy, the friends window's "Recent
 /// Messages" (GUI.dll FUN_100a6487: the node of kind 2 and the buddy add of kind 0).
 fn recent_message(chat: &mut mao_net::chat::Chat, id: u32, name: &str) -> Result<(), mao_net::chat::Error> {
-    let mut buddies = BUDDIES.lock().unwrap();
+    let mut buddies = BUDDIES.lock().unwrap_or_else(|e| e.into_inner());
     if !buddies.1.contains_key(&id) {
         chat.send(&mao_net::chat::buddy_add_packet(id, true))?;
         buddies.1.insert(id, (name.to_string(), false, true));
@@ -1558,7 +1558,7 @@ pub fn send_chat(out: crate::chatwindow::Out) {
         Some(tx) => {
             let _ = tx.lock().unwrap().send(out);
         }
-        None => CHAT_LINES.lock().unwrap().push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, "The chat server is not connected.")),
+        None => CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, "The chat server is not connected.")),
     }
 }
 
@@ -9610,7 +9610,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         // (what was typed while there was no connection waits and goes out now, as the original's
                         // requests wait in ChatGUIModule_c's queue until the socket is open again [FUN_1008a2c1] and
                         // the chat library holds them until it has logged in [FUN_1016c84a → FUN_1017265d])
-                        CHAT_LINES.lock().unwrap().push(Line::new(Kind::System, "Connected to the chat server again."));
+                        CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(Line::new(Kind::System, "Connected to the chat server again."));
                     }
                     // The read waits a moment, so what the window sends goes out promptly.
                     chat.set_timeout(Duration::from_millis(200))?;
@@ -9718,12 +9718,12 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                 if befriending.contains(&name.to_lowercase()) {
                                     befriending.retain(|w| *w != name.to_lowercase());
                                     chat.send(&mao_net::chat::buddy_add_packet(id, false))?;
-                                    let mut buddies = BUDDIES.lock().unwrap();
+                                    let mut buddies = BUDDIES.lock().unwrap_or_else(|e| e.into_inner());
                                     buddies.1.entry(id).and_modify(|b| b.2 = false).or_insert((name.clone(), false, false));
                                     buddies.0 += 1;
                                 }
                                 // a friend whose name came after its status
-                                let mut buddies = BUDDIES.lock().unwrap();
+                                let mut buddies = BUDDIES.lock().unwrap_or_else(|e| e.into_inner());
                                 if let Some(entry) = buddies.1.get_mut(&id) {
                                     if entry.0 != name {
                                         entry.0 = name.clone();
@@ -9818,7 +9818,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                 }
                             }
                             Some(Packet::Buddy { id, online, kind }) => {
-                                let mut buddies = BUDDIES.lock().unwrap();
+                                let mut buddies = BUDDIES.lock().unwrap_or_else(|e| e.into_inner());
                                 let name = names.get(&id).cloned().unwrap_or_else(|| format!("#{id}"));
                                 let temporary = mao_net::chat::buddy_is_temporary(&kind);
                                 if std::env::var_os("MAO_TRACE_CHAT").is_some() {
@@ -9835,7 +9835,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                             // (the server has taken a character off the list: the list drops it. The server's own line
                             // about it comes apart, as a numbered text.)
                             Some(Packet::BuddyRemoved { id }) => {
-                                let mut buddies = BUDDIES.lock().unwrap();
+                                let mut buddies = BUDDIES.lock().unwrap_or_else(|e| e.into_inner());
                                 if buddies.1.remove(&id).is_some() {
                                     buddies.0 += 1;
                                 }
@@ -9922,7 +9922,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         // (every line shows, control characters and all, as the original's chat view takes what its
                         // parser read; the packets this client cannot read are `Other` and make no line)
                         if let Some(line) = line {
-                            CHAT_LINES.lock().unwrap().push(line);
+                            CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(line);
                         }
                         // (the looking-for-team window's requests, as ChatGUIModule_c's queue sends them
                         // [FUN_1008a2c1: actions 10 and 11] and the window's Search does at once [FUN_100f0245])
@@ -9967,7 +9967,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                 Out::Befriend { name } => match ids.get(&name.to_lowercase()) {
                                     Some(&id) => {
                                         chat.send(&mao_net::chat::buddy_add_packet(id, false))?;
-                                        let mut buddies = BUDDIES.lock().unwrap();
+                                        let mut buddies = BUDDIES.lock().unwrap_or_else(|e| e.into_inner());
                                         buddies.1.entry(id).and_modify(|b| b.2 = false).or_insert((name, false, false));
                                         buddies.0 += 1;
                                     }
@@ -9993,7 +9993,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                     chat.send(&mao_net::chat::command_packet(&words, 0))?
                                 }
                                 Out::CcInfo { name } => {
-                                    CHAT_LINES.lock().unwrap().push(Line::new(Kind::System, format!("Asking the chat server about {name}.")));
+                                    CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(Line::new(Kind::System, format!("Asking the chat server about {name}.")));
                                     match ids.get(&name.to_lowercase()).copied() {
                                         Some(id) => chat.send(&mao_net::chat::info_request_packet(id))?,
                                         None => {
@@ -10006,7 +10006,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                 // original's line when it goes)
                                 Out::NameRequest { name } => {
                                     eprintln!("name change request: {name:?}");
-                                    CHAT_LINES.lock().unwrap().push(Line::new(Kind::System, crate::gui::xml::ldb_named(10001, "ChatCmdFeedback_Name_SendingNameChangeRequest", "Sending the name change request.")));
+                                    CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(Line::new(Kind::System, crate::gui::xml::ldb_named(10001, "ChatCmdFeedback_Name_SendingNameChangeRequest", "Sending the name change request.")));
                                     match ids.get(mao_net::chat::NAME_REQUEST).copied() {
                                         Some(id) => chat.send(&mao_net::chat::name_request_packet(id, &name))?,
                                         None => {
@@ -10041,11 +10041,11 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                 }
                                 Out::Channel { name, text } => match channels.iter().find(|(_, (_, n))| n.eq_ignore_ascii_case(&name)) {
                                     Some((&id, (kind, _))) => chat.send(&mao_net::chat::channel_packet(*kind, id, &text))?,
-                                    None => CHAT_LINES.lock().unwrap().push(Line::new(Kind::System, format!("Error: Chat group {name} is currently not available."))),
+                                    None => CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(Line::new(Kind::System, format!("Error: Chat group {name} is currently not available."))),
                                 },
                                 Out::Unfriend { id } => {
                                     chat.send(&mao_net::chat::buddy_remove_packet(id))?;
-                                    let mut buddies = BUDDIES.lock().unwrap();
+                                    let mut buddies = BUDDIES.lock().unwrap_or_else(|e| e.into_inner());
                                     buddies.1.remove(&id);
                                     buddies.0 += 1;
                                 }
@@ -10053,14 +10053,14 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                                 // (FUN_1009a9bd): the vicinity, or a channel with the record as the message's blob
                                 // (FUN_10085a42, FUN_1008a2c1), unless the channel's flags have 0x40
                                 Out::Voice { line, channel } => match (crate::voices::command(&line), channel) {
-                                    (Err(e), _) => CHAT_LINES.lock().unwrap().push(Line::new(Kind::System, e)),
+                                    (Err(e), _) => CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(Line::new(Kind::System, e)),
                                     (Ok((text, blob)), None) => speak(0, text, blob),
                                     (Ok((text, blob)), Some(name)) => match channels.iter().find(|(_, (_, n))| n.eq_ignore_ascii_case(&name)) {
                                         Some((id, _)) if channel_flags.get(id).is_some_and(|f| f & 0x40 != 0) => {
-                                            CHAT_LINES.lock().unwrap().push(Line::new(Kind::System, "Voice lines may not be used in the selected chat group."))
+                                            CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(Line::new(Kind::System, "Voice lines may not be used in the selected chat group."))
                                         }
                                         Some((&id, (kind, _))) => chat.send(&mao_net::chat::channel_packet_with_blob(*kind, id, &text, &blob))?,
-                                        None => CHAT_LINES.lock().unwrap().push(Line::new(Kind::System, format!("Error: Chat group {name} is currently not available."))),
+                                        None => CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(Line::new(Kind::System, format!("Error: Chat group {name} is currently not available."))),
                                     },
                                 },
                                 Out::Vicinity { kind, text } => speak(kind, text, Vec::new()),
@@ -10072,11 +10072,11 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                 crate::lft::set_connected(false);
                 if let Err(e) = result {
                     eprintln!("chat: {e}");
-                    CHAT_LINES.lock().unwrap().push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, format!("The chat connection ended: {e}")));
+                    CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, format!("The chat connection ended: {e}")));
                 }
                 failed = if logged_in { 0 } else { failed + 1 };
                 if failed >= 5 {
-                    CHAT_LINES.lock().unwrap().push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, "The chat server cannot be reached: no more tries until the client is started again."));
+                    CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()).push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, "The chat server cannot be reached: no more tries until the client is started again."));
                     break;
                 }
                 std::thread::sleep(Duration::from_secs(5 + 10 * u64::from(failed)));
@@ -10085,7 +10085,7 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
             });
         }
     }
-    std::thread::spawn(move || {
+    let thread = std::thread::Builder::new().name("connection".into()).spawn(move || {
         use mao_net::n3::movement;
         // (the character as the original's steered vehicle: its velocity, the direction it was pushed in, the walk toggle seen)
         let mut velocity = [0.0f32; 2];
@@ -13948,12 +13948,12 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
                         saved_look = Some(look);
                     }
                 }
-                let mut chat_lines_now: Vec<crate::chatwindow::Line> = std::mem::take(&mut *CHAT_LINES.lock().unwrap());
+                let mut chat_lines_now: Vec<crate::chatwindow::Line> = std::mem::take(&mut *CHAT_LINES.lock().unwrap_or_else(|e| e.into_inner()));
                 chat_lines_now.extend(std::mem::take(&mut state.game_lines));
                 // (the feedback lines of the loop's own, in the chat window as the original writes its feedback)
                 chat_lines_now.extend(pending_messages.drain(..).map(|text| crate::chatwindow::Line::new(crate::chatwindow::Kind::System, text)));
                 let friends_now = {
-                    let buddies = BUDDIES.lock().unwrap();
+                    let buddies = BUDDIES.lock().unwrap_or_else(|e| e.into_inner());
                     (buddies.0 != friends_seen).then(|| {
                         friends_seen = buddies.0;
                         buddies.1.iter().map(|(&id, (name, online, recent))| crate::friends::Friend { id, name: name.clone(), online: *online, recent: *recent }).collect::<Vec<_>>()
@@ -14465,7 +14465,8 @@ fn live(game: &str, playfield: u32, mut connection: Connection, mut state: World
             }
         }
     });
-    crate::viewer::window(scene, textures, Some(crate::viewer::Live { overlays: rx, input: input_tx, mail: mail_tx, shop: shop_tx, npc_chat: npc_chat_tx, mission_log: mission_log_tx, focus, distance: 6.0 }))
+    let thread = thread.map_err(|e| format!("the game's connection thread could not be started: {e}"))?;
+    crate::viewer::window(scene, textures, Some(crate::viewer::Live { overlays: rx, connection: Some(thread), input: input_tx, mail: mail_tx, shop: shop_tx, npc_chat: npc_chat_tx, mission_log: mission_log_tx, focus, distance: 6.0 }))
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
