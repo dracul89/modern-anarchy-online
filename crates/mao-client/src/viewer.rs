@@ -321,6 +321,9 @@ pub struct Update {
 /// scene (the latest one is shown) and where to start looking.
 pub struct Live {
     pub overlays: std::sync::mpsc::Receiver<Update>,
+    /// The thread that sends them, the game's connection: when its channel closes, how it ended tells a logout from a
+    /// failure of this client's. None for a picture that moves with no server behind it.
+    pub connection: Option<std::thread::JoinHandle<()>>,
     /// Where the arrow keys' state goes.
     pub input: std::sync::mpsc::Sender<Input>,
     /// Mail commands (send, check the inbox).
@@ -1215,6 +1218,8 @@ struct App {
     autorun: bool,
     /// The server ended the connection (the character logged out): back to the character screen.
     logged_out: bool,
+    /// What the connection's thread panicked with, when that is what ended it (`logged_out` is set as well).
+    connection_failed: Option<String>,
     moved: f32,
     /// What the mouse points at in the world.
     pointer: crate::picking::Pointer,
@@ -1579,7 +1584,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), bolts: Vec::new(), wrecks_due: Vec::new(), wrecks: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), motes: Default::default(), breath: Default::default(), footprints: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), flares: Vec::new(), bolts: Vec::new(), wrecks_due: Vec::new(), wrecks: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), motes: Default::default(), breath: Default::default(), footprints: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, connection_failed: None, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it
@@ -1592,8 +1597,14 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     // are written down at once)
     crate::layout::flush();
     if app.logged_out {
+        if let Some(why) = &app.connection_failed {
+            // (the window and its frames went on, so nothing but the log would say why the game is gone)
+            eprintln!("the game's connection thread failed: {why} (see {})", crate::crash::log_path().display());
+            drop(app.state.take());
+            crate::crash::tell(&format!("Modern Anarchy Online ran into an error and lost its connection to the game.\n\n{why}"));
+        }
         // (the launcher that started the game sees this code and shows the character screen again)
-        crate::crash::end("game", None);
+        crate::crash::end("game", app.connection_failed.as_ref().map(|why| format!("the connection thread failed: {why}")).as_deref());
         std::process::exit(crate::launcher::LOGGED_OUT);
     }
     Ok(())
@@ -2629,12 +2640,14 @@ impl ApplicationHandler for App {
                 // The game's camera is stepped once the character's place for this frame is known (below).
                 let dt = self.last_follow.elapsed().as_secs_f32().min(0.25);
                 self.last_follow = std::time::Instant::now();
-                if let Some(live) = &self.live {
+                if let Some(live) = &mut self.live {
                     // Every update counts; the last one's picture is drawn.
                     let mut updates: Vec<Update> = live.overlays.try_iter().collect();
-                    // The game's connection thread ends with the connection: the server logged the character out.
+                    // The game's connection thread ends with the connection: the server logged the character out, or
+                    // the thread failed, which is told once the window is gone.
                     if matches!(live.overlays.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)) && !self.logged_out {
                         self.logged_out = true;
+                        self.connection_failed = live.connection.take().and_then(crate::crash::panic_of);
                         event_loop.exit();
                     }
                     for u in &mut updates {

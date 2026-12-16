@@ -21,6 +21,12 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - For larger text the "Interface size" setting is as before: 60% to 200% in the options and the launcher, Ctrl+=
   and Ctrl+- in the game.
 
+### Fixes
+
+- When the part of the client that talks to the game server failed, the game went back to the character screen as if
+  the character had logged out, and only `crash.log` said otherwise. The client now says that it ran into an error,
+  and what it was, before the character screen comes back.
+
 ## 0.1.26 (2026-12-14)
 
 Confetti in the winners' cities after a tower victory, an "All bags" window, inventory tidying, item tips that say what

@@ -10499,5 +10499,26 @@ same pass (`colourfilter::filter_image`); `AnarchyReimagined/handoff/colour-filt
 confetti under each. `MAO_UI_PREVIEW=options` with a settings file that has a filter on shows the options' row.
 Tests: `colourfilter::tests` (greys stay, no strength is no filter, confused colours come apart for each eye, the
 words), `mao_render::tests::the_colour_filter_pass_is_its_matrix` (the pass on the card against the matrix, both
-strengths, alpha kept), the two options in `settings`' test. The window's own frame with the filter on was not
-run: only the pass and the pictures were. Not tried in a live game.
+strengths, alpha kept), the two options in `settings`' test. The window's own frame with the filter on ran
+for a few seconds without an error of the graphics device's (2026-12-16, the `player` preview); nobody looked at it.
+Not tried in a live game.
+
+## A failed connection thread is not a logout (2026-12-16)
+
+The game's connection has a thread of its own (`net.rs`, `live`; named "connection"), and the window learned of its end
+only by its channel closing, which it took for the server's logout: after a panic there the game went back to the
+character screen without a word, and only `crash.log` had it. The window now holds the thread
+(`viewer::Live::connection`), and when the channel closes asks how it ended (`crash::panic_of`): after a panic the
+message goes to the console, to `crash.log` as the game's ending, and into the error box (where the program has one:
+the packaged build, or `MAO_ERROR_BOX=1`); then the character screen comes back as after a logout. A thread that ends
+by itself is a logout as before.
+
+The chat's lines and the friends' list (`CHAT_LINES`, `BUDDIES`), which that thread, the chat's and the window share,
+are read on after a panic that held their lock, so one failure does not bring down the next thread.
+
+Tests: `crash::tests::a_threads_panic_is_told_from_its_end`. Run in a window with a preview's thread made to panic, and
+made to end, after three seconds (a change not kept): exit code 42 both times, the message only after the panic. The
+box itself was off in those runs.
+
+**Not done:** the other shared states still taken with `lock().unwrap()`; a failure of the chat's own thread is only in
+`crash.log`.

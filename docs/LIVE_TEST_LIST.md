@@ -2329,7 +2329,7 @@ come as the reader expects them.
 ## A colour filter for colour-blind players (2026-12-14)
 
 Checked offline only: the pass on the graphics card against its matrix (a test), and pictures made without a window
-(`AnarchyReimagined/handoff/colour-filter.png`). The window's own frame with the filter on has not been run.
+(`AnarchyReimagined/handoff/colour-filter.png`). The window's own frame with the filter on ran for a few seconds without an error, but was not looked at.
 
 - [ ] **1** Options, Interface, "Colour filter": pick "Green-weak (deutan)": the whole picture changes at once, world and windows (reds pinker, greens yellower), a strength slider appears; "Off" puts everything back
 - [ ] **1** With a filter on: resize the window, switch windowed / borderless / fullscreen, zone, open and close windows: the picture stays whole (no black frame, no stretched or stale picture)
