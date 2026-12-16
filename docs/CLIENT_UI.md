@@ -3077,7 +3077,9 @@ vertical speed held within 50, the move by the steering's velocity. After each, 
 - a sphere of radius 0.4 centred 0.4 over the feet is swept from the last place along the move (FUN_1000b2e5, ten tries at
   most): rays of the radius to each side centre it between near walls, three rays (the centre's and half a radius to
   each side) find the nearest face ahead, the sphere stops a radius short of it and slides along it (a wall met going up
-  is laid flat and the radius grown; a slide may not climb a vertical face);
+  is laid flat and the radius grown; a slide may not climb a vertical face). Only a hit that is there counts: the original
+  takes one that is missing for 100 m away, and with the only real one farther (a side ray's, carried along a wall that
+  runs all but the same way) steps towards the world's corner (0, 0, 0); here the body goes on along its way;
 - the ground under the feet is the playfield's closest point (`n3TilemapSurface_t::CalculateClosestPoint` 0x10018f0c: the
   tile-map's ground, or a zone's floor found within 0.3 under the ground's height over it, raised to 1.2 under a
   liquid's surface) and three rays down round the feet (0.04 out at 0°, 135°, 225°) from over the highest point reached;
