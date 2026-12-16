@@ -129,6 +129,8 @@ impl Header {
 pub struct CtFile {
     path: PathBuf,
     header: Header,
+    /// (taken with `unwrap` on purpose, unlike the client's locks: a write to the game's files that a panic broke off
+    /// must not be gone on with)
     segments: Mutex<Vec<File>>,
     writable: bool,
     /// Whether the header says the file is being changed (from the first

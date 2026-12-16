@@ -242,7 +242,7 @@ pub fn saved(name: &str) -> Option<egui::Pos2> {
     if disabled() {
         return None;
     }
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     load(&mut layout);
     if let Some(spot) = layout.spots.get(name).copied() {
         if spot.edges.is_some() && !screen_known(&layout) {
@@ -265,7 +265,7 @@ pub fn spot(name: &str) -> Option<egui::Pos2> {
     if disabled() {
         return None;
     }
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     load(&mut layout);
     let spot = layout.spots.get(name).copied()?;
     (spot.edges.is_none() || screen_known(&layout)).then(|| on_screen(spot.pos(screen_rect(&layout)), &layout))
@@ -308,7 +308,7 @@ pub fn saved_size(name: &str) -> Option<egui::Vec2> {
     if disabled() || !kept(name) {
         return None;
     }
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     load(&mut layout);
     if !layout.sizable.contains(name) {
         layout.sizable.insert(name.to_string());
@@ -322,7 +322,7 @@ pub fn note_size(name: &str, size: egui::Vec2) {
         return;
     }
     let size = [size.x, size.y];
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     if layout.sizable.contains(name) && sensible(size) && screen_known(&layout) && layout.sizes.get(name).is_none_or(|old| (old[0] - size[0]).abs() > 1.0 || (old[1] - size[1]).abs() > 1.0) {
         if std::env::var_os("MAO_TRACE_LAYOUT").is_some() {
             eprintln!("size of {name:?}: {size:?} (was {:?})", layout.sizes.get(name));
@@ -346,7 +346,7 @@ fn screen_known(layout: &Layout) -> bool {
 
 /// The screen's size in points, once it is a real one.
 pub fn screen() -> Option<[f32; 2]> {
-    let layout = LAYOUT.lock().unwrap();
+    let layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     screen_known(&layout).then_some(layout.screen)
 }
 
@@ -372,7 +372,7 @@ pub fn original_size(name: &str) -> Option<egui::Vec2> {
     if disabled() {
         return None;
     }
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     if layout.spots.contains_key(name) || !screen_known(&layout) {
         return None;
     }
@@ -381,7 +381,7 @@ pub fn original_size(name: &str) -> Option<egui::Vec2> {
 
 /// The character playing, once known.
 pub fn character() -> Option<u32> {
-    LAYOUT.lock().unwrap().character
+    LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).character
 }
 
 /// The character playing (the original's per-character preferences are looked up by its id). Its own files are read
@@ -389,7 +389,7 @@ pub fn character() -> Option<u32> {
 /// was read or noted before it was known is dropped, and the windows shown so far go to the character's places.
 pub fn set_character(id: u32) {
     crate::charprefs::set_character(id);
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     if layout.character != Some(id) {
         layout.character = Some(id);
         layout.original = None;
@@ -416,7 +416,7 @@ pub fn place(name: &str, at: egui::Pos2) {
     if disabled() {
         return;
     }
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     load(&mut layout);
     let spot = if screen_known(&layout) { Spot::on(at, egui::Rect::from_min_size(at, egui::vec2(1.0, 1.0)), screen_rect(&layout)) } else { Spot::absolute([at.x, at.y]) };
     layout.spots.insert(name.to_string(), spot);
@@ -425,7 +425,7 @@ pub fn place(name: &str, at: egui::Pos2) {
 
 /// Whether a window is to be moved to its starting place now (once, after `set_character` dropped a place noted too early).
 pub fn relocate(name: &str) -> bool {
-    LAYOUT.lock().unwrap().relocate.remove(name)
+    LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).relocate.remove(name)
 }
 
 /// A window shown (by `chrome::window`): its place is noted from now on, unless it is one of the [`FIXED`] ones.
@@ -433,7 +433,7 @@ pub fn track(name: &str) {
     if disabled() || !kept(name) {
         return;
     }
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     if !layout.shown.contains(name) {
         layout.shown.insert(name.to_string());
     }
@@ -456,7 +456,7 @@ pub fn render_tabs(tabs: &BTreeMap<String, usize>) -> String {
 }
 
 fn with_tabs<R>(f: impl FnOnce(&mut BTreeMap<String, usize>) -> R) -> R {
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     let tabs = layout.tabs.get_or_insert_with(|| std::fs::read_to_string(path().with_file_name("tabs.ini")).map(|t| parse_tabs(&t)).unwrap_or_default());
     f(tabs)
 }
@@ -530,7 +530,7 @@ pub fn list(config: &str) -> Option<ListConfig> {
     if disabled() {
         return None;
     }
-    lists_of(&mut LAYOUT.lock().unwrap()).get(config).cloned()
+    lists_of(&mut LAYOUT.lock().unwrap_or_else(|e| e.into_inner())).get(config).cloned()
 }
 
 /// Keeps a list's widths and sort; the file is written with the windows' places ([`remember`], [`flush`]), not at
@@ -539,7 +539,7 @@ pub fn set_list(config: &str, list: &ListConfig) {
     if disabled() {
         return;
     }
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     if lists_of(&mut layout).get(config) != Some(list) {
         lists_of(&mut layout).insert(config.to_string(), list.clone());
         layout.lists_dirty = true;
@@ -553,7 +553,7 @@ pub fn remember(ctx: &egui::Context) {
     }
     // (the saved places first, so the file written keeps the windows not shown this time)
     let _ = saved("");
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     let size = ctx.content_rect().size();
     let before = screen_known(&layout).then_some(layout.screen);
     layout.screen = [size.x, size.y];
@@ -636,7 +636,7 @@ pub fn flush() {
     if disabled() {
         return;
     }
-    let mut layout = LAYOUT.lock().unwrap();
+    let mut layout = LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     if layout.dirty || layout.sizes_dirty || layout.lists_dirty {
         layout.written = Some(Instant::now());
         write(&mut layout);

@@ -42,7 +42,7 @@ static BANDS: std::sync::Mutex<Option<Vec<(i64, i64)>>> = std::sync::Mutex::new(
 
 /// The bands, read once the game's database is open (none before).
 fn bands() -> Vec<(i64, i64)> {
-    let mut kept = BANDS.lock().unwrap();
+    let mut kept = BANDS.lock().unwrap_or_else(|e| e.into_inner());
     if kept.is_none()
         && let Some(db) = crate::net::item_db()
     {

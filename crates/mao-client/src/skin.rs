@@ -202,7 +202,7 @@ impl Skin {
     /// `RenderSprite_t` makes its states with point magnification and minification and no mip filter (FUN_10079c06) unless
     /// `UseFilter(true)` is called, which GUI.dll does only for the loading screen's picture (`SetupScreen`, 0x10017331).
     pub fn get(&self, name: &str) -> Option<Sprite> {
-        let mut cache = self.cache.lock().unwrap();
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(found) = cache.get(name) {
             return found.clone();
         }

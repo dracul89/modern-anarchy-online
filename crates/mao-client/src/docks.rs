@@ -299,7 +299,7 @@ pub struct Shown {
 /// A dockable view open this frame (called by `chrome::window` each frame it is open): its area's window to draw, when
 /// it is the view shown there; none while another tab of its area is shown (the view waits, open, behind its tab).
 pub fn enter(name: &str, title: &str) -> Option<Shown> {
-    let mut guard = STATE.lock().unwrap();
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let state = &mut *guard;
     load(state);
     let frame = state.frame;
@@ -343,7 +343,7 @@ pub fn enter(name: &str, title: &str) -> Option<Shown> {
 /// After an area's window was drawn with its tab strip: where the strip and its tabs are (for a carried tab to be put
 /// down on), the tab now shown, and a tab taken up by the right button.
 pub fn after(area: &str, views: &[String], selected: usize, hits: &crate::chrome::TabHits, pointer: Option<egui::Pos2>) {
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(strip) = hits.strip {
         state.strips.push(Strip { area: area.to_string(), strip, tabs: views.iter().cloned().zip(hits.tabs.iter().copied()).collect() });
     }
@@ -364,7 +364,7 @@ pub fn after(area: &str, views: &[String], selected: usize, hits: &crate::chrome
 
 /// The area window's close button: every other open view of the area closes too (FUN_1003c94d asks each to).
 pub fn close_others(area: &str, except: &str) {
-    let state = STATE.lock().unwrap();
+    let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let frame = state.frame;
     if let Some(a) = state.areas.iter().find(|a| a.name == area) {
         for v in a.views.iter().filter(|v| *v != except && state.shown.get(*v).is_some_and(|f| f + 1 >= frame)) {
@@ -383,7 +383,7 @@ pub fn cancel_carry() {
 /// A rollup page taken up by the right button (`RollupPage_c`'s FUN_100493f2): carried as a tab is, its picture its
 /// title, where it was taken hold of from the page's corner.
 pub fn carry(view: &str, title: &str, grab: egui::Vec2) {
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if state.carried.is_none() {
         state.titles.insert(view.to_string(), title.to_string());
         state.carried = Some((view.to_string(), grab, true));
@@ -420,7 +420,7 @@ pub fn drop_from_column(areas: &mut Vec<Area>, view: &str, target: Target) -> Dr
 /// The end of a frame: the areas taken from the original's files once the character is known, and a carried tab drawn
 /// at the pointer and put down by the left button (Escape lets go of it: this client's own, as for the chat tabs).
 pub fn end_frame(ctx: &egui::Context, palette: &Palette) {
-    let mut guard = STATE.lock().unwrap();
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let state = &mut *guard;
     load(state);
     if !state.seeded

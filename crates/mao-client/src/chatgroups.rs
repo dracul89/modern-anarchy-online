@@ -73,12 +73,12 @@ pub fn is_combat(name: &str) -> bool {
 
 /// Whether a group is a private chat group (FUN_1008537d: a channel of kind 14).
 pub fn is_private(name: &str) -> bool {
-    SERVER_GROUPS.lock().unwrap().get(name).map(|g| g.0) == Some(0x0e)
+    SERVER_GROUPS.lock().unwrap_or_else(|e| e.into_inner()).get(name).map(|g| g.0) == Some(0x0e)
 }
 
 /// Whether a group is there now: the client's own always, a channel once the chat server has told of it.
 pub fn available(name: &str) -> bool {
-    BUILTIN.iter().any(|g| g.1 == name) || SERVER_GROUPS.lock().unwrap().contains_key(name)
+    BUILTIN.iter().any(|g| g.1 == name) || SERVER_GROUPS.lock().unwrap_or_else(|e| e.into_inner()).contains_key(name)
 }
 
 /// The name in TextColors.xml of the colour a group's lines are in (FUN_1008582a): the client's own groups by their
@@ -92,7 +92,7 @@ pub fn colour_name(name: &str) -> &'static str {
         Some(0x4100_0001) => "ctch_otherpet",
         Some(0x4200_001c) => "ctch_research",
         Some(_) => "white",
-        None => match SERVER_GROUPS.lock().unwrap().get(name).map(|g| g.0) {
+        None => match SERVER_GROUPS.lock().unwrap_or_else(|e| e.into_inner()).get(name).map(|g| g.0) {
             Some(10) => "ctch_tower",
             Some(1) => "ctch_admin",
             Some(3) => "ctch_clan",
@@ -118,12 +118,12 @@ pub fn talkable(name: &str) -> bool {
 /// Whether a group takes no lines (the group's flag bit 1): the client's own but Vicinity, and a channel the chat
 /// server marks so (flags 0x8006 on the tower battle outcome against 0x8004 on a team's).
 pub fn read_only(name: &str) -> bool {
-    !talkable(name) || SERVER_GROUPS.lock().unwrap().get(name).is_some_and(|g| g.1 & 2 != 0)
+    !talkable(name) || SERVER_GROUPS.lock().unwrap_or_else(|e| e.into_inner()).get(name).is_some_and(|g| g.1 & 2 != 0)
 }
 
 /// The first channel of a kind the chat server has told of: the organization's (3), the team's (0x82).
 pub fn of_kind(kind: u8) -> Option<String> {
-    SERVER_GROUPS.lock().unwrap().iter().find(|(_, g)| g.0 == kind).map(|(name, _)| name.clone())
+    SERVER_GROUPS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(_, g)| g.0 == kind).map(|(name, _)| name.clone())
 }
 
 /// The groups a typed name stands for (FUN_10083df7): those whose names begin with it, in any case; one it names
@@ -247,24 +247,24 @@ pub fn note(name: &str, kind: u8) {
 /// Notes a channel with the flags the chat server tells it with.
 pub fn note_channel(name: &str, kind: u8, flags: u32) {
     if !name.is_empty() {
-        SERVER_GROUPS.lock().unwrap().insert(name.to_string(), (kind, flags));
+        SERVER_GROUPS.lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_string(), (kind, flags));
     }
 }
 
 /// A channel gone (a private group left, the team's when the team is).
 pub fn forget(name: &str) {
-    SERVER_GROUPS.lock().unwrap().remove(name);
+    SERVER_GROUPS.lock().unwrap_or_else(|e| e.into_inner()).remove(name);
 }
 
 /// The invitations to private chat groups the chat window has not seen yet: the owner's id and name.
 static INVITES: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
 
 pub fn invite(owner: u32, name: &str) {
-    INVITES.lock().unwrap().push((owner, name.to_string()));
+    INVITES.lock().unwrap_or_else(|e| e.into_inner()).push((owner, name.to_string()));
 }
 
 pub fn take_invites() -> Vec<(u32, String)> {
-    std::mem::take(&mut *INVITES.lock().unwrap())
+    std::mem::take(&mut *INVITES.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// The characters a tell window is to open for, as the chat server spells their names: the chat window takes them
@@ -272,15 +272,15 @@ pub fn take_invites() -> Vec<(u32, String)> {
 static TELL_WINDOWS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub fn open_tell(name: &str) {
-    TELL_WINDOWS.lock().unwrap().push(name.to_string());
+    TELL_WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).push(name.to_string());
 }
 
 pub fn take_tells() -> Vec<String> {
-    std::mem::take(&mut *TELL_WINDOWS.lock().unwrap())
+    std::mem::take(&mut *TELL_WINDOWS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 pub fn server_groups() -> Vec<String> {
-    SERVER_GROUPS.lock().unwrap().keys().cloned().collect()
+    SERVER_GROUPS.lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect()
 }
 
 /// How a chat window looks and takes typing: what its Visual menu sets (FUN_1009a00d, FUN_10097756).

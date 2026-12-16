@@ -14,7 +14,7 @@ const KEPT: usize = 1500;
 
 /// A new playfield: the characters known are the old one's.
 pub fn clear() {
-    LOOKS.lock().unwrap().clear();
+    LOOKS.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// A character's look from its full update.
