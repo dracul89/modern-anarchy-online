@@ -1489,9 +1489,17 @@ fn place_file() -> std::path::PathBuf {
     Settings::local_file("display.ini")
 }
 
-/// The kept place's text: `DisplayXPos` and `DisplayYPos`.
+/// The kept place's text: `DisplayXPos`, `DisplayYPos`, and optional `DisplayMaximized`.
 pub fn place_text(place: (i32, i32)) -> String {
     format!("DisplayXPos = {}\nDisplayYPos = {}\n", place.0, place.1)
+}
+
+fn place_text_full(place: (i32, i32), maximized: bool) -> String {
+    if maximized {
+        format!("DisplayXPos = {}\nDisplayYPos = {}\nDisplayMaximized = 1\n", place.0, place.1)
+    } else {
+        place_text(place)
+    }
 }
 
 /// The kept place read from its text; `None` when a value is missing.
@@ -1500,22 +1508,51 @@ pub fn place_from_text(text: &str) -> Option<(i32, i32)> {
     Some((value("DisplayXPos")?, value("DisplayYPos")?))
 }
 
+fn kept_maximized() -> bool {
+    std::fs::read_to_string(place_file())
+        .ok()
+        .is_some_and(|t| t.lines().filter_map(|l| l.split_once('=')).any(|(k, v)| k.trim() == "DisplayMaximized" && v.trim() == "1"))
+}
+
 /// The framed window's kept place, as the original reads `DisplayXPos` / `DisplayYPos` at its windowed start
 /// (FUN_10002c67); `None` before one was ever kept (the original's -1, -1, which it then centres).
 pub fn kept_place() -> Option<(i32, i32)> {
     std::fs::read_to_string(place_file()).ok().as_deref().and_then(place_from_text)
 }
 
-/// Keeps the framed window's place for the next start, as the original's display does when it is let go
-/// (FUN_10001bd2, from `D3DDisplaySystem_t`'s destructor FUN_10001e3e: `GetWindowPlacement`'s restored place into
-/// `DisplayXPos` / `DisplayYPos`). Only a framed window that is neither minimised nor maximised is kept (its restored
-/// place is the one it has then; winit does not give the restored place of a minimised or maximised window).
+/// Keeps the window's place (and monitor/maximized state) for the next start in `display.ini`.
 pub(crate) fn keep_place(window: &Window) {
-    if window.fullscreen().is_some() || window.is_minimized() == Some(true) || window.is_maximized() {
+    if window.is_minimized() == Some(true) {
         return;
     }
-    let Ok(at) = window.outer_position() else { return };
-    if let Err(e) = std::fs::write(place_file(), place_text((at.x, at.y))) {
+    let maximized = window.is_maximized();
+    let monitor_area = window.current_monitor().map(|m| {
+        work_area(&m).unwrap_or_else(|| {
+            let (at, size) = (m.position(), m.size());
+            (at.x, at.y, size.width, size.height)
+        })
+    });
+    let place = if window.fullscreen().is_some() || maximized {
+        // Save the monitor's work-area origin so next start opens on this exact monitor.
+        if let Some(area) = monitor_area {
+            (area.0, area.1)
+        } else {
+            let Ok(at) = window.outer_position() else { return };
+            (at.x, at.y)
+        }
+    } else {
+        let Ok(at) = window.outer_position() else { return };
+        // Clamp away Windows' invisible -7/-8 px DWM frame border so the saved position stays strictly on-screen.
+        if let Some(area) = monitor_area {
+            let outer = window.outer_size();
+            let max_x = area.0 + area.2.saturating_sub(outer.width) as i32;
+            let max_y = area.1 + area.3.saturating_sub(outer.height) as i32;
+            (at.x.clamp(area.0, max_x.max(area.0)), at.y.clamp(area.1, max_y.max(area.1)))
+        } else {
+            (at.x, at.y)
+        }
+    };
+    if let Err(e) = std::fs::write(place_file(), place_text_full(place, maximized)) {
         eprintln!("can't keep the window's place in {}: {e}", place_file().display());
     }
 }
@@ -1535,9 +1572,7 @@ pub fn on_the_screens(place: (i32, i32), outer: (u32, u32), screens: &[(i32, i32
     place.0 as i64 >= left && place.1 as i64 >= top && place.0 as i64 + outer.0 as i64 <= right && place.1 as i64 + outer.1 as i64 <= bottom
 }
 
-/// Places a framed window as the original's windowed start does (FUN_10002c67): at `kept` when the framed window lies on
-/// the screens there, else centred on its monitor's work area. (Its size is already kept to the work area:
-/// [`keep_on_screen`].)
+/// Places a window on its kept/handed monitor and restores maximized state if it was left maximized.
 pub(crate) fn place_window(window: &Window, kept: Option<(i32, i32)>) {
     if window.fullscreen().is_some() {
         return;
@@ -1556,6 +1591,9 @@ pub(crate) fn place_window(window: &Window, kept: Option<(i32, i32)>) {
         }
     };
     window.set_outer_position(winit::dpi::PhysicalPosition::new(place.0, place.1));
+    if kept_maximized() {
+        window.set_maximized(true);
+    }
 }
 
 /// The frames presented so far (the first few: see `MAO_WINDOW_UP`).
@@ -2256,15 +2294,15 @@ impl ApplicationHandler for App {
         }
         // (hidden until its first frame is presented: otherwise the system's white fills it first, then the black)
         let window = Arc::new(event_loop.create_window(Window::default_attributes().with_title("Modern Anarchy Online").with_window_icon(crate::icon::window_icon()).with_inner_size(PhysicalSize::new(self.settings.width, self.settings.height)).with_visible(false)).expect("a window"));
+        // Place on the handed/kept monitor BEFORE apply_mode so Borderless/Fullscreen/keep_on_screen target the right monitor!
+        let handed = std::env::var("MAO_WINDOW_AT").ok().as_deref().and_then(window_at);
+        let target_place = handed.or_else(kept_place);
+        if let Some(p) = target_place {
+            window.set_outer_position(winit::dpi::PhysicalPosition::new(p.0, p.1));
+        }
         apply_mode(&window, self.settings.mode, self.settings.monitor);
-        // (a framed window's place: `MAO_WINDOW_AT=x,y`, where the character list's window was, so that the game's opens
-        // in its place; else, in the game, the place kept when it last closed (`DisplayXPos` / `DisplayYPos`), and
-        // centred without one, as the original's windowed start (FUN_10002c67). The offline views keep the system's place.)
-        if self.settings.mode == WindowMode::Windowed {
-            let handed = std::env::var("MAO_WINDOW_AT").ok().as_deref().and_then(window_at);
-            if handed.is_some() || self.live.is_some() {
-                place_window(&window, handed.or_else(kept_place));
-            }
+        if self.settings.mode == WindowMode::Windowed && (handed.is_some() || self.live.is_some()) {
+            place_window(&window, target_place);
         }
         eprintln!("window mode: {} (F11 or Alt+Enter change it)", self.settings.mode.name());
         let instance = wgpu::Instance::default();

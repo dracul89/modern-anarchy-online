@@ -805,8 +805,11 @@ impl ApplicationHandler for Launcher {
     /// keeps it when its display is let go: `viewer::keep_place`); the game's window, which opens in this one's place,
     /// keeps its own when it closes. The pictures' small window keeps none.
     fn exiting(&mut self, _: &ActiveEventLoop) {
-        if let (None, Some(gfx)) = (self.shot.as_ref(), self.gfx.as_ref()) {
-            crate::viewer::keep_place(&gfx.window);
+        // Don't overwrite display.ini if we already handed off to the game process (let the game window own its saved place).
+        if self.entering.is_none() {
+            if let (None, Some(gfx)) = (self.shot.as_ref(), self.gfx.as_ref()) {
+                crate::viewer::keep_place(&gfx.window);
+            }
         }
     }
 
@@ -859,6 +862,9 @@ impl ApplicationHandler for Launcher {
         // system's white filled it for the half second the graphics device takes to start, a white box at every login)
         let window = Arc::new(or_end!(event_loop.create_window(Window::default_attributes().with_title("Modern Anarchy Online").with_window_icon(crate::icon::window_icon()).with_inner_size(size).with_visible(small)), "The login's window could not be opened"));
         if !small {
+            if let Some(p) = crate::viewer::kept_place() {
+                window.set_outer_position(winit::dpi::PhysicalPosition::new(p.0, p.1));
+            }
             crate::viewer::apply_mode(&window, self.settings.mode, self.settings.monitor);
             // (a framed window opens where it was last closed, else centred, as the original's windowed start)
             if self.settings.mode == crate::settings::WindowMode::Windowed {
