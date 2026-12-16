@@ -660,7 +660,18 @@ fn sweep(centre: &mut V3, r: f32, dir: V3, across: &mut f32, budget: &mut f32, g
             side_b = side(right);
         }
         let ahead = ground.line(*centre, target);
-        if side_a.is_none() && side_b.is_none() && ahead.is_none() {
+        // The nearest of the three hits, of two as near the one ahead, then the second side's.
+        // (The original counts a hit that is not there as 10000 away (squared, 0x10012778). A side's hit carried onto the
+        // centre's line can lie farther than that, along a wall that runs all but the same way; the original then takes
+        // the hit that is not there, which its buffers hold as the world's corner (0, 0, 0), and steps towards it. Here
+        // only hits that are there count, so the body goes on along its way; a hit carried beyond all numbers is none.)
+        let nearest = [ahead, side_b, side_a]
+            .into_iter()
+            .flatten()
+            .map(|(h, n)| (lsq(sub(h, *centre)), h, n))
+            .filter(|(away, ..)| away.is_finite())
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, hit, mut n)) = nearest else {
             // Nothing in the way: up to the target less the radius.
             if *centre == target {
                 return;
@@ -674,16 +685,6 @@ fn sweep(centre: &mut V3, r: f32, dir: V3, across: &mut f32, budget: &mut f32, g
             }
             target = add(*centre, scale(dir, 10.0));
             continue;
-        }
-        // The nearest of the three hits.
-        let far = 10000.0f32;
-        let da = side_a.map_or(far, |(h, _)| lsq(sub(h, *centre)));
-        let db = side_b.map_or(far, |(h, _)| lsq(sub(h, *centre)));
-        let dc = ahead.map_or(far, |(h, _)| lsq(sub(h, *centre)));
-        let (hit, mut n) = if db <= da || dc <= da {
-            if dc <= db { ahead.unwrap() } else { side_b.unwrap() }
-        } else {
-            side_a.unwrap()
         };
         let mut radius = r;
         if 0.0 < d[1] && n[1] < slope {
@@ -846,6 +847,25 @@ mod tests {
             body.run(g, &mut pos, [5.0, 0.0], 1.0 / 60.0, &mut events);
         }
         (pos, events)
+    }
+
+    /// A wall that begins ahead and runs all but along the way: a side's ray meets it, and its hit carried onto the centre's
+    /// line lies hundreds of metres off, farther than "no hit" counted (100 m). The hit that was not there was taken, and
+    /// the connection's thread ended (found by the play loop's replay, 2026-12-16).
+    #[test]
+    fn a_wall_all_but_along_the_way_is_passed() {
+        for side in [1.0f32, -1.0] {
+            let mut z = Zones::default();
+            let (near, far) = (0.201 * side, 0.199 * side);
+            quad(&mut z, [[1.0, -5.0, near], [9.0, -5.0, far], [9.0, 5.0, far], [1.0, 5.0, near]], [0.0, 0.0, -side]);
+            let g = Ground { zones: Arc::new(z), terrain: None, offset: 0.0 };
+            assert!(g.line([0.0, 0.0, 0.2 * side], [10.0, 0.0, 0.2 * side]).is_some(), "the side's ray meets the wall");
+            assert!(g.line([0.0; 3], [10.0, 0.0, 0.0]).is_none(), "nothing is ahead of the centre");
+            let (mut centre, mut across, mut budget, mut top) = ([0.0f32; 3], 0.25f32, 10000.0f32, 0.0f32);
+            sweep(&mut centre, 0.4, [1.0, 0.0, 0.0], &mut across, &mut budget, &g, &mut top, 3, 10, 0.5);
+            assert!((centre[0] - 0.25).abs() < 1e-4 && centre[1].abs() < 1e-4 && centre[2].abs() < 1e-4, "{centre:?}");
+            assert_eq!(across, 0.0);
+        }
     }
 
     #[test]
