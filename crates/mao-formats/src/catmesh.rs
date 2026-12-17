@@ -482,7 +482,7 @@ impl CatMesh {
                             ModelVertex { position, normal, uv: v.uv, colour: ModelVertex::UNBAKED }
                         })
                         .collect(),
-                    indices: triangles,
+                    indices: triangles.into(),
                     material,
                 });
             }

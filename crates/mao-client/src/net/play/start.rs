@@ -164,6 +164,7 @@ impl Play {
             burst: 0,
             last_tick: now,
             last_overlay: now - Duration::from_secs(1),
+            shown_for: None,
             last_report: now,
             last_own: (position, now),
             last_own_heading: (0.0, now),

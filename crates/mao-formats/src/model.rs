@@ -217,13 +217,65 @@ impl Vertex {
     pub const UNBAKED: [u8; 4] = [255, 255, 255, 0];
 }
 
+/// A part's points or indices, shared by its clones: a part put in another model, or kept for the mouse, copies no
+/// geometry. Read as a `Vec`; changing one that is shared copies it first, so a clone never sees the change.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shared<T>(std::sync::Arc<Vec<T>>);
+
+impl<T> Default for Shared<T> {
+    fn default() -> Self {
+        Shared(Default::default())
+    }
+}
+
+impl<T> From<Vec<T>> for Shared<T> {
+    fn from(list: Vec<T>) -> Self {
+        Shared(std::sync::Arc::new(list))
+    }
+}
+
+impl<T> FromIterator<T> for Shared<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(list: I) -> Self {
+        Shared(std::sync::Arc::new(list.into_iter().collect()))
+    }
+}
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = Vec<T>;
+    fn deref(&self) -> &Vec<T> {
+        &self.0
+    }
+}
+
+impl<T: Clone> std::ops::DerefMut for Shared<T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Shared<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<'a, T: Clone> IntoIterator for &'a mut Shared<T> {
+    type Item = &'a mut T;
+    type IntoIter = std::slice::IterMut<'a, T>;
+    fn into_iter(self) -> Self::IntoIter {
+        std::sync::Arc::make_mut(&mut self.0).iter_mut()
+    }
+}
+
 /// A triangle mesh with its world matrix.
 #[derive(Clone, Debug)]
 pub struct Part {
     pub name: String,
     pub world: Matrix,
-    pub vertices: Vec<Vertex>,
-    pub indices: Vec<u16>,
+    pub vertices: Shared<Vertex>,
+    pub indices: Shared<u16>,
     pub material: Material,
 }
 
@@ -481,7 +533,7 @@ fn simple_mesh(a: &Archive, s: &Stream, name: &str, world: Matrix, out: &mut Vec
         let m = material(a, s.int("0", "material").unwrap_or(-1));
         eprintln!("part {name:?}: format {format:#x} stride {stride} {count} vertices, {} indices (max {top}), from {lo:?} to {hi:?}, material {:?} textures {:x?} opacity {} alpha lights {}", indices.len(), m.name, m.textures, m.opacity, m.alpha_lights);
     }
-    out.push(Part { name: name.to_string(), world, vertices, indices, material: material(a, s.int("0", "material").unwrap_or(-1)) });
+    out.push(Part { name: name.to_string(), world, vertices: vertices.into(), indices: indices.into(), material: material(a, s.int("0", "material").unwrap_or(-1)) });
     Ok(())
 }
 

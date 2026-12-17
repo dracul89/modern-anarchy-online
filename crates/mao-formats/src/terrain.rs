@@ -241,8 +241,8 @@ impl Terrain {
                     parts.push(Part {
                         name: format!("tile {index}"),
                         world: IDENTITY,
-                        vertices: Vec::new(),
-                        indices: Vec::new(),
+                        vertices: Vec::new().into(),
+                        indices: Vec::new().into(),
                         // (the ground's textures are opaque, alpha 255 throughout, but for the editor's markers, which
                         // are see-through: Nascense Frontier's "shadowbrink" band along the playfield's edge is alpha 2
                         // on every texel and is never seen in the original. Its alpha test leaves those out and touches

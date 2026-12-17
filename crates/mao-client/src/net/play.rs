@@ -113,6 +113,8 @@ pub(super) struct Play {
     burst: u32,
     last_tick: Instant,
     last_overlay: Instant,
+    /// The view the last update's characters were made for: `sight.rs`.
+    shown_for: Option<crate::sight::View>,
     last_report: Instant,
     /// Where the character stood and how it faced in the last update, and when.
     last_own: ([f32; 3], Instant),
@@ -576,7 +578,9 @@ impl Play {
         self.others(&step);
         self.own_place(&keys, &step);
         self.reveal_map();
-        if self.last_overlay.elapsed() >= Duration::from_millis(33) {
+        // (the view gone past what the last update was made for: not left to wait for its turn)
+        let uncovered = matches!((&self.shown_for, &keys.view), (Some(then), Some(now)) if !then.covers(now));
+        if self.last_overlay.elapsed() >= Duration::from_millis(if uncovered { 10 } else { 33 }) {
             self.tell_window(&keys, &step)?;
         }
         ControlFlow::Continue(())

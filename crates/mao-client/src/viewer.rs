@@ -113,6 +113,8 @@ pub struct Input {
     pub pet_duel: (u8, u32),
     /// How far characters are drawn (0: all), from the settings.
     pub char_distance: f32,
+    /// The frame's view: the characters outside it are not skinned and sent (`sight.rs`). None before the first frame.
+    pub view: Option<crate::sight::View>,
     /// Take everything from a corpse when it opens (a setting).
     pub auto_loot: bool,
     /// An item to take from the open container: a counter that steps with each, the container's handle and the item's place.

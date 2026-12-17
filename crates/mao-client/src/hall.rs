@@ -329,7 +329,7 @@ mod tests {
         assert_eq!((creation_drop(1, 2, 0), creation_drop(3, 2, 1), creation_drop(1, 2, 2)), (0.02, 0.02, 0.05));
         assert_eq!((creation_drop(2, 3, 2), creation_drop(4, 1, 1)), (0.0, 0.0));
         let mut model = Model::default();
-        model.parts.push(mao_formats::model::Part { name: "body".into(), world: mao_formats::model::IDENTITY, vertices: Vec::new(), indices: Vec::new(), material: Default::default() });
+        model.parts.push(mao_formats::model::Part { name: "body".into(), world: mao_formats::model::IDENTITY, vertices: Vec::new().into(), indices: Vec::new().into(), material: Default::default() });
         let connector = mao_formats::model::trs_matrix([3.0, 5.0, 7.0], [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
         let (on, down) = (on_connector(model.clone(), &connector, 1.0).instances[0].1, on_connector_set_down(model, &connector, 1.0, 0.07).instances[0].1);
         assert!((on[12] - 3.0).abs() < 1e-5 && (on[13] - 7.0).abs() < 1e-5 && (on[14] - 5.0).abs() < 1e-5, "{on:?}");
@@ -363,7 +363,7 @@ mod tests {
         assert!((at[0] - 0.6577).abs() < 1e-3 && (at[1] - 0.3746).abs() < 1e-3 && (at[2] + 15.5489).abs() < 1e-3);
         // (a part at the character's origin lands there, with the upright swapped for the renderer)
         let mut model = Model::default();
-        model.parts.push(mao_formats::model::Part { name: "body".into(), world: mao_formats::model::IDENTITY, vertices: Vec::new(), indices: Vec::new(), material: Default::default() });
+        model.parts.push(mao_formats::model::Part { name: "body".into(), world: mao_formats::model::IDENTITY, vertices: Vec::new().into(), indices: Vec::new().into(), material: Default::default() });
         let stood = stand(model.clone(), 2);
         let m = stood.instances[0].1;
         assert!((m[12] - at[0]).abs() < 1e-5 && (m[13] - at[2]).abs() < 1e-5 && (m[14] - at[1]).abs() < 1e-5);

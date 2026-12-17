@@ -186,14 +186,11 @@ impl PickMesh {
     }
 }
 
-/// A character's posed meshes for the mouse: its whole drawn surface (world, Z up; `blobshadow::Caster::surface`, shared,
-/// not copied) and which of its triangles are the CAT mesh's and which each mesh's hung on the body
-/// (`blobshadow::Caster::skin` and `worn`).
+/// A character's posed meshes for the mouse: the CAT mesh's and each one hung on the body (`blobshadow::Posed`, which
+/// holds the drawn parts' own geometry; the line is tried against it without the whole copy a shell takes).
 #[derive(Clone, Debug, Default)]
 pub struct BodyMesh {
-    pub surface: Arc<crate::blobshadow::Surface>,
-    pub skin: std::ops::Range<usize>,
-    pub worn: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
+    pub posed: crate::blobshadow::Posed,
 }
 
 /// A point of this client's world (Z up) in the game's (Y up), whose handedness the triangles' facing is told in.
@@ -201,11 +198,15 @@ fn game(p: V) -> V {
     [p[0], p[2], p[1]]
 }
 
+/// The triangles `indices` makes of `points`.
+fn triangles<'a>(points: &'a [V], indices: &'a [u16]) -> impl Iterator<Item = [V; 3]> + 'a {
+    indices.chunks_exact(3).filter_map(|t| Some([*points.get(t[0] as usize)?, *points.get(t[1] as usize)?, *points.get(t[2] as usize)?]))
+}
+
 impl BodyMesh {
-    /// The triangles of a range of the surface's indices, in the game's axes.
-    fn triangles(&self, indices: std::ops::Range<usize>) -> impl Iterator<Item = [V; 3]> + '_ {
-        let s = &*self.surface;
-        s.indices.get(indices).unwrap_or(&[]).chunks_exact(3).filter_map(move |t| Some([game(*s.positions.get(t[0] as usize)?), game(*s.positions.get(t[1] as usize)?), game(*s.positions.get(t[2] as usize)?)]))
+    /// A piece's points in the game's axes.
+    fn points(&self, piece: &crate::blobshadow::Piece) -> Vec<V> {
+        piece.vertices.iter().map(|v| game(self.posed.at(piece, v.position))).collect()
     }
 
     /// `VisualCATMesh_t::IsLineIntersecting`'s first part: whether the line (world, Z up) meets one of the meshes hung on
@@ -219,10 +220,10 @@ impl BodyMesh {
         if long2 == 0.0 {
             return false;
         }
-        self.worn.iter().any(|(vertices, indices)| {
-            let points: Vec<V> = self.surface.positions.get(vertices.clone()).unwrap_or(&[]).iter().map(|p| game(*p)).collect();
+        self.posed.worn().iter().filter(|piece| !piece.indices.is_empty()).any(|piece| {
+            let points = self.points(piece);
             let (centre, radius) = mao_formats::bounds::sphere(&points);
-            sphere_ahead(from, along, long2, centre, radius) && first_facing(from, along, self.triangles(indices.clone())).is_some()
+            sphere_ahead(from, along, long2, centre, radius) && first_facing(from, along, triangles(&points, &piece.indices)).is_some()
         })
     }
 
@@ -232,7 +233,8 @@ impl BodyMesh {
     /// misses: no triangle of such a list can be crossed.)
     pub fn skin_hit(&self, from: V, to: V) -> Option<f32> {
         let (from, to) = (game(from), game(to));
-        first_facing(from, sub(to, from), self.triangles(self.skin.clone()))
+        let along = sub(to, from);
+        self.posed.skin().iter().find_map(|piece| first_facing(from, along, triangles(&self.points(piece), &piece.indices)))
     }
 }
 
@@ -741,9 +743,13 @@ mod tests {
     /// A body standing at the origin, 1 wide and deep and 2 tall, its box in the world's axes; its surface (world, Z up)
     /// one triangle of its own inside the box, facing west, and one hung beside it at 2 to 3 north, 3 east, facing west.
     fn armed(boxed: bool) -> Shape {
-        let positions = vec![[0.0, -0.4, 0.2], [0.0, 0.4, 0.2], [0.0, -0.4, 1.2], [3.0, 2.0, 0.0], [3.0, 3.0, 0.0], [3.0, 2.0, 1.0]];
-        let surface = crate::blobshadow::Surface { positions, normals: Vec::new(), uvs: Vec::new(), indices: vec![0, 1, 2, 3, 4, 5] };
-        let mesh = BodyMesh { surface: Arc::new(surface), skin: 0..3, worn: vec![(3..6, 3..6)] };
+        let piece = |points: [V; 3]| crate::blobshadow::Piece {
+            vertices: points.iter().map(|&position| mao_formats::model::Vertex { position, ..Default::default() }).collect(),
+            indices: vec![0, 1, 2].into(),
+            place: mao_formats::model::IDENTITY,
+        };
+        let (own, hung) = (piece([[0.0, -0.4, 0.2], [0.0, 0.4, 0.2], [0.0, -0.4, 1.2]]), piece([[3.0, 2.0, 0.0], [3.0, 3.0, 0.0], [3.0, 2.0, 1.0]]));
+        let mesh = BodyMesh { posed: crate::blobshadow::Posed::new(vec![own, hung], 1) };
         Shape::Body { to_mesh: mao_formats::model::IDENTITY, lo: [-0.5, -0.5, 0.0], hi: [0.5, 0.5, 2.0], mesh: Some(Arc::new(mesh)), boxed }
     }
 
@@ -790,7 +796,7 @@ mod tests {
     fn a_moving_part_is_met_where_it_is() {
         let vertex = |position: [f32; 3]| mao_formats::model::Vertex { position, ..Default::default() };
         // (the mesh's own axes: a triangle in the plane x = 0 that faces the line coming along x)
-        let leaf = Part { name: "leaf".into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex([0.0, 0.0, 0.0]), vertex([0.0, 0.0, 1.0]), vertex([0.0, 1.0, 0.0])], indices: vec![0, 1, 2], material: Default::default() };
+        let leaf = Part { name: "leaf".into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex([0.0, 0.0, 0.0]), vertex([0.0, 0.0, 1.0]), vertex([0.0, 1.0, 0.0])].into(), indices: vec![0, 1, 2].into(), material: Default::default() };
         let (from, to) = ([-10.0, 0.2, 0.2], [10.0, 0.2, 0.2]);
         let shut = PickMesh::posed([(&leaf, leaf.world)].into_iter());
         assert!((shut.hit(from, to).unwrap() - 10.0).abs() < 1e-4);

@@ -2659,7 +2659,7 @@ mod low_twin_tests {
     /// part's: a twin whose one object is framed otherwise than the full mesh's head stands where its own frame puts it.
     #[test]
     fn a_low_twin_keeps_its_own_frames() {
-        let part = |world: [f32; 16]| mao_formats::model::Part { name: String::new(), world, vertices: vec![Vertex { position: [0.0; 3], normal: [0.0, 0.0, 1.0], uv: [0.0; 2], colour: Vertex::UNBAKED }; 3], indices: vec![0, 1, 2], material: Default::default() };
+        let part = |world: [f32; 16]| mao_formats::model::Part { name: String::new(), world, vertices: vec![Vertex { position: [0.0; 3], normal: [0.0, 0.0, 1.0], uv: [0.0; 2], colour: Vertex::UNBAKED }; 3].into(), indices: vec![0, 1, 2].into(), material: Default::default() };
         let at = |x: f32, y: f32, z: f32| Mat4::from_translation(Vec3::new(x, y, z)).to_cols_array();
         // (the full mesh: a head 93 up and a second object; the twin: one object 78 up, turned a quarter about x)
         let turned = (Mat4::from_translation(Vec3::new(0.0, 78.0, 0.0)) * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)).to_cols_array();
@@ -4881,7 +4881,7 @@ mod tests {
             let vertices = [[-10.0, -10.0, 0.0], [10.0, -10.0, 0.0], [10.0, 10.0, 0.0], [-10.0, 10.0, 0.0]].iter().map(|&p| mao_formats::model::Vertex { position: p, normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0], colour: mao_formats::model::Vertex::UNBAKED }).collect();
             let indices = if reversed { vec![0, 2, 1, 0, 3, 2] } else { vec![0, 1, 2, 0, 2, 3] };
             let material = mao_formats::model::Material { diffuse: [1.0, 0.0, 0.0], opacity: 1.0, two_sided, ..Default::default() };
-            Model { parts: vec![mao_formats::model::Part { name: String::new(), world: Mat4::IDENTITY.to_cols_array(), vertices, indices, material }], ..Default::default() }
+            Model { parts: vec![mao_formats::model::Part { name: String::new(), world: Mat4::IDENTITY.to_cols_array(), vertices, indices: indices.into(), material }], ..Default::default() }
         };
         let red = |model: &Model| {
             let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm);
@@ -4903,7 +4903,7 @@ mod tests {
         let camera = Camera { target: Vec3::ZERO, distance: 40.0, yaw: 0.0, pitch: 1.4, half_height: None, up: None };
         let square = |half: f32| {
             let vertices = [[-half, -half, 0.0], [half, -half, 0.0], [half, half, 0.0], [-half, half, 0.0]].iter().map(|&p| mao_formats::model::Vertex { position: p, normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0], colour: mao_formats::model::Vertex::UNBAKED }).collect();
-            mao_formats::model::Part { name: String::new(), world: Mat4::IDENTITY.to_cols_array(), vertices, indices: vec![0, 1, 2, 0, 2, 3], material: mao_formats::model::Material { diffuse: [1.0, 0.0, 0.0], opacity: 1.0, two_sided: true, ..Default::default() } }
+            mao_formats::model::Part { name: String::new(), world: Mat4::IDENTITY.to_cols_array(), vertices, indices: vec![0, 1, 2, 0, 2, 3].into(), material: mao_formats::model::Material { diffuse: [1.0, 0.0, 0.0], opacity: 1.0, two_sided: true, ..Default::default() } }
         };
         let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0)).to_cols_array();
         let picture = |model: &Model| {
@@ -4972,7 +4972,7 @@ mod tests {
         let camera = Camera { target: Vec3::ZERO, distance: 30.0, yaw: 0.3, pitch: 1.3, half_height: None, up: None };
         let vertices = [([-10.0, -10.0, 0.0], [0.0, 0.0]), ([10.0, -10.0, 0.0], [1.0, 0.0]), ([10.0, 10.0, 0.0], [1.0, 1.0]), ([-10.0, 10.0, 0.0], [0.0, 1.0])].iter().map(|&(p, uv)| mao_formats::model::Vertex { position: p, normal: [0.0, 0.0, 1.0], uv, colour: mao_formats::model::Vertex::UNBAKED }).collect();
         let material = mao_formats::model::Material { diffuse: [1.0; 3], opacity: 1.0, two_sided: true, textures: vec![(1, 1)], ..Default::default() };
-        let model = Model { parts: vec![mao_formats::model::Part { name: String::new(), world: Mat4::IDENTITY.to_cols_array(), vertices, indices: vec![0, 1, 2, 0, 2, 3], material }], ..Default::default() };
+        let model = Model { parts: vec![mao_formats::model::Part { name: String::new(), world: Mat4::IDENTITY.to_cols_array(), vertices, indices: vec![0, 1, 2, 0, 2, 3].into(), material }], ..Default::default() };
         // (soft stripes of colour, 256 texels square)
         let texture = Texture { width: 256, height: 256, format: mao_formats::texture::Format::Png, rgba: (0..256u32 * 256).flat_map(|i| [(i % 256) as u8, (i / 256) as u8, (((i % 256) / 32) * 32) as u8, 255]).collect(), mips: 1, packed: None };
         let picture = |compress: bool| {
@@ -4998,7 +4998,7 @@ mod tests {
         let camera = Camera { target: Vec3::ZERO, distance: 40.0, yaw: 0.0, pitch: 1.4, half_height: None, up: None };
         let square = |at: f32, half: f32, colour: [f32; 3]| {
             let vertices = [[at - half, -half, 0.0], [at + half, -half, 0.0], [at + half, half, 0.0], [at - half, half, 0.0]].iter().map(|&p| mao_formats::model::Vertex { position: [p[1], p[0], p[2]], normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0], colour: mao_formats::model::Vertex::UNBAKED }).collect();
-            mao_formats::model::Part { name: String::new(), world: Mat4::IDENTITY.to_cols_array(), vertices, indices: vec![0, 2, 1, 0, 3, 2], material: mao_formats::model::Material { diffuse: colour, opacity: 1.0, two_sided: true, ..Default::default() } }
+            mao_formats::model::Part { name: String::new(), world: Mat4::IDENTITY.to_cols_array(), vertices, indices: vec![0, 2, 1, 0, 3, 2].into(), material: mao_formats::model::Material { diffuse: colour, opacity: 1.0, two_sided: true, ..Default::default() } }
         };
         let model = |shift: f32| Model { parts: vec![square(-8.0 + shift, 2.0, [1.0, 0.0, 0.0]), square(8.0 + shift, 2.0, [0.0, 0.0, 1.0])], ..Default::default() };
         let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm);
@@ -5130,7 +5130,7 @@ mod tests {
         let mut parts = Vec::new();
         let identity: [f32; 16] = Mat4::IDENTITY.to_cols_array();
         let mut add = |(vertices, indices): (Vec<mao_formats::model::Vertex>, Vec<u16>)| {
-            parts.push(mao_formats::model::Part { name: String::new(), world: identity, vertices, indices, material: mao_formats::model::Material { diffuse: [0.8, 0.8, 0.8], opacity: 1.0, ..Default::default() } });
+            parts.push(mao_formats::model::Part { name: String::new(), world: identity, vertices: vertices.into(), indices: indices.into(), material: mao_formats::model::Material { diffuse: [0.8, 0.8, 0.8], opacity: 1.0, ..Default::default() } });
         };
         add(quad([[-100.0, -100.0, 0.0], [100.0, -100.0, 0.0], [100.0, 100.0, 0.0], [-100.0, 100.0, 0.0]], [0.0, 0.0, 1.0]));
         let (a, b, h) = (-1.0f32, 1.0f32, 12.0f32);

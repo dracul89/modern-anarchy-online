@@ -386,10 +386,11 @@ impl App {
             let body = self
                 .casters
                 .iter()
-                .filter(|c| !c.points.is_empty() && c.points.len() == c.normals.len())
                 .map(|c| ((c.translation[0] - shot.to[0]).hypot(c.translation[1] - shot.to[1]), c))
                 .filter(|(d, _)| *d < 2.0)
                 .min_by(|a, b| a.0.total_cmp(&b.0))
+                // (one out of the view has none, and the next one's is not taken for it)
+                .filter(|(_, c)| !c.points.is_empty() && c.points.len() == c.normals.len())
                 .map(|(_, c)| crate::effects::Body { points: &c.points, normals: &c.normals });
             // (the hit made at its attach point on the target's posed body)
             let target = body_at(shot.to);
@@ -513,7 +514,6 @@ fn forward_motion(entry: &mut ([f32; 3], f32, crate::effects::Motion), feet: [f3
 fn posed_body(casters: &[crate::blobshadow::Caster], follow: [f32; 3], point: [f32; 3]) -> Option<crate::blobshadow::Caster> {
     casters
         .iter()
-        .filter(|c| !c.surface.positions.is_empty())
         .map(|c| ((c.translation[0] - point[0]).hypot(c.translation[1] - point[1]), c))
         .filter(|(d, _)| *d < 2.0)
         .min_by(|a, b| a.0.total_cmp(&b.0))
