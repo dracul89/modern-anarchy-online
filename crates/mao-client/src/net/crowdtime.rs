@@ -137,6 +137,44 @@ pub(super) fn run(game: &str, dumps: &str, counts: &[usize]) -> Result<(), Strin
         let (mut vertices, mut parts, mut seen) = (0, 0, 0.0);
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         let rounds = 60;
+        // (the crowd arriving, one more with every update, as many times a second as the game makes them: what the first
+        // sight of a character costs the update and then the window. `MAO_CROWD_AT_ONCE`: all with the first update)
+        let mut waiting: Vec<(u32, ([f32; 3], usize))> = w.entities.iter().filter(|e| *e.0 != 1).map(|(id, e)| (*id, *e)).collect();
+        w.entities.retain(|id, _| *id == 1);
+        let mut newcomers = super::newcomers::Newcomers::default();
+        let (mut costs, mut last_came, mut late) = (Vec::new(), Instant::now(), 0);
+        for tick in 0..count * 4 {
+            let began = Instant::now();
+            let coming = if std::env::var_os("MAO_CROWD_AT_ONCE").is_some() { waiting.len() } else { waiting.len().min(1) };
+            for (id, e) in waiting.drain(..coming) {
+                w.entities.insert(id, e);
+                last_came = began;
+            }
+            let (mut model, _, ranges) = overlay_model(&w, &BTreeMap::new(), &mut characters, &|id| id != 1, true, None);
+            let all = model.instances.len();
+            let built = began.elapsed();
+            newcomers.settle(&mut model, &ranges, &textures);
+            let settled = began.elapsed() - built;
+            let t = Instant::now();
+            renderer.reupload_overlay(&gpu, &mut scene, &model, &mut |k, i| textures.get_for_upload(k, i));
+            costs.push([ms(built), ms(settled), ms(t.elapsed())]);
+            // (as a frame does after each update: the staging memory of the writes comes back with it)
+            gpu.queue.submit([]);
+            let _ = gpu.device.poll(wgpu::PollType::Poll);
+            if model.instances.len() == all && waiting.is_empty() {
+                late = last_came.elapsed().as_millis();
+                costs.truncate(tick + 1);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(33).saturating_sub(began.elapsed()));
+        }
+        let of = |k: usize| {
+            let mut v: Vec<f64> = costs.iter().map(|a| a[k]).collect();
+            v.sort_by(f64::total_cmp);
+            let at = |q: f64| v[((v.len() - 1) as f64 * q) as usize];
+            format!("{:.1} / {:.1} / {:.1}", at(0.5), at(0.9), at(1.0))
+        };
+        println!("{count} arriving over {} updates, ms (middle / tenth worst / worst): made {}, textures {}, upload {}; the last shown {late} ms after it came", costs.len(), of(0), of(1), of(2));
         for round in 0..rounds + 10 {
             // (every other one walks)
             let now = Instant::now();

@@ -487,10 +487,15 @@ fn sway_of(frame: &[f32; 16], world: &[f32; 16], lo: Vec3, hi: Vec3) -> [f32; 4]
     [foot.x, foot.y, foot.z, (top - foot.z).max(0.2)]
 }
 
+/// Whether the texture's picture has a texel that is not wholly opaque.
+fn has_see_through(t: &Texture) -> bool {
+    let size = (t.width as usize * t.height as usize * 4).min(t.rgba.len());
+    t.rgba[..size].chunks_exact(4).any(|p| p[3] < 255)
+}
+
 /// Remembers whether a texture just decoded has a see-through pixel in its full-size image.
 fn note_see_through(seen: &std::sync::Mutex<std::collections::HashSet<(u32, u32)>>, key: (u32, u32), t: &Texture) {
-    let size = (t.width as usize * t.height as usize * 4).min(t.rgba.len());
-    if t.rgba[..size].chunks_exact(4).any(|p| p[3] < 255) {
+    if t.packed.as_ref().map_or_else(|| has_see_through(t), |p| p.see_through) {
         seen.lock().unwrap_or_else(|e| e.into_inner()).insert(key);
     }
 }
@@ -3115,12 +3120,23 @@ impl Renderer {
         let mut cache = self.textures.borrow_mut();
         let mut vertices: Vec<GpuVertex> = Vec::with_capacity((vertex_bytes / stride) as usize);
         let mut indices: Vec<u16> = Vec::with_capacity((index_bytes / 2) as usize);
+        // (the pictures handed over, up to 22 MB each: giving that back takes milliseconds, so a thread of its own does, below)
+        let mut uploaded: Vec<Texture> = Vec::new();
         let see_through = &self.see_through;
         let mut parts = Vec::with_capacity(draw_list.len());
         for (index, world) in draw_list {
             let part = &model.parts[index];
             let key = part.material.textures.first().copied();
-            let view = key.and_then(|(kind, instance)| cache.entry((kind, instance)).or_insert_with(|| texture(kind, instance).map(|t| { note_see_through(&self.see_through, (kind, instance), &t); upload_blocks(gpu, &t, self.compress_textures, false) })).clone());
+            let view = key.and_then(|(kind, instance)| {
+                let mut upload = || {
+                    let t = texture(kind, instance)?;
+                    note_see_through(&self.see_through, (kind, instance), &t);
+                    let view = upload_blocks(gpu, &t, self.compress_textures, false);
+                    uploaded.push(t);
+                    Some(view)
+                };
+                cache.entry((kind, instance)).or_insert_with(&mut upload).clone()
+            });
             let (base_vertex, first_index) = (vertices.len() as i32, indices.len() as u32);
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
             for v in &part.vertices {
@@ -3165,6 +3181,9 @@ impl Renderer {
                 drawn: Default::default(),
                 before: Default::default(),
             });
+        }
+        if uploaded.iter().map(|t| t.rgba.len()).sum::<usize>() > 1 << 20 {
+            std::thread::spawn(move || drop(uploaded));
         }
         // (a write's size is a multiple of four bytes: an odd count of indices is filled out)
         if indices.len() % 2 == 1 {
@@ -4677,7 +4696,7 @@ static PACKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// 0.2 s encoding its textures. Left as it is when uploads are not made in blocks, or the texture cannot be.
 pub fn pack(mut t: Texture) -> Texture {
     if t.packed.is_none() && PACKING.load(std::sync::atomic::Ordering::Relaxed) {
-        t.packed = block_levels(&t, false).map(|b| std::sync::Arc::new(mao_formats::texture::Packed { data: b.data, levels: b.levels, bc3: b.format == wgpu::TextureFormat::Bc3RgbaUnormSrgb }));
+        t.packed = block_levels(&t, false).map(|b| std::sync::Arc::new(mao_formats::texture::Packed { data: b.data, levels: b.levels, bc3: b.format == wgpu::TextureFormat::Bc3RgbaUnormSrgb, see_through: has_see_through(&t) }));
     }
     t
 }

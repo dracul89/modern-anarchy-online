@@ -18,6 +18,8 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - Places with many characters about run smoother. The client no longer builds the bodies of characters you cannot see,
   and it does less for the ones you can: with 100 players around, its work for each update of the picture is about a
   third of what it was.
+- Characters coming into sight no longer make the game stutter. Their textures are read in the background, and each
+  appears once its own are ready, a moment later; a whole crowd arriving at once appears a few at a time.
 
 ## 0.1.27 (2026-12-16)
 

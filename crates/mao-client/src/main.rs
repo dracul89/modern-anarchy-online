@@ -231,11 +231,32 @@ pub struct Textures {
     /// The textures handed to the renderer for an upload, which keeps every texture it was given: never decoded ahead again
     /// ([`Textures::prefetch_new`]).
     handed: Arc<std::sync::Mutex<std::collections::HashSet<(u32, u32)>>>,
+    /// The textures being decoded beside the game ([`Textures::decode_behind`]).
+    behind: Arc<std::sync::Mutex<Behind>>,
+}
+
+/// Where a texture is on its way to the graphics card ([`Textures::stage`]).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Stage {
+    /// The renderer was handed it.
+    There,
+    /// Decoded, with so many texels.
+    Ready(u64),
+    Missing,
+}
+
+/// What is decoded beside the game: the textures asked for and not decoded yet, the ones of them no thread has taken up,
+/// and how many threads are at it.
+#[derive(Default)]
+struct Behind {
+    asked: std::collections::HashSet<(u32, u32)>,
+    waiting: std::collections::VecDeque<(u32, u32)>,
+    threads: usize,
 }
 
 impl Textures {
     pub fn new(db: Arc<ResourceDatabase>) -> Self {
-        Textures { db, index: Default::default(), ready: Default::default(), handed: Default::default() }
+        Textures { db, index: Default::default(), ready: Default::default(), handed: Default::default(), behind: Default::default() }
     }
 
     /// The resource database the textures come from.
@@ -261,7 +282,7 @@ impl Textures {
 
     /// Another handle on the same database.
     pub fn clone_handle(&self) -> Textures {
-        Textures { db: self.db.clone(), index: self.index.clone(), ready: self.ready.clone(), handed: self.handed.clone() }
+        Textures { db: self.db.clone(), index: self.index.clone(), ready: self.ready.clone(), handed: self.handed.clone(), behind: self.behind.clone() }
     }
 
     /// Whether a texture has no see-through pixel (a missing one counts as opaque); looks at a prefetched copy before decoding again.
@@ -344,7 +365,7 @@ impl Textures {
 
     /// Decodes these textures with their mip levels, and their blocks for the card (`mao_render::pack`), on every core into
     /// the ready ones.
-    fn decode_ahead(&self, wanted: &[(u32, u32)]) {
+    pub fn decode_ahead(&self, wanted: &[(u32, u32)]) {
         if wanted.is_empty() {
             return;
         }
@@ -355,20 +376,75 @@ impl Textures {
                 scope.spawn(|| loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&(kind, instance)) = wanted.get(i) else { break };
-                    let t0 = std::time::Instant::now();
-                    let texture = self.get(kind, instance);
-                    let t1 = std::time::Instant::now();
-                    let texture = texture.map(Texture::with_mips);
-                    let t2 = std::time::Instant::now();
-                    let texture = texture.map(mao_render::pack);
-                    let t3 = std::time::Instant::now();
-                    DECODE_NS[0].fetch_add((t1 - t0).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
-                    DECODE_NS[1].fetch_add((t2 - t1).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
-                    DECODE_NS[2].fetch_add((t3 - t2).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+                    let texture = self.decode_whole(kind, instance);
                     self.ready.lock().unwrap_or_else(|e| e.into_inner()).insert((kind, instance), texture);
                 });
             }
         });
+    }
+
+    /// A texture with its mip levels and its blocks for the card.
+    fn decode_whole(&self, kind: u32, instance: u32) -> Option<Texture> {
+        let t0 = std::time::Instant::now();
+        let texture = self.get(kind, instance);
+        let t1 = std::time::Instant::now();
+        let texture = texture.map(Texture::with_mips);
+        let t2 = std::time::Instant::now();
+        let texture = texture.map(mao_render::pack);
+        let t3 = std::time::Instant::now();
+        for (total, spent) in DECODE_NS.iter().zip([t1 - t0, t2 - t1, t3 - t2]) {
+            total.fetch_add(spent.as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+        texture
+    }
+
+    /// Where a texture is on its way to the card.
+    pub fn stage(&self, key: (u32, u32)) -> Stage {
+        if self.handed.lock().unwrap_or_else(|e| e.into_inner()).contains(&key) {
+            return Stage::There;
+        }
+        let ready = self.ready.lock().unwrap_or_else(|e| e.into_inner());
+        ready.get(&key).map_or(Stage::Missing, |t| Stage::Ready(t.as_ref().map_or(0, |t| u64::from(t.width) * u64::from(t.height))))
+    }
+
+    /// Decodes textures beside the game, on a few threads of their own, into the ready ones; one asked for already is not
+    /// asked for again.
+    pub fn decode_behind(&self, wanted: &[(u32, u32)]) {
+        let threads = (std::thread::available_parallelism().map_or(2, |n| n.get()) / 4).clamp(1, 4);
+        let mut behind = self.behind.lock().unwrap_or_else(|e| e.into_inner());
+        for &key in wanted {
+            if behind.asked.insert(key) {
+                behind.waiting.push_back(key);
+            }
+        }
+        while behind.threads < threads.min(behind.waiting.len()) {
+            let textures = self.clone_handle();
+            let begun = std::thread::Builder::new().name("textures behind".into()).spawn(move || textures.work_behind());
+            if let Err(e) = begun {
+                eprintln!("no thread to decode textures: {e}");
+                break;
+            }
+            behind.threads += 1;
+        }
+    }
+
+    /// One of those threads: decodes what waits, until nothing does.
+    fn work_behind(&self) {
+        loop {
+            let key = {
+                let mut behind = self.behind.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(key) = behind.waiting.pop_front() else {
+                    behind.threads -= 1;
+                    return;
+                };
+                key
+            };
+            // (a texture whose decoding fails outright counts as one the game does not have: whoever wears it must not
+            // wait for it for ever)
+            let texture = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.decode_whole(key.0, key.1))).unwrap_or(None);
+            self.ready.lock().unwrap_or_else(|e| e.into_inner()).insert(key, texture);
+            self.behind.lock().unwrap_or_else(|e| e.into_inner()).asked.remove(&key);
+        }
     }
 
     pub fn get(&self, kind: u32, instance: u32) -> Option<Texture> {

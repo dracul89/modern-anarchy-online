@@ -68,6 +68,8 @@ pub struct Packed {
     pub data: Vec<u8>,
     pub levels: u32,
     pub bc3: bool,
+    /// Whether the picture has a texel that is not wholly opaque, looked up as the blocks were made.
+    pub see_through: bool,
 }
 
 impl Texture {

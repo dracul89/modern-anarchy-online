@@ -10584,3 +10584,24 @@ The graphics card takes 0.6 to 0.7 ms of it at any of these sizes, so skinning t
   asked. The mouse tries its line against the parts.
 - **A weapon's model is read once** (`template_stat`, net.rs), not from the game's files for every armed character in
   every update.
+
+### Characters coming into sight (2026-12-16)
+
+A newcomer's textures were decoded in the update that first showed it, so everyone, one's own character too, stood still
+meanwhile, and the window then uploaded all of them in one frame. Fifty players arriving, the worst milliseconds (the same
+tool prints a line for it; `MAO_CROWD_AT_ONCE=1` has them all come with one update):
+
+| | Update held up, before | now | Window's upload, before | now |
+|---|---|---|---|---|
+| The game's own heads | 18 | 0.2 | 11 | 3 |
+| Replaced heads, 2048 by 2048 (`MAO_MESH_REPLACE`) | 71 | 0.2 | 21 | 8 |
+
+- **Nobody is drawn before its textures are there** (`net/newcomers.rs`). They are decoded on up to four threads of their own
+  (`Textures::decode_behind`), and the update goes out without the newcomer until they are done. One already drawn is never
+  taken away: what it puts on is decoded at once, as before, and so is everything of one's own character and of a
+  playfield's characters behind the loading picture.
+- **So many at a time.** One update brings newcomers with two million texels of new textures between them, or one newcomer.
+  Fifty arriving with one update are all there after 0.3 s (0.9 s with the replaced heads).
+- **Less to do for the window:** whether a texture has a see-through texel is looked up where its blocks are made, and the
+  pictures' memory is given back on another thread.
+- A model without instances is drawn part by part, so an update with everyone held back has no parts either.

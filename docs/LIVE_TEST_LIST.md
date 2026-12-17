@@ -2339,3 +2339,9 @@ Checked offline only: the pass on the graphics card against its matrix (a test),
 - [ ] **2** `/setoption colour_filter deutan`, `/setoption colour_strength 60%`, `/setoption colour_filter off`; the search bar finds "Colour filter"
 - [ ] **2** Each edge setting (MSAA, TAA, FSR 3) and a drawing scale under 100% with a filter on
 - [ ] **3** A web page open in the game (the item store) with a filter on: the page itself is not filtered, the game around it is
+
+## Characters coming into sight (2026-12-16)
+
+- [ ] Walk or zone into a crowded place: no stutter as characters appear; each appears whole, a moment after its name at most
+- [ ] Someone in view changes clothes or weapon: they stay in sight while it changes
+- [ ] Leave a crowd and come back: everyone is there at once

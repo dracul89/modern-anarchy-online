@@ -172,6 +172,7 @@ impl Play {
             teleport_try: None,
             own_death: OwnDeath::default(),
             tag_heights: HashMap::new(),
+            newcomers: Default::default(),
             houses_drawn: false,
             backpack_logged: first_inventory.is_some(),
             chat_npc: None,
