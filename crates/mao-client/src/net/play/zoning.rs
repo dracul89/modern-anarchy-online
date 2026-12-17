@@ -97,6 +97,9 @@ impl Play {
         self.travel.following = None;
         self.travel.goto = None;
         self.teleport_try = None;
+        // (the server has declined an open shop's trade by then; its window never stays up in the next playfield)
+        self.end_shop();
+        self.state.bag_items.clear();
         self.current = playfield;
         self.state.playfield = playfield;
         self.state.last_move.clear_all();

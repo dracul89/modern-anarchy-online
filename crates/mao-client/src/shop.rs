@@ -93,7 +93,7 @@ pub enum Change {
     PartnerCredits(i64),
     /// Your side confirmed (action 3 naming you), or the partner's confirmed or accepted (3 or 1 naming them).
     Confirmed { ours: bool },
-    /// The trade was declined (action 2).
+    /// The trade was declined (action 2), or the shop was left: the window goes, whoever the trade was with.
     Declined,
 }
 
@@ -482,10 +482,12 @@ impl ShopWindow {
                 self.asking = self.confirmed.0 && self.confirmed.1;
             }
             Change::Declined => {
-                if self.partner.take().is_some() {
-                    self.open = false;
-                    self.asking = false;
-                }
+                self.partner = None;
+                self.open = false;
+                self.asking = false;
+                self.cash_due = None;
+                self.bought.clear();
+                self.sold.clear();
             }
         }
     }
@@ -896,6 +898,22 @@ mod tests {
         assert!(w.asking && w.partner_credits == 500);
         w.apply(Change::Complete);
         assert!(!w.open && w.partner.is_none() && !w.asking);
+    }
+
+    /// A shop stays open after a purchase (the server opens it anew) and closes with its trade's Decline, as when the
+    /// character leaves the playfield (the user's log of 2026-12-16).
+    #[test]
+    fn a_declined_shop_closes() {
+        let shop = || ShopState { shop: (0xc75b, 0x1333b714), name: "Basic".into(), stock: Vec::new(), buy_only: false };
+        let mut w = ShopWindow::default();
+        w.set(shop());
+        w.apply(Change::Bought(Row { item: [0xc75b, 0x1333b714, 0x6f, 1], name: "Backpack".into(), icon: None, count: 1, quality: 1, price: 1 }));
+        w.apply(Change::Complete);
+        assert!(w.open && w.bought.is_empty());
+        w.apply(Change::Declined);
+        assert!(!w.open);
+        w.set(shop());
+        assert!(w.open);
     }
 
     /// The user's log of 2026-11-23 (own character 0x630193db giving 549,977,999 credits to 0x4deb9279): Open, the

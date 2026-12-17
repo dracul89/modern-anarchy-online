@@ -20,8 +20,17 @@ impl Play {
                     let stock: Vec<crate::shop::Slot> = list.iter().map(|s| crate::shop::slot(&self.db, &icon, (int(s, "ItemLowId"), int(s, "ItemHighId"), int(s, "Quality")), self.trade.rates, literacy)).collect();
                     self.trade.rows = stock.iter().map(|s| crate::shop::Row { item: [0; 4], name: s.name.clone(), icon: s.icon.clone(), count: 1, quality: s.quality, price: s.price }).collect();
                     let name = table.map(|d| d.4.clone()).filter(|n| !n.is_empty()).or_else(|| self.state.vendor_names.get(&m.identity.1).cloned()).or_else(|| item.map(|i| i.name)).unwrap_or_default();
+                    self.trade.stock = stock.iter().map(|s| (s.low, s.high, s.quality)).collect();
+                    // (the same shop opened anew after a purchase is still left from where it was first opened)
+                    if self.trade.booth != Some(m.identity) || self.trade.opened_at.is_none() {
+                        self.trade.opened_at = Some(self.position);
+                    }
                     self.trade.booth = Some(m.identity);
+                    self.trade.begun = false;
                     self.trade.sold.clear();
+                    self.state.buying = Some(Vec::new());
+                    // (what is still to be told of the shop before is nothing to this one)
+                    self.pending.shop_changes.clear();
                     self.pending.shop = Some(crate::shop::ShopState { shop: m.identity, name, stock, buy_only: self.trade.rates.buy_only() });
                 }
             }
@@ -39,6 +48,7 @@ impl Play {
             let item = [word(0), word(1), word(2), word(3)];
             let naming = |who: u32| item[0] == n3::CHARACTER && item[1] == who;
             match m.data[5] {
+                0 if self.trade.booth == Some((item[0], item[1])) && m.identity.1 == self.own => self.trade.begun = true,
                 // (Open naming another character: a trade with a player, `N3Msg_TradeStart` or theirs)
                 0 if item[0] == n3::CHARACTER && item[1] != self.own && self.trade.booth.is_none() => {
                     self.trade.player = Some(item[1]);
@@ -61,6 +71,12 @@ impl Play {
                     self.trade.cash.end();
                     self.pending.shop_changes.push(crate::shop::Change::Declined);
                 }
+                // (a shop's trade ended by the server, as it does when the character leaves the playfield: the user's log
+                // of 2026-12-16 has it just before the teleport. Gamecode's Decline, FUN_10066be9, raises the trade's end
+                // whoever the trade is with, and the window goes. One's own Decline comes back here with no shop open.)
+                2 if self.trade.begun && m.identity.1 == self.own => {
+                    self.end_shop();
+                }
                 // (Complete, FUN_10066e17, once for each side: the client moves the credits itself, the
                 // character addressed losing its cash and its partner gaining it. The server sends no stat 61
                 // after a trade with a player. The window goes with the client's own.)
@@ -82,6 +98,9 @@ impl Play {
                     }
                 }
                 5 if item[0] == 0xc75b && item[2] == 0x6f => {
+                    if let (Some(buying), Some(bought)) = (self.state.buying.as_mut(), self.trade.stock.get(item[3] as usize)) {
+                        buying.push(*bought);
+                    }
                     if let Some(row) = self.trade.rows.get(item[3] as usize) {
                         self.pending.shop_changes.push(crate::shop::Change::Bought(crate::shop::Row { item, ..row.clone() }));
                     }
@@ -97,12 +116,20 @@ impl Play {
                     }
                 }
                 6 => {
+                    if item[0] == 0xc75b
+                        && item[2] == 0x6f
+                        && let (Some(buying), Some(back)) = (self.state.buying.as_mut(), self.trade.stock.get(item[3] as usize))
+                        && let Some(at) = buying.iter().position(|i| i == back)
+                    {
+                        buying.remove(at);
+                    }
                     if item[2] == 0x68 {
                         self.trade.sold.retain(|place| *place != item[3]);
                     }
                     self.pending.shop_changes.push(crate::shop::Change::Removed(item));
                 }
                 4 if self.trade.booth.is_some() => {
+                    self.state.buying = Some(Vec::new());
                     if !self.trade.sold.is_empty() {
                         self.state.worn.retain(|e| !self.trade.sold.contains(&e.slot));
                         self.state.inventory = Some(self.state.worn.clone());
@@ -118,18 +145,20 @@ impl Play {
 
     /// The shop's and the trade's windows: what they ask for.
     ///
-    /// A shop is not left by walking away from it: nothing in the original's client ends a vending machine's
-    /// trade by distance. `TradeView_c` has no slot on the character's place, a `VendingMachine_t` runs the
-    /// plain dynel's frame function, and Gamecode's range test FUN_1005a1e7 is asked for a player's trade as
-    /// it starts, a use, a combine, the mission booth and terminal, chests and the spell-opened windows, never
-    /// for an open shop. The trade ends by its Decline, by Escape, or by the server.
+    /// A shop walked away from is left: its trade declined and its window closed, [`SHOP_REACH`] from where it was
+    /// opened. This client's own rule, which the user wants (2026-12-16); the original's has none (`CLIENT_UI.md`, INV-001):
+    /// there the trade ends by its Decline, by Escape, or by the server.
     pub(super) fn shop_commands(&mut self) {
+        if self.trade.out_of_reach(self.position) {
+            let _ = self.connection.send(&n3::trade_decline(self.own));
+            self.end_shop();
+        }
         while let Ok(command) = self.from_window.shop.try_recv() {
             match command {
                 crate::shop::ShopCommand::Close => {
                     let _ = self.connection.send(&n3::trade_decline(self.own));
-                    self.trade.booth = None;
-                    self.trade.sold.clear();
+                    self.trade.leave_shop();
+                    self.state.buying = None;
                     self.trade.player = None;
                     self.trade.cash.end();
                 }
@@ -168,6 +197,15 @@ impl Play {
                 self.uses += 1;
                 let _ = self.connection.send(&n3::use_object(self.own, self.uses, booth));
             }
+        }
+    }
+
+    /// The open shop's trade is over, with its window: walked away from, or left behind with the playfield.
+    pub(super) fn end_shop(&mut self) {
+        if self.trade.booth.is_some() {
+            self.trade.leave_shop();
+            self.state.buying = None;
+            self.pending.shop_changes.push(crate::shop::Change::Declined);
         }
     }
 

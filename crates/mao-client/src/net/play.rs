@@ -384,16 +384,41 @@ struct Missions {
 /// The shop or the trade that is open.
 struct Trade {
     booth: Option<(u32, u32)>,
+    /// The server's `Open` for that shop has come: a Decline after it is this shop's, not the last one's.
+    begun: bool,
+    /// Where the character stood when the shop was opened: it is left [`SHOP_REACH`] from there.
+    opened_at: Option<[f32; 3]>,
     /// The backpack places put into the open shop's trade: gone from the backpack when the trade completes. The server
     /// says nothing more of them: a sale's log has `AddItem` for each place, then `Complete`, then the shop opened anew.
     sold: Vec<u32>,
     rates: crate::shop::Rates,
     rows: Vec<crate::shop::Row>,
+    /// The stock's items (low id, high id, quality).
+    stock: Vec<(u32, u32, u32)>,
     /// After a trade completes the server wants the booth used again (as the original does) for the next one.
     reuse: Option<Instant>,
     /// The player a trade is open with, and each side's credits in it: kept until both sides' Complete has come.
     player: Option<u32>,
     cash: crate::shop::PlayerCash,
+}
+
+/// How far (over the ground) the character goes from where it opened a shop before the shop is left, in metres.
+const SHOP_REACH: f32 = 8.0;
+
+impl Trade {
+    /// The shop is over: what was kept for it goes.
+    fn leave_shop(&mut self) {
+        self.booth = None;
+        self.begun = false;
+        self.opened_at = None;
+        self.sold.clear();
+        self.reuse = None;
+    }
+
+    /// The character at `position` has walked away from the open shop.
+    fn out_of_reach(&self, position: [f32; 3]) -> bool {
+        self.booth.is_some() && self.opened_at.is_some_and(|at| (at[0] - position[0]).hypot(at[2] - position[2]) > SHOP_REACH)
+    }
 }
 
 /// The bag and bank rules (`bagrules.rs`, `bankrules.rs`).
@@ -569,4 +594,20 @@ fn ground_offset(terrain: &Option<Arc<mao_formats::terrain::Terrain>>, p: [f32; 
     let g = ground(terrain, p);
     let wet = crate::liquid::current().and_then(|l| l.at(p)).is_some_and(|l| p[1] < l.height + SWIM_ABOVE && l.height - g > SWIM_DEPTH);
     if wet { 0.0 } else { p[1] - g }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A shop is left eight metres from where it was opened, whatever the height, and nothing is left without one.
+    #[test]
+    fn a_shop_is_left_by_walking_away() {
+        let mut t = Trade { booth: Some((0xc75b, 1)), begun: true, opened_at: Some([100.0, 6.0, 50.0]), sold: vec![0x40], rates: crate::shop::Rates { buy: 0, sell: 0, kind: 0 }, rows: Vec::new(), stock: Vec::new(), reuse: Some(Instant::now()), player: None, cash: crate::shop::PlayerCash::default() };
+        assert!(!t.out_of_reach([100.0, 6.0, 50.0]) && !t.out_of_reach([105.0, 40.0, 55.0]));
+        assert!(t.out_of_reach([106.0, 6.0, 56.0]));
+        t.leave_shop();
+        assert!(!t.out_of_reach([900.0, 6.0, 900.0]));
+        assert!(t.booth.is_none() && !t.begun && t.sold.is_empty() && t.reuse.is_none());
+    }
 }

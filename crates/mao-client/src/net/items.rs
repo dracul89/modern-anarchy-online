@@ -153,6 +153,8 @@ impl World {
                         self.loots.retain(|l| l.identity != identity);
                         self.loot_changed = true;
                     }
+                } else if identity.0 == crate::loot::BAG && entries.is_empty() && self.bought_bag(identity) {
+                    // (in the inventory now; the original opens no window for it)
                 } else if entries.is_empty() && identity.0 != 0xc76a && identity.0 != 0xc749 {
                     if self.loots.iter().any(|l| l.identity == identity) {
                         self.loots.retain(|l| l.identity != identity);
@@ -171,6 +173,31 @@ impl World {
                 }
             }
         }
+    }
+
+    /// A backpack bought in the open shop: the server sends no `AddTemplate` for it, only the new container's list with
+    /// nothing in it, between the purchase's echo and its Complete (the user's log of 2026-12-16: it was taken for a
+    /// chest in the world, and the bag stayed unseen until the next zoning). It goes into the first free place of the
+    /// inventory, as the server has it. Which item it is: the backpack's own announcement says, or the purchase when
+    /// only one kind of item is left to come. `false` when it is no bought backpack.
+    fn bought_bag(&mut self, identity: (u32, u32)) -> bool {
+        let Some(left) = self.buying.as_mut() else { return false };
+        if self.loots.iter().any(|l| l.identity == identity || l.entries.iter().any(|e| e.container == identity)) {
+            return false;
+        }
+        let only = left.first().copied().filter(|first| left.iter().all(|i| i == first));
+        let Some((low_id, high_id, quality)) = self.bag_items.get(&identity.1).copied().or(only) else { return false };
+        if let Some(at) = left.iter().position(|i| *i == (low_id, high_id, quality)) {
+            left.remove(at);
+        }
+        // (announced as on its way in, it waits in the overflow: `backpack_announced`)
+        if self.overflow.iter().any(|e| e.container == identity) {
+            self.overflow.retain(|e| e.container != identity);
+            self.overflow_changed();
+        }
+        let place = self.add_to_backpack(inventory::Entry { slot: 0, flags: 0, count: 1, container: identity, low_id, high_id, quality, extra: 0 });
+        eprintln!("items: a bought backpack {:x} at place {place:x?}", identity.1);
+        true
     }
 
     /// The bank (`BankIIR_t`, the server's `Bank` message after a bank terminal's use): its items, shown as GUI.dll shows the
@@ -208,6 +235,11 @@ impl World {
                 let int = |f: &str| p.value.get(f).and_then(mao_net::schema::Value::as_int).unwrap_or(0) as u32;
                 if m.kind == ADD_TEMPLATE {
                     let entry = inventory::Entry { slot: 0, flags: 0, count: int("Count").max(1) as u16, container: (0, 0), low_id: int("LowId"), high_id: int("HighId"), quality: int("Quality"), extra: 0 };
+                    if let Some(left) = self.buying.as_mut()
+                        && let Some(at) = left.iter().position(|i| *i == (entry.low_id, entry.high_id, entry.quality))
+                    {
+                        left.remove(at);
+                    }
                     let place = self.add_to_backpack(entry);
                     self.arrivals.extend(place);
                 } else {
@@ -278,6 +310,9 @@ impl World {
     /// item after it was used, worn and moved one place off until the next login.
     fn backpack_announced(&mut self, m: &Message) {
         if m.kind == BACKPACK_ANNOUNCE && m.identity.0 == inventory::BAG {
+            if let Some(item) = backpack_told(&m.data, self.own) {
+                self.bag_items.insert(m.identity.1, item);
+            }
             let known = self.worn.iter().chain(&self.overflow).any(|e| e.container == m.identity);
             if let Some((low_id, high_id, quality)) = backpack_given(&m.data, self.own).filter(|_| !known) {
                 let slot = (0..).find(|s| !self.overflow.iter().any(|e| e.slot == *s)).unwrap_or(0);
