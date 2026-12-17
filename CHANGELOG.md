@@ -4,7 +4,10 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.28 (2026-12-16)
+
+Smoother play where many characters are about, and fixes to shops: what you buy shows at once, and the shop's window
+closes when you leave.
 
 ### Shops
 
