@@ -4,7 +4,10 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.27 (2026-12-16)
+
+A colour filter for colour-blind players, and fixes to a crash while walking along a wall and to what the client says
+when its connection fails.
 
 ### A colour filter for colour-blind players
 
@@ -23,9 +26,12 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ### Fixes
 
+- Walking along a wall that runs almost exactly the way you walk could end the connection to the server and put you
+  back at the character screen. It no longer does.
 - When the part of the client that talks to the game server failed, the game went back to the character screen as if
   the character had logged out, and only `crash.log` said otherwise. The client now says that it ran into an error,
   and what it was, before the character screen comes back.
+- An error in one part of the client no longer brings down the parts that share its data.
 
 ## 0.1.26 (2026-12-14)
 
