@@ -615,6 +615,11 @@ struct World {
     /// The takes into the inventory sent and not yet answered (when each was sent): each holds one of the backpack's
     /// free places ([`World::hold_place`]).
     places_held: Vec<Instant>,
+    /// With a shop open, the items put into the purchase and not yet come (low id, high id, quality): a bought backpack
+    /// comes only as a container with nothing in it, [`World::bought_bag`].
+    buying: Option<Vec<(u32, u32, u32)>>,
+    /// The items one's own backpacks are, as their announcements say, by the container's number.
+    bag_items: std::collections::HashMap<u32, (u32, u32, u32)>,
     worn: Vec<inventory::Entry>,
     /// The backpack places of items that came new (given by the server, taken from a corpse or a chest, out of the
     /// overflow, or new in a full list of the inventory), for the bag rules (`bagrules.rs`) to put away. Not the items the
@@ -1027,8 +1032,13 @@ const BACKPACK_ANNOUNCE: u32 = 0x465a5d73;
 /// two words, a word, and pairs of a stat and its value: 23 and 702 the low template, 703 the high one, 701 the
 /// quality.
 fn backpack_given(data: &[u8], own: u32) -> Option<(u32, u32, u32)> {
+    backpack_told(data, own).filter(|_| data.get(25..27) == Some(&[0x71, 0x6f]))
+}
+
+/// A backpack of `own`'s, wherever it is: the item it is (low id, high id, quality).
+fn backpack_told(data: &[u8], own: u32) -> Option<(u32, u32, u32)> {
     let word = |at: usize| data.get(at..at + 4).map(|w| u32::from_be_bytes(w.try_into().unwrap()));
-    if (word(5)?, word(9)?) != (0xc350, own) || data.get(25..27)? != [0x71, 0x6f] {
+    if (word(5)?, word(9)?) != (0xc350, own) {
         return None;
     }
     let stat = |wanted: u32| (39..data.len().saturating_sub(7)).step_by(8).find(|&at| word(at) == Some(wanted)).and_then(|at| word(at + 4));
@@ -9167,6 +9177,49 @@ mod door_tests {
         w.add(&join((0x6b, 0x71 << 16 | 2), (0x6b, 0x71 << 16 | 1)).frame(1));
         assert!(w.bags_changed);
         assert_eq!(w.bags[&bag].entries.iter().map(|e| (e.slot, e.count)).collect::<Vec<_>>(), [(0, 7), (2, 8)]);
+    }
+
+    /// The user's log of 2026-12-16, a backpack bought in the basic shop: between the purchase's echo and its Complete the
+    /// server sends no `AddTemplate`, only the new container's list with nothing in it. It takes the first free place, as
+    /// the server had it (0x4f and, for the next one, 0x57). An ordinary item still comes by its `AddTemplate`.
+    #[test]
+    fn a_bought_backpack_comes_into_the_inventory() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let own = 0x4bc80;
+        let bag = (0x183e6, 0x183e6, 1);
+        let entry = |slot: u32| inventory::Entry { slot, flags: 0, count: 1, container: (0, 0), low_id: 1, high_id: 1, quality: 1, extra: 0 };
+        let full = || (0x40..0x5e).filter(|s| ![0x4f, 0x57, 0x58].contains(s)).map(entry).collect::<Vec<_>>();
+        let list = |id: u32| Message { kind: INVENTORY_UPDATE, identity: (0xc350, own), data: hex(&format!("010000001500000003000003f10000c749{id:08x}0000007000000000")) }.frame(1);
+        let bags = |w: &World| w.worn.iter().filter(|e| e.is_bag()).map(|e| (e.slot, e.container.1, (e.low_id, e.high_id, e.quality))).collect::<Vec<_>>();
+        let mut w = World { own, worn: full(), ..World::default() };
+        // (no shop open: an empty chest in the world, which opens its window and gives nothing)
+        w.add(&list(0xbbf361e));
+        assert!(bags(&w).is_empty() && w.inventory.is_none() && w.loots.len() == 1);
+        w.loots.clear();
+        w.buying = Some(vec![bag]);
+        w.add(&list(0xbc70d0e));
+        assert_eq!(bags(&w), [(0x4f, 0xbc70d0e, bag)]);
+        assert!(w.inventory.is_some() && w.loots.is_empty() && w.bags.is_empty());
+        assert_eq!(w.buying, Some(vec![]));
+        // (the same list again, as a use of the bag sends it: its window, and no second bag)
+        w.add(&list(0xbc70d0e));
+        assert!(bags(&w).len() == 1 && w.bags.contains_key(&(0xc749, 0xbc70d0e)));
+        // (bought with an ordinary item, the item's `AddTemplate` first: each in the place the server gives it)
+        w.buying = Some(vec![bag, (0x15702, 0x15702, 1)]);
+        w.add(&Message { kind: ADD_TEMPLATE, identity: (0xc350, own), data: hex("0000015702000157020000000100000001") }.frame(1));
+        w.add(&list(0xbc70d0f));
+        assert_eq!(w.worn.iter().find(|e| e.low_id == 0x15702).map(|e| e.slot), Some(0x57));
+        assert_eq!(bags(&w)[1], (0x58, 0xbc70d0f, bag));
+        // (two kinds still to come: which one it is the backpack's announcement says; without one nothing is guessed)
+        let told = "000000000b0000c3500004bc800020da15000f424f00000000716f00001b9700000000040000010000001700048811000002bd00000001000002be00048811000002bf000488110000019c00000001000000000000000200000032000003f100000003";
+        let mut w = World { own, worn: full(), buying: Some(vec![bag, (0x48811, 0x48811, 1)]), ..World::default() };
+        w.add(&list(0xbc70d10));
+        assert!(bags(&w).is_empty());
+        w.add(&Message { kind: BACKPACK_ANNOUNCE, identity: (0xc749, 0xbc70d11), data: hex(told) }.frame(1));
+        w.add(&list(0xbc70d11));
+        assert_eq!(bags(&w), [(0x4f, 0xbc70d11, (0x48811, 0x48811, 1))]);
+        assert!(w.overflow.is_empty());
+        assert_eq!(w.buying, Some(vec![bag]));
     }
 
     /// The Arete Landing capture's first arrival of a new character: between the items named into the overflow the

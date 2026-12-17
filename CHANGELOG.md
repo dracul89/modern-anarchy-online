@@ -4,6 +4,15 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Shops
+
+- A backpack bought in a shop is in the inventory at once. It used to stay unseen until the next zoning, and an empty
+  container window opened in its place.
+- A shop's window closes when you leave the playfield, and when you walk more than 8 metres away from where you opened
+  it.
+
 ## 0.1.27 (2026-12-16)
 
 A colour filter for colour-blind players, and fixes to a crash while walking along a wall and to what the client says

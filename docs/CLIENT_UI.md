@@ -6723,6 +6723,8 @@ Tests: `shop`'s `one_click_on_a_row_acts`, `invwindows`' click table.
 
 ### A shop stays open when the character walks away (INV-001)
 
+(Changed on 2026-12-16 at the user's wish: see "A shop's window goes with the shop" at the end.)
+
 The client's own rule (the trade declined and the window closed 8 m from where the shop was opened) is gone:
 nothing in the original ends a vending machine's trade by distance. `TradeView_c` has no slot on the character's
 place and its one timer is the credits field's; a `VendingMachine_t` (and a `PlayerShop_t`) runs the plain
@@ -10530,3 +10532,27 @@ places in `mao-client`, `mao-render` and `mao-formats` (the windows' lists, plac
 column, the chat's groups, the textures decoded ahead, the database's reader, which seeks to a place of its own before
 every read). New code should take its locks that way. The patcher's database file (`mao-install`, `ctree/file.rs`)
 keeps `unwrap`: it writes the game's files, and a write broken off halfway must not be gone on with.
+
+## A shop's window goes with the shop, and a bought backpack shows (2026-12-16)
+
+The user, after playing: "shops don't update inventory after purchase, zoning does not close shop window", "nor does
+distance". All three are older than the play loop's split. Read from the game's log of that session.
+
+* **A bought backpack.** What an ordinary purchase brings comes by `AddTemplate`. For a backpack the log has no
+  `AddTemplate` (nor a `ContainerAddItem`): between the purchase's echo and the trade's Complete comes an
+  `InventoryUpdate` addressed as the character with the new container's identity (`0xc749`), no items and the handle
+  0x70. The client took it for an empty chest in the world. With a shop open and something bought still to come it is now
+  the bought backpack (`World::bought_bag`), put into the first free place. The log bears the place out: free were 0x4f,
+  0x57 and 0x58, and the two bags bought were used later at 0x4f and 0x57. The item's template is taken from the
+  backpack's own announcement (`465a5d73`, which the message log leaves out as bulk) or, without one, from the purchase
+  when only one kind of item is left to come.
+* **Zoning.** The server ends an open shop's trade itself as the character leaves: `Trade` action 2 just before the
+  teleport. The client took a Decline only in a trade with a player. Gamecode's Decline (FUN_10066be9) raises the
+  trade's end (the interface signal +0xe4) whoever the trade is with, and so does the client now (`Play::end_shop`). A
+  Decline counts only after the shop's own Open, so one's own Decline of the shop before, echoed late, closes nothing.
+  Entering another playfield ends it too, should no Decline come.
+* **Walking away.** The original's client has no such rule (INV-001 above) and no capture shows the server ending a shop
+  for it. The user wants it: 8 m over the ground from where the shop was first opened, the trade is declined and the
+  window closes. A purchase, after which the shop is opened anew, does not move that place.
+
+Tests: `a_bought_backpack_comes_into_the_inventory`, `a_shop_is_left_by_walking_away`, `a_declined_shop_closes`.
