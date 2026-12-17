@@ -126,6 +126,8 @@ pub(super) struct Play {
     own_death: OwnDeath,
     /// The heights the name tags stand over, kept steady: `nametag::steady_height`.
     tag_heights: HashMap<u32, f32>,
+    /// Who has been drawn, and who still waits for its textures.
+    newcomers: super::newcomers::Newcomers,
     /// Whether the scene the viewer has, or is about to get, holds a city's houses.
     houses_drawn: bool,
     backpack_logged: bool,

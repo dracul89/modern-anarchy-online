@@ -16,13 +16,21 @@ impl Play {
         let reach = keys.char_distance;
         // (by the distance in all three directions, as `n3VisualDynel_t::Run` measures it, N3.dll 0x100199c0)
         let near = |id: u32| reach <= 0.0 || self.state.entities.get(&id).is_none_or(|e| ((e.0[0] - self.position[0]).powi(2) + (e.0[1] - self.position[1]).powi(2) + (e.0[2] - self.position[2]).powi(2)).sqrt() <= reach);
-        let (model, mut casters, character_parts) = overlay_model(&self.state, &self.state.props, &mut self.characters, &|id| id != self.own && near(id), true, keys.view.as_ref());
+        let (mut model, mut casters, character_parts) = overlay_model(&self.state, &self.state.props, &mut self.characters, &|id| id != self.own && near(id), true, keys.view.as_ref());
         let (own_model, own_casters, _) = overlay_model(&self.state, &self.state.props, &mut self.characters, &|id| id == self.own, false, None);
         self.shown_for = keys.view;
-        // (the textures of characters that came into sight are decoded here, on every core, not on the window's
-        // thread during the upload: `Textures::prefetch_new`)
+        // (a character that came into sight is drawn when its textures are decoded, beside the game: `newcomers`. What one
+        // already drawn puts on is decoded here, on every core, as is everything of one's own character and of the
+        // characters of a playfield just entered, behind the loading picture)
         let decoding = Instant::now();
-        let decoded = self.textures.prefetch_new(&model) + self.textures.prefetch_new(&own_model);
+        self.newcomers.keep(|id| self.state.entities.contains_key(&id) || self.state.remains.contains_key(&id));
+        let mut decoded = self.textures.prefetch_new(&own_model);
+        if self.pending.scene.is_some() {
+            self.newcomers.all_drawn(&character_parts);
+            decoded += self.textures.prefetch_new(&model);
+        } else {
+            decoded += self.newcomers.settle(&mut model, &character_parts, &self.textures);
+        }
         if decoded > 0 {
             crate::prof::add("net-decode-ahead", decoding.elapsed());
         }

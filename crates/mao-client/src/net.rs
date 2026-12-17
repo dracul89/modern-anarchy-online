@@ -30,6 +30,7 @@ mod fight;
 mod items;
 mod land;
 mod nanos;
+mod newcomers;
 mod orders;
 mod organizations;
 mod people;
