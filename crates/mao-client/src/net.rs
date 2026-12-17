@@ -19,6 +19,7 @@ use mao_formats::resource::ResourceDatabase;
 use std::sync::Arc;
 
 // `World::add`'s messages, by what they tell of
+mod crowdtime;
 mod arrival;
 mod battlestation;
 mod character_actions;
@@ -850,27 +851,24 @@ pub(crate) fn lock_skills(kind: u32, template: u32) -> Vec<u32> {
     skills
 }
 
-/// A stat of an item template.
+/// A stat of an item template, kept once read: what hangs on a weapon's hand is asked for every armed character with each
+/// update, and the pointer asks the `Can` of every table dynel.
 fn template_stat(template: u32, stat: u32) -> Option<i64> {
-    let data = ITEM_DB.get()?.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: template }).ok().flatten()?;
-    mao_formats::item::Item::parse(&data)?.stat(stat).map(|v| v as i64)
+    static KEPT: std::sync::Mutex<BTreeMap<(u32, u32), Option<i64>>> = std::sync::Mutex::new(BTreeMap::new());
+    // (nothing is kept before the database is there: a test, the first moments)
+    let db = ITEM_DB.get()?;
+    if let Some(&value) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).get(&(template, stat)) {
+        return value;
+    }
+    let data = db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: template }).ok().flatten();
+    let value = data.and_then(|d| mao_formats::item::Item::parse(&d)?.stat(stat)).map(|v| v as i64);
+    KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert((template, stat), value);
+    value
 }
 
-/// An item template's `Can` stat (30), kept once read (the pointer asks it of every table dynel with each update).
+/// An item template's `Can` stat (30).
 fn template_can(template: u32) -> Option<i64> {
-    static KEPT: std::sync::Mutex<BTreeMap<u32, Option<i64>>> = std::sync::Mutex::new(BTreeMap::new());
-    if template == 0 {
-        return None;
-    }
-    if let Some(&can) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).get(&template) {
-        return can;
-    }
-    let can = template_stat(template, 30);
-    // (not kept before the database is there: a test, the first moments)
-    if ITEM_DB.get().is_some() {
-        KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert(template, can);
-    }
-    can
+    (template != 0).then(|| template_stat(template, 30)).flatten()
 }
 
 /// The kinds of weapon an item template is ([`mao_formats::item::weapon_flags`]), kept once read.
@@ -4259,7 +4257,7 @@ fn floor_part(x: f32, z: f32, height: f32) -> Part {
     let vertices = corners.iter().map(|(dx, dz)| Vertex { position: [x + dx, height, z + dz], normal: [0.0, 1.0, 0.0], uv: [0.0, 0.0], colour: Vertex::UNBAKED }).collect();
     let colour = [0.42, 0.40, 0.38];
     let material = Material { name: "floor".into(), diffuse: colour, specular: [0.0; 3], ambient: colour, emissive: [0.0; 3], opacity: 1.0, textures: Vec::new(), ignore_alpha: false, alpha_lights: false, foliage: false, two_sided: true, ..Default::default() };
-    Part { name: "floor".into(), world: model::IDENTITY, vertices, indices: vec![0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2], material }
+    Part { name: "floor".into(), world: model::IDENTITY, vertices, indices: vec![0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2].into(), material }
 }
 
 /// A box of 0.6 x 1.8 x 0.6 standing on the origin (Y-up), in `colour`.
@@ -4284,7 +4282,7 @@ fn marker(colour: [f32; 3]) -> Part {
         indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
     }
     let material = Material { name: "marker".into(), diffuse: colour, specular: [0.0; 3], ambient: colour, emissive: [0.0; 3], opacity: 1.0, textures: Vec::new(), ignore_alpha: false, alpha_lights: false, foliage: false, two_sided: true, ..Default::default() };
-    Part { name: "marker".into(), world: model::IDENTITY, vertices, indices, material }
+    Part { name: "marker".into(), world: model::IDENTITY, vertices: vertices.into(), indices: indices.into(), material }
 }
 
 /// A small box on the front (+z) of a marker, to show which way it faces.
@@ -4388,7 +4386,15 @@ struct Characters {
     /// How many of each character's last parts are its CAT mesh's (the body, before the head and the worn meshes hung on
     /// it): the box the mouse meets it by is theirs alone (`blobshadow::Caster::new`).
     cat_parts: std::collections::HashMap<u32, usize>,
+    /// Whether the body drawn next is out of the view: it is animated and its attractors are placed, and no part is made
+    /// of it (`sight.rs`); set for each character before it is drawn ([`Characters::looked_at`]).
+    unseen: bool,
+    /// Each character's last drawn body: what it was made of ([`Drawn`]), its size and the box the mouse meets it by.
+    shapes: std::collections::HashMap<u32, (Drawn, crate::blobshadow::Size, crate::blobshadow::Body)>,
 }
+
+/// What a character is drawn as: its template (0: a player's body) and its scale, as bits.
+type Drawn = (u32, u32);
 
 /// An NPC template and its CAT mesh and head (the creature or the vehicle body a character is drawn as).
 /// The events of the notes a stack's last run went past (FUN_1003c248: each animation's notes from FUN_1003c0b7's first to last,
@@ -5008,7 +5014,14 @@ impl Characters {
         let head_meshes = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).map(|(_, _, instance)| instance).collect();
         let head_races = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).map(|(_, name, instance)| (instance, crate::bareskin::race_of_head(name))).collect();
         let head_bodies = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).filter_map(|(_, name, instance)| Some((instance, crate::bareskin::body_of_head(name)?))).collect();
-        Ok(Characters { head_meshes, head_races, head_bodies, creature_body: None, build: 1, robe: 0, backwards: false, crawling: false, db, index, anims: Default::default(), ids: Default::default(), prop_picks: Default::default(), bodies: Default::default(), creatures: Default::default(), lying: Default::default(), mesh_templates: None, creature_anims: Default::default(), motions: Default::default(), segment: 0, stacks: Default::default(), anims_by_id: Default::default(), notes: Vec::new(), movement_keys: Default::default(), movement_handles: Default::default(), socials_started: Default::default(), social_loops: Default::default(), social_looping: false, swings_started: Default::default(), drawn: Default::default(), wielded: Default::default(), props: Default::default(), statics: Default::default(), vehicles: Default::default(), frames: Default::default(), cat_parts: Default::default(), creature_fight: Default::default(), creature_fought: Default::default(), creature_last: Default::default() })
+        Ok(Characters { head_meshes, head_races, head_bodies, creature_body: None, build: 1, robe: 0, backwards: false, crawling: false, db, index, anims: Default::default(), ids: Default::default(), prop_picks: Default::default(), bodies: Default::default(), creatures: Default::default(), lying: Default::default(), mesh_templates: None, creature_anims: Default::default(), motions: Default::default(), segment: 0, stacks: Default::default(), anims_by_id: Default::default(), notes: Vec::new(), movement_keys: Default::default(), movement_handles: Default::default(), socials_started: Default::default(), social_loops: Default::default(), social_looping: false, swings_started: Default::default(), drawn: Default::default(), wielded: Default::default(), props: Default::default(), statics: Default::default(), vehicles: Default::default(), frames: Default::default(), cat_parts: Default::default(), unseen: false, shapes: Default::default(), creature_fight: Default::default(), creature_fought: Default::default(), creature_last: Default::default() })
+    }
+
+    /// Whether a character standing at `position` (the server's frame) is to be made in full: it is in the view, or it has
+    /// not been drawn as this yet, so that its textures are read when it arrives and its size is known.
+    fn looked_at(&mut self, id: u32, drawn: Drawn, position: [f32; 3], view: Option<&crate::sight::View>) {
+        let shape = self.shapes.get(&id).filter(|s| s.0 == drawn);
+        self.unseen = matches!((view, shape), (Some(view), Some((_, size, _))) if !view.sees([position[0], position[2], position[1]], size.height.max(size.top).max(size.reach) + 1.0));
     }
 
     /// A machine's or door's model as the mouse meets it at a moment of its animation: every part where the animation
@@ -5282,6 +5295,11 @@ impl Characters {
         let anims = &self.anims_by_id;
         self.notes.extend(fired_notes(stack, anims).into_iter().map(|e| (id, e, Some(template))));
         let bones = stack.pose(mesh, &|a| anims.get(&a).map(|(anim, _)| anim.as_ref()));
+        // (the attractors, then the bones the effects' locators 1000–1018 name: FUN_10105e6d)
+        self.frames.insert(id, mesh.attractor_frames(&bones).into_iter().chain(mesh.bone_frames(&bones)).chain([crate::effects::torso_frame(mesh)]).collect());
+        if self.unseen {
+            return Some(Vec::new());
+        }
         let mut parts = mesh.skinned_model(&bones, 0xf6954).parts;
         if let Some((d, age)) = deform {
             crate::effects::deform_parts(&mut parts, d, age);
@@ -5317,8 +5335,6 @@ impl Characters {
         for p in &mut parts {
             p.world = model::IDENTITY;
         }
-        // (the attractors, then the bones the effects' locators 1000–1018 name: FUN_10105e6d)
-        self.frames.insert(id, mesh.attractor_frames(&bones).into_iter().chain(mesh.bone_frames(&bones)).chain([crate::effects::torso_frame(mesh)]).collect());
         Some(parts)
     }
 
@@ -5415,6 +5431,14 @@ impl Characters {
         let anims = &self.anims_by_id;
         self.notes.extend(fired_notes(stack, anims).into_iter().map(|e| (id, e, Some(template))));
         let bones = stack.pose(mesh, &|a| anims.get(&a).map(|(anim, _)| anim.as_ref()));
+        let k = (scale / 100.0).max(0.01);
+        let mut world = model::IDENTITY;
+        (world[0], world[5], world[10]) = (k, k, k);
+        let frames = mesh.attractor_frames(&bones).into_iter().chain(mesh.bone_frames(&bones)).chain([crate::effects::torso_frame(mesh)]).map(|(name, m)| (name, model::multiply(&m, &world))).collect();
+        self.frames.insert(id, frames);
+        if self.unseen {
+            return Some(Vec::new());
+        }
         let mut parts = mesh.skinned_model(&bones, 0xf6954).parts;
         if let Some((d, age)) = deform {
             crate::effects::deform_parts(&mut parts, d, age);
@@ -5433,14 +5457,9 @@ impl Characters {
             parts.extend(mesh.attach(&bones, attractor, head));
         }
         parts.extend(wear(&db, &mut self.statics, mesh, &bones, gear));
-        let k = (scale / 100.0).max(0.01);
-        let mut world = model::IDENTITY;
-        (world[0], world[5], world[10]) = (k, k, k);
         for p in &mut parts {
             p.world = world;
         }
-        let frames = mesh.attractor_frames(&bones).into_iter().chain(mesh.bone_frames(&bones)).chain([crate::effects::torso_frame(mesh)]).map(|(name, m)| (name, model::multiply(&m, &world))).collect();
-        self.frames.insert(id, frames);
         Some(parts)
     }
 
@@ -5906,6 +5925,15 @@ impl Characters {
             self.notes.extend(fired_notes(stack, anims).into_iter().map(|e| (id, e, None)));
             stack.pose(body, &|a| anims.get(&a).map(|(anim, _)| anim.as_ref()))
         };
+        // The body's scale is the Scale stat (360) over 100 (`n3VisualDynel_t::SetBodyScale`, from FUN_10058800 and its kin).
+        let k = (scale / 100.0).max(0.01);
+        let mut world = model::IDENTITY;
+        (world[0], world[5], world[10]) = (k, k, k);
+        let frames = body.attractor_frames(&bones).into_iter().chain(body.bone_frames(&bones)).chain([crate::effects::torso_frame(body)]).map(|(name, m)| (name, model::multiply(&m, &world))).collect();
+        self.frames.insert(id, frames);
+        if self.unseen {
+            return Some(Vec::new());
+        }
         let mut model = body.skinned_model(&bones, 0xf6954);
         // (a deformer hit ripples the body's vertices, as its callback on the body's CATRender does)
         if let Some((d, age)) = deform {
@@ -5927,15 +5955,9 @@ impl Characters {
         }
         model.parts.extend(wear(&db, &mut self.statics, body, &bones, gear));
         let mut parts = model.parts;
-        // The body's scale is the Scale stat (360) over 100 (`n3VisualDynel_t::SetBodyScale`, from FUN_10058800 and its kin).
-        let k = (scale / 100.0).max(0.01);
-        let mut world = model::IDENTITY;
-        (world[0], world[5], world[10]) = (k, k, k);
         for p in &mut parts {
             p.world = world;
         }
-        let frames = body.attractor_frames(&bones).into_iter().chain(body.bone_frames(&bones)).chain([crate::effects::torso_frame(body)]).map(|(name, m)| (name, model::multiply(&m, &world))).collect();
-        self.frames.insert(id, frames);
         Some(parts)
     }
 }
@@ -6150,18 +6172,28 @@ pub(crate) fn is_grid(areas: &[mao_formats::areas::Area]) -> bool {
 /// (`creature_parts`) for a body that has none of it.
 const REMAINS_DEATH: u32 = 0x1f4;
 
-fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>, characters: &mut Option<Characters>, include: &dyn Fn(u32) -> bool, statels: bool) -> (Model, Vec<crate::blobshadow::Caster>, Vec<(u32, std::ops::Range<usize>)>) {
+fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>, characters: &mut Option<Characters>, include: &dyn Fn(u32) -> bool, statels: bool, view: Option<&crate::sight::View>) -> (Model, Vec<crate::blobshadow::Caster>, Vec<(u32, std::ops::Range<usize>)>) {
     let mut model = Model { parts: vec![marker([0.9, 0.1, 0.1]), marker([0.2, 0.4, 0.95]), nose(), marker([0.2, 0.8, 0.3])], instances: Vec::new(), water: None, lod_groups: Vec::new() };
     // (the characters' meshes throw the original's blob shadows: each is noted as a caster)
     let mut casters = Vec::new();
     // (which parts are which character's, for the effects that tint a body: `Update::character_parts`)
     let mut ranges = Vec::new();
-    // (`frames`: the body's attractors in its local space, carried by the caster in the server's frame for the effects on them)
-    fn push_character(model: &mut Model, casters: &mut Vec<crate::blobshadow::Caster>, ranges: &mut Vec<(u32, std::ops::Range<usize>)>, id: u32, parts: Vec<mao_formats::model::Part>, place: mao_formats::model::Matrix, own: bool, frames: Option<&Vec<(String, mao_formats::model::Matrix)>>, cat: Option<usize>) {
-        let mut caster = crate::blobshadow::Caster::new(&parts, &place, own, cat.unwrap_or(parts.len()));
+    // (the body's attractors go with the caster in the server's frame for the effects on them; a body out of the view has no
+    // parts, and is the size it was when it was last in it)
+    fn push_character(model: &mut Model, casters: &mut Vec<crate::blobshadow::Caster>, ranges: &mut Vec<(u32, std::ops::Range<usize>)>, chars: &mut Characters, id: u32, drawn: Drawn, parts: Vec<mao_formats::model::Part>, place: mao_formats::model::Matrix, own: bool) {
+        let mut caster = crate::blobshadow::Caster::new(&parts, &place, own, chars.cat_parts.get(&id).copied().unwrap_or(parts.len()));
         caster.id = id;
         let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
-        caster.attractors = frames.map_or(Vec::new(), |f| f.iter().map(|(name, m)| (name.clone(), model::multiply(&model::multiply(m, &place), &swap))).collect());
+        caster.attractors = chars.frames.get(&id).map_or(Vec::new(), |f| f.iter().map(|(name, m)| (name.clone(), model::multiply(&model::multiply(m, &place), &swap))).collect());
+        if chars.unseen {
+            if let Some((_, size, body)) = chars.shapes.get(&id) {
+                caster.size = *size;
+                (caster.body.lo, caster.body.hi) = (body.lo, body.hi);
+            }
+            casters.push(caster);
+            return;
+        }
+        chars.shapes.insert(id, (drawn, caster.size, caster.body));
         casters.push(caster);
         let base = model.parts.len();
         for (k, p) in parts.into_iter().enumerate() {
@@ -6178,10 +6210,12 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
         let Some(chars) = characters.as_mut().filter(|_| include(id) && !world.grid) else { continue };
         let Some(template) = chars.template_of_mesh(look.mesh) else { continue };
         chars.lying.insert(id);
+        let drawn = (template, look.scale);
+        chars.looked_at(id, drawn, *position, view);
         if let Some(parts) = chars.creature_parts(id, template, mao_formats::appearance::Action::Idle, 0.0, 1.0, &look.textures, &look.clothes, None, Some(REMAINS_DEATH), None, &[]) {
             let k = look.scale as f32 / 100.0;
             let place = model::multiply(&[k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, 1.0], &model::multiply(&model::trs_matrix(*position, look.rotation, [1.0; 3]), &swap));
-            push_character(&mut model, &mut casters, &mut ranges, id, parts, place, false, chars.frames.get(&id), chars.cat_parts.get(&id).copied());
+            push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, false);
         }
     }
     // (the tower sites whose tower is not here: the site's mesh by its animation record, standing in the record's idle
@@ -6189,6 +6223,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
     // to select. FUN_1012b657 would set a texture named `op1_side_beam` to the side's beam picture: none of the eight
     // meshes the captured sites name has a texture of that name, so nothing is set.)
     if statels && !world.grid && let Some(chars) = characters.as_mut() {
+        chars.unseen = false;
         for (id, record, at, scale) in world.tower_stand_ins() {
             if let Some(parts) = chars.creature_parts(id, record, mao_formats::appearance::Action::Idle, 0.0, 1.0, &[], &[], None, None, None, &[]) {
                 let place = model::multiply(&[scale, 0.0, 0.0, 0.0, 0.0, scale, 0.0, 0.0, 0.0, 0.0, scale, 0.0, 0.0, 0.0, 0.0, 1.0], &model::multiply(&model::trs_matrix(at, [0.0, 0.0, 0.0, 1.0], [1.0; 3]), &swap));
@@ -6227,6 +6262,8 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             let swing = world.swings.get(&id).map(|&(slot, began, pick, class)| (world.weapons.get(&(id, slot as u8)).copied().filter(|&w| w != 0).unwrap_or(if natural { NATURAL_WEAPON } else { 0 }), slot, began, pick, class));
             chars.creature_fight.insert(id, world.fighting.contains_key(&id));
             chars.creature_body = Some((info.breed, info.sex));
+            let drawn = (info.template.unwrap_or(0), info.scale.unwrap_or(100) as u32);
+            chars.looked_at(id, drawn, position, view);
             if let Some(parts) = chars.creature_parts(id, info.template.unwrap(), action, (id % 997) as f32 * 3.0, 1.0, &info.textures, &info.clothes, deform, world.held_action(id), swing, &info.meshes) {
                 // (the creature at the size its update gives it, a percentage of its template's: the original's dynel
                 // takes its `Scale` stat as the body's scale, `SetBodyScale`, Gamecode FUN_100892ca; the bosses of Arete
@@ -6238,7 +6275,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
                     }
                     None => place,
                 };
-                push_character(&mut model, &mut casters, &mut ranges, id, parts, place, id == world.own, chars.frames.get(&id), chars.cat_parts.get(&id).copied());
+                push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, id == world.own);
                 continue;
             }
         }
@@ -6271,12 +6308,14 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
                 _ if world.runs(id, speed) => Action::Run,
                 _ => Action::Walk,
             };
+            let drawn = (creature, craft.map_or(100, |c| c.1));
+            chars.looked_at(id, drawn, position, view);
             if let Some(parts) = chars.creature_parts(id, creature, action, (id % 997) as f32 * 3.0, MORPH_ANIM_RATE, &[], &[], deform, world.held_action(id), None, &[]) {
                 let place = match craft {
                     Some((_, scale)) => model::multiply(&craft_scale(scale), &place),
                     None => place,
                 };
-                push_character(&mut model, &mut casters, &mut ranges, id, parts, place, id == world.own, chars.frames.get(&id), chars.cat_parts.get(&id).copied());
+                push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, id == world.own);
                 continue;
             }
         }
@@ -6349,8 +6388,10 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
                     }
                 }
             }
+            let drawn = (vehicle.unwrap_or(0), scale.to_bits());
+            chars.looked_at(id, drawn, position, view);
             if let Some(parts) = chars.parts(id, info.breed, info.sex, action, jumped, (id % 997) as f32 * 3.0, speed, scale, &info.textures, &info.clothes, &gear, social, swing, weapon, fighting, world.held_action(id), deform, vehicle) {
-                push_character(&mut model, &mut casters, &mut ranges, id, parts, place, id == world.own, chars.frames.get(&id), chars.cat_parts.get(&id).copied());
+                push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, id == world.own);
                 continue;
             }
         }
@@ -6545,7 +6586,7 @@ fn show_world(game: &str, playfield: u32, world: &World, image: Option<&str>) ->
     let mut world_props = world.props.clone();
     world_props.extend(crate::static_props(&db, playfield).into_iter().map(|(k, p, _)| (k, p)));
     eprintln!("{} machines with a model", world_props.len());
-    let (overlay, _, _) = overlay_model(world, &world_props, &mut characters, &|_| true, true);
+    let (overlay, _, _) = overlay_model(world, &world_props, &mut characters, &|_| true, true, None);
     let offset = scene.parts.len();
     scene.parts.extend(overlay.parts);
     scene.instances.extend(overlay.instances.into_iter().map(|(i, m)| (i + offset, m)));
@@ -7439,6 +7480,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             eprintln!("{} frames in {:?}", (seconds * 60.0) as usize, started.elapsed());
             Ok(())
+        }
+        // `net <game dir> crowdtime <capture dump>[;<dump>...] <count>...`: what a crowd costs, offline (`crowdtime.rs`).
+        [game, word, dumps, counts @ ..] if word == "crowdtime" && !counts.is_empty() => {
+            let counts = counts.iter().map(|c| c.parse::<usize>().map_err(|_| format!("{c}: not a count"))).collect::<Result<Vec<_>, _>>()?;
+            crowdtime::run(game, dumps, &counts)
         }
         // `net <game dir> zonetime <playfield>...`: zone changes timed stage by stage, offline (`zonetime.rs`).
         [game, word, playfields @ ..] if word == "zonetime" && !playfields.is_empty() => {
@@ -8430,7 +8476,7 @@ mod door_tests {
         let mut world = World { own: 7, ..World::default() };
         world.entities.insert(7, ([10.0, 0.0, 10.0], 0));
         world.entities.insert(8, ([12.0, 0.0, 10.0], 0));
-        let (model, _, _) = overlay_model(&world, &BTreeMap::new(), &mut None, &|_| true, false);
+        let (model, _, _) = overlay_model(&world, &BTreeMap::new(), &mut None, &|_| true, false, None);
         assert!(!model.instances.iter().any(|(part, _)| *part == 0));
         assert_eq!(model.instances.iter().filter(|(part, _)| *part == 1).count(), 1);
     }
@@ -10927,6 +10973,52 @@ mod movement_tests {
         assert_ne!(lowest(&standing), lowest(&hovering));
     }
 
+    /// Characters out of the view are not skinned and sent, and everyone on the screen is; one left out is still there for
+    /// the effects and the name tags (its attach points where its body has them now, its size as it was last drawn), its
+    /// animation goes on, and the first time anyone is drawn it is in full, wherever it stands.
+    #[test]
+    fn who_is_out_of_the_view_is_not_made() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = std::sync::Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let mut chars = Characters::new(db).ok();
+        let mut w = World { own: 1, ..World::default() };
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let base = Message { kind: n3::ENTITY_INFO, identity: (0xc350, 1), data: hex("003a04206aca0000021c43f5f0c7410028f643dc31c6000000003f38bec4000000003f31371600000741094d6f7068696e673400001812410001000100000f7e00000000") }.entity_info().unwrap();
+        // (players and creatures by turns in rings round the camera)
+        for id in 2..=41u32 {
+            let (r, a) = (8.0 + id as f32, id as f32 * 2.399_963);
+            w.entities.insert(id, ([r * a.cos(), 0.0, r * a.sin()], 0));
+            w.names.insert(id, (format!("one {id}"), id % 2 == 0));
+            let mut info = n3::EntityInfo { breed: 1, sex: 2, ..base.clone() };
+            if id % 2 == 1 {
+                info.template = Some(GRID_TEMPLATE);
+            }
+            w.infos.insert(id, info);
+        }
+        let camera = mao_render::Camera::looking(mao_render::glam::Vec3::new(0.0, 0.0, 1.6), mao_render::glam::Vec3::new(1.0, 0.0, 1.6));
+        let view = crate::sight::View::of(&camera, 16.0 / 9.0, None, 0.0);
+        let mut update = |view| overlay_model(&w, &BTreeMap::new(), &mut chars, &|_| true, false, view);
+        let ids = |ranges: &[(u32, std::ops::Range<usize>)]| ranges.iter().filter(|r| !r.1.is_empty()).map(|r| r.0).collect::<std::collections::BTreeSet<_>>();
+        let (first, whole, made) = update(Some(&view));
+        assert_eq!((ids(&made).len(), whole.len()), (40, 40), "everyone in full at first");
+        let (second, casters, made) = update(Some(&view));
+        let made = ids(&made);
+        let on_screen = |id: &u32| {
+            let p = w.entities[id].0;
+            camera.project(mao_render::glam::Vec3::new(p[0], p[2], p[1] + 1.0), 16.0 / 9.0, 100.0).is_some_and(|s| s.iter().all(|c| (0.0..=1.0).contains(c)))
+        };
+        assert!((5..35).contains(&made.len()) && w.entities.keys().filter(|id| on_screen(id)).all(|id| made.contains(id)), "{made:?}");
+        assert!(second.parts.len() < first.parts.len() && casters.len() == 40);
+        for (c, before) in casters.iter().zip(&whole).filter(|(c, _)| !made.contains(&c.id)) {
+            assert_eq!((c.id, c.size, c.body, c.translation), (before.id, before.size, before.body, before.translation));
+            assert!(c.points.is_empty() && c.surface.surface().indices.is_empty());
+            assert_eq!(c.attractors.iter().map(|a| &a.0).collect::<Vec<_>>(), before.attractors.iter().map(|a| &a.0).collect::<Vec<_>>());
+            assert!(!c.attractors.is_empty(), "the attach points of {}", c.id);
+        }
+        // (with no view told yet, everyone)
+        assert_eq!(ids(&update(None).2).len(), 40);
+    }
+
     /// A player's head is a mesh hung on its body: the mouse's line through it meets the character by the head's own
     /// triangles, at once (the distance the original leaves at 0); through the chest it meets the body's box at its
     /// distance; over the head nothing.
@@ -10941,15 +11033,16 @@ mod movement_tests {
         // (standing at the origin, Z up)
         let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
         let caster = crate::blobshadow::Caster::new(&parts, &swap, false, cat);
-        assert!(!caster.worn.is_empty() && !caster.skin.is_empty());
-        let head = &caster.surface.positions[caster.worn[0].0.clone()];
+        assert_eq!(caster.surface.skin().len(), cat);
+        let piece = &caster.surface.worn()[0];
+        let head: Vec<[f32; 3]> = piece.vertices.iter().map(|v| caster.surface.at(piece, v.position)).collect();
         let middle = [0, 1, 2].map(|k| head.iter().map(|p| p[k]).sum::<f32>() / head.len() as f32);
         assert!((1.4..2.0).contains(&middle[2]), "the head's middle at {middle:?}");
         let shape = |boxed: bool| crate::picking::Shape::Body {
             to_mesh: crate::picking::invert(&caster.body.place),
             lo: caster.body.lo,
             hi: caster.body.hi,
-            mesh: Some(Arc::new(crate::picking::BodyMesh { surface: caster.surface.clone(), skin: caster.skin.clone(), worn: caster.worn.clone() })),
+            mesh: Some(Arc::new(crate::picking::BodyMesh { posed: caster.surface.clone() })),
             boxed,
         };
         let chest = [0.0, 0.0, (caster.body.lo[1] + caster.body.hi[1]) * 0.5];

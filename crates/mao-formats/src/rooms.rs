@@ -739,7 +739,7 @@ pub fn room_parts(grid: &Grid, room: &Room, material: &Material, pieces: &HashMa
     let mut push = |texture: Option<u32>, vertices: &[Vertex], indices: &[u16]| {
         let parts = groups.entry(texture).or_default();
         if parts.last().is_none_or(|part| part.vertices.len() + vertices.len() > 65_535) {
-            parts.push(Part { name: name.clone(), world: IDENTITY, vertices: Vec::new(), indices: Vec::new(), material: textured(texture) });
+            parts.push(Part { name: name.clone(), world: IDENTITY, vertices: Vec::new().into(), indices: Vec::new().into(), material: textured(texture) });
         }
         let part = parts.last_mut().unwrap();
         let base = part.vertices.len() as u16;

@@ -13,6 +13,12 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - A shop's window closes when you leave the playfield, and when you walk more than 8 metres away from where you opened
   it.
 
+### Crowded places
+
+- Places with many characters about run smoother. The client no longer builds the bodies of characters you cannot see,
+  and it does less for the ones you can: with 100 players around, its work for each update of the picture is about a
+  third of what it was.
+
 ## 0.1.27 (2026-12-16)
 
 A colour filter for colour-blind players, and fixes to a crash while walking along a wall and to what the client says

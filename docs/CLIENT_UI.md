@@ -10556,3 +10556,31 @@ distance". All three are older than the play loop's split. Read from the game's 
   window closes. A purchase, after which the shop is opened anew, does not move that place.
 
 Tests: `a_bought_backpack_comes_into_the_inventory`, `a_shop_is_left_by_walking_away`, `a_declined_shop_closes`.
+
+## What a crowd costs (2026-12-16)
+
+The network thread poses, skins and sends every character some thirty times a second, and the window's thread uploads
+them. Offline, `mao-client net <game> crowdtime <capture dump>[;<dump>...] <count>...` times it with the characters a
+capture announced (`net/crowdtime.rs`; `MAO_CROWD_ALL=1` puts nobody out of the view, `MAO_CROWD_IMAGE` keeps a picture).
+Milliseconds an update, players in their own clothes over 40 metres, a third of them in view (Radeon 8060S, the game's own
+heads: with `MAO_MESH_REPLACE` set the figures are another matter):
+
+| Players | Built, before | now | nobody out of view | Uploaded and freed, before | now | nobody out of view |
+|---|---|---|---|---|---|---|
+| 50 | 5.0 | 1.8 | 2.6 | 1.9 | 0.9 | 1.4 |
+| 100 | 9.2 | 3.1 | 4.5 | 4.1 | 1.5 | 2.8 |
+| 200 | 18.6 | 7.6 | 10.3 | 8.9 | 4.5 | 7.1 |
+
+The graphics card takes 0.6 to 0.7 ms of it at any of these sizes, so skinning there would win little.
+
+- **Out of the view, no body** (`sight.rs`). The window tells its view with each frame; a character outside it is
+  animated, its notes sound and its attach points are placed (what the effects, the breath and the footprints read), but
+  no part of it is made. The view is taken 0.35 rad wider on every side, wider still by what the camera turns in 0.12 s,
+  and all within 6 m of the eye are in it; a camera that outruns even that has an update at once (10 ms after the last
+  instead of 33). Nobody is left out before having been made once as what it is drawn as now: its textures are read when
+  it arrives, and its size is known. Characters throw only the blob shadow, so none is missed from behind the camera.
+- **The whole copy of a body on demand** (`blobshadow::Posed`). Only a shield's shell needs the posed body in one piece.
+  The parts' geometry is shared (`model::Shared`, copied when changed), so a body keeps its parts and makes the copy when
+  asked. The mouse tries its line against the parts.
+- **A weapon's model is read once** (`template_stat`, net.rs), not from the game's files for every armed character in
+  every update.

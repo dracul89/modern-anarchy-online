@@ -263,7 +263,7 @@ fn stand_in(path: &Path, instance: u32, original: &Model) -> Result<Model, Strin
     material.textures = vec![(TEXTURE_KIND, instance)];
     material.ignore_alpha = true;
     // (a part's indices are 16 bits wide: a file with more vertices than that goes into several parts)
-    let empty = || Part { name: template.name.clone(), world: template.world, vertices: Vec::new(), indices: Vec::new(), material: material.clone() };
+    let empty = || Part { name: template.name.clone(), world: template.world, vertices: Vec::new().into(), indices: Vec::new().into(), material: material.clone() };
     let (mut parts, mut part, mut placed) = (Vec::new(), empty(), std::collections::HashMap::new());
     for triangle in &geometry.triangles {
         if part.vertices.len() + 3 > usize::from(u16::MAX) {

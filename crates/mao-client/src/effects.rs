@@ -2613,18 +2613,18 @@ pub fn effect_mesh_shells(m: &EffectMesh, model: &mao_formats::model::Model, she
 
 /// The shells a visual draws over a character's posed mesh `t` seconds in: a shield's, a second shield's, or (a scatter) its
 /// child's for each copy alive (on the body: their places unused). `origin` and `heading` are the character's feet and facing.
-pub fn visual_shells(v: &Visual, surface: &crate::blobshadow::Surface, origin: [f32; 3], heading: f32, t: f32) -> Vec<Shell> {
+pub fn visual_shells(v: &Visual, body: &crate::blobshadow::Posed, origin: [f32; 3], heading: f32, t: f32) -> Vec<Shell> {
     match v {
-        Visual::Shield(s) => shield_shell(s, surface, origin, heading, t).into_iter().collect(),
-        Visual::Shield2(s) => shield2_shell(s, surface, origin, heading, t).into_iter().collect(),
+        Visual::Shield(s) => shield_shell(s, body.surface(), origin, heading, t).into_iter().collect(),
+        Visual::Shield2(s) => shield2_shell(s, body.surface(), origin, heading, t).into_iter().collect(),
         Visual::Scatter { child, children, looping } => {
             let life = pulse_timing(child).1.max(0.05);
             let round = children.iter().map(|c| c.0).fold(0.0, f32::max) + life;
             let t = if *looping { t.rem_euclid(round.max(0.05)) } else { t };
-            children.iter().filter(|(born, _)| t >= *born && t - born < life).flat_map(|(born, _)| visual_shells(child, surface, origin, heading, t - born)).collect()
+            children.iter().filter(|(born, _)| t >= *born && t - born < life).flat_map(|(born, _)| visual_shells(child, body, origin, heading, t - born)).collect()
         }
-        Visual::Meta(children) => children.iter().filter(|c| t < pulse_timing(c).1).flat_map(|c| visual_shells(c, surface, origin, heading, t)).collect(),
-        Visual::Delayed(child, start) => if t >= *start && t - start < pulse_timing(child).1 { visual_shells(child, surface, origin, heading, t - start) } else { Vec::new() },
+        Visual::Meta(children) => children.iter().filter(|c| t < pulse_timing(c).1).flat_map(|c| visual_shells(c, body, origin, heading, t)).collect(),
+        Visual::Delayed(child, start) => if t >= *start && t - start < pulse_timing(child).1 { visual_shells(child, body, origin, heading, t - start) } else { Vec::new() },
         _ => Vec::new(),
     }
 }
@@ -5534,8 +5534,8 @@ mod tests {
         let tri = mao_formats::model::Part {
             name: String::new(),
             world: mao_formats::model::IDENTITY,
-            vertices: vec![mao_formats::model::Vertex { position: [1.0, 0.0, 0.0], normal: [0.0; 3], uv: [0.0; 2], colour: mao_formats::model::Vertex::UNBAKED }; 3],
-            indices: vec![0, 1, 2],
+            vertices: vec![mao_formats::model::Vertex { position: [1.0, 0.0, 0.0], normal: [0.0; 3], uv: [0.0; 2], colour: mao_formats::model::Vertex::UNBAKED }; 3].into(),
+            indices: vec![0, 1, 2].into(),
             material: Default::default(),
         };
         let model = mao_formats::model::Model { parts: vec![tri], ..Default::default() };
@@ -5558,7 +5558,7 @@ mod tests {
         let moved = EffectMesh { offset: [0.0, 0.0, 2.0], ..spun.clone() };
         let v = effect_mesh_shells(&moved, &model, &|_, _| 7, &Locator::feet([0.0; 3], 1.0), None, 1.0)[0].vertices[0].position;
         assert!((v[1] - (2.0 + (-(std::f32::consts::FRAC_PI_2 + 1.0).sin()))).abs() < 1e-4, "{v:?}");
-        let up = mao_formats::model::Part { vertices: vec![mao_formats::model::Vertex { position: [0.0, 1.0, 0.0], normal: [0.0; 3], uv: [0.0; 2], colour: mao_formats::model::Vertex::UNBAKED }; 3], ..model.parts[0].clone() };
+        let up = mao_formats::model::Part { vertices: vec![mao_formats::model::Vertex { position: [0.0, 1.0, 0.0], normal: [0.0; 3], uv: [0.0; 2], colour: mao_formats::model::Vertex::UNBAKED }; 3].into(), ..model.parts[0].clone() };
         let upward = mao_formats::model::Model { parts: vec![up], ..Default::default() };
         let faced = EffectMesh { flags: 0x400, ..spun.clone() };
         let v = effect_mesh_shells(&faced, &upward, &|_, _| 7, &Locator::feet([0.0; 3], 0.0), Some([0.0, 0.0, 0.0]), 1.0);
@@ -5887,7 +5887,7 @@ broken line
         assert!((d.strength_at(0.1) - 1.0).abs() < 1e-5);
         assert!(d.strength_at(0.6) < 1.0 && d.strength_at(0.6) > 0.0);
         assert_eq!(d.strength_at(1.2), 0.0);
-        let mut parts = vec![mao_formats::model::Part { name: String::new(), world: mao_formats::model::IDENTITY, vertices: vec![mao_formats::model::Vertex { position: [0.0, 1.0, 0.0], normal: [1.0, 0.0, 0.0], uv: [0.0; 2], colour: mao_formats::model::Vertex::UNBAKED }], indices: vec![], material: Default::default() }];
+        let mut parts = vec![mao_formats::model::Part { name: String::new(), world: mao_formats::model::IDENTITY, vertices: vec![mao_formats::model::Vertex { position: [0.0, 1.0, 0.0], normal: [1.0, 0.0, 0.0], uv: [0.0; 2], colour: mao_formats::model::Vertex::UNBAKED }].into(), indices: vec![].into(), material: Default::default() }];
         deform_parts(&mut parts, &d, 0.3);
         let x = parts[0].vertices[0].position[0];
         assert!((0.0..=0.05 + 1e-6).contains(&x), "{x}");

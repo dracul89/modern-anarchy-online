@@ -22,7 +22,8 @@
 //!
 //! The viewer works in its Z-up frame; the maths is the same with the up axis swapped.
 
-use mao_formats::model::{multiply, Matrix, Part};
+use mao_formats::model::{multiply, Matrix, Part, Shared, Vertex};
+use std::sync::{Arc, OnceLock};
 
 /// A character's mesh, as the shadow sees it: where it stands (the mesh frame's translation) and every fourth vertex, in the
 /// viewer's world (Z up).
@@ -32,16 +33,9 @@ pub struct Caster {
     pub points: Vec<[f32; 3]>,
     /// The points' unit normals (world, Z up), for the effects that throw from the body's surface (Stars mode 15).
     pub normals: Vec<[f32; 3]>,
-    /// The whole posed mesh (world, Z up): every vertex's place, normal and texture coordinates, and the triangles by index;
-    /// for the shells drawn over the character (the original's `GfxVisualShield`). Shared with what the mouse meets
+    /// The whole posed mesh, for the shells drawn over the character (the original's `GfxVisualShield`) and for the mouse
     /// (`picking::BodyMesh`).
-    pub surface: std::sync::Arc<Surface>,
-    /// Which of the surface's indices are the CAT mesh's triangles (the body's own: they come first).
-    pub skin: std::ops::Range<usize>,
-    /// The meshes hung on the body after it (the head, a helmet, shoulder pads, a backpack, what the hands hold): each
-    /// one's range of the surface's vertices and of its indices. The original's `VisualCATMesh_t::IsLineIntersecting`
-    /// tries the mouse's line against each of them as a mesh of its own (`picking::BodyMesh::worn_hit`).
-    pub worn: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
+    pub surface: Posed,
     /// The player's own character (moved on between updates like its parts).
     pub own: bool,
     /// Whose mesh it is (the entity's id; 0 until the one who makes it says).
@@ -54,7 +48,7 @@ pub struct Caster {
     /// The box the posed vertices of the CAT mesh fill in the mesh's own axes, and what places that in the world: what the
     /// mouse meets (`picking::Shape::Body`). The original's line test is the CAT mesh's own (`VisualCATMesh_t::
     /// IsLineIntersecting`, randy31's skinned bounds of the body alone): the head, a helmet, shoulder pads, a backpack and
-    /// what the hands hold are meshes of their own and are not in it (they are met by their triangles: `worn`). With them in, a character's box reached up over its
+    /// what the hands hold are meshes of their own and are not in it (they are met by their triangles: `Posed::worn`). With them in, a character's box reached up over its
     /// head and out to its weapon, and a click past one's own shoulder on a statue in front took one's own character
     /// (2026-12-06, the Shadowlands' portal statues).
     pub body: Body,
@@ -109,13 +103,100 @@ impl Size {
     }
 }
 
-/// A character's whole posed mesh (world, Z up).
+/// A character's whole posed mesh (world, Z up): every vertex's place, normal and texture coordinates, and the triangles by
+/// index.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Surface {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
+}
+
+/// One of the meshes a character is drawn with and what places it in the world (Z up).
+#[derive(Clone, Debug)]
+pub struct Piece {
+    pub vertices: Shared<Vertex>,
+    pub indices: Shared<u16>,
+    pub place: Matrix,
+}
+
+/// A character's meshes as they stand, holding the drawn parts' own geometry. Only a shell over the character needs them
+/// as one [`Surface`], so that copy is made when it is first asked for: one for every character about in every update
+/// took a seventh of the time a crowd's update took (2026-12-16).
+#[derive(Clone, Debug, Default)]
+pub struct Posed {
+    pieces: Arc<Vec<Piece>>,
+    /// How many of the pieces are the CAT mesh's (the body's own: they come first). The others are meshes hung on it: the
+    /// head, a helmet, shoulder pads, a backpack, what the hands hold.
+    skin: usize,
+    /// Moved on since it was posed.
+    by: [f32; 3],
+    made: Arc<OnceLock<Surface>>,
+}
+
+impl Posed {
+    pub fn new(pieces: Vec<Piece>, skin: usize) -> Posed {
+        Posed { pieces: Arc::new(pieces), skin, ..Posed::default() }
+    }
+
+    /// The CAT mesh's pieces.
+    pub fn skin(&self) -> &[Piece] {
+        &self.pieces[..self.skin.min(self.pieces.len())]
+    }
+
+    /// The pieces hung on the body.
+    pub fn worn(&self) -> &[Piece] {
+        &self.pieces[self.skin.min(self.pieces.len())..]
+    }
+
+    /// Where a piece's vertex stands in the world.
+    pub fn at(&self, piece: &Piece, position: [f32; 3]) -> [f32; 3] {
+        let p = transform(&piece.place, position);
+        [p[0] + self.by[0], p[1] + self.by[1], p[2] + self.by[2]]
+    }
+
+    /// The same meshes moved on.
+    pub fn shifted(&self, by: [f32; 3]) -> Posed {
+        Posed { pieces: self.pieces.clone(), skin: self.skin, by: [self.by[0] + by[0], self.by[1] + by[1], self.by[2] + by[2]], made: Default::default() }
+    }
+
+    /// Whether the copy has been made.
+    #[cfg(test)]
+    pub fn is_made(&self) -> bool {
+        self.made.get().is_some()
+    }
+
+    pub fn surface(&self) -> &Surface {
+        self.made.get_or_init(|| {
+            let mut surface = Surface::default();
+            for piece in self.pieces.iter() {
+                let turn = turning(&piece.place);
+                let first = surface.positions.len() as u32;
+                for v in &piece.vertices {
+                    surface.positions.push(self.at(piece, v.position));
+                    surface.normals.push(unit_normal(&turn, v.normal));
+                    surface.uvs.push(v.uv);
+                }
+                surface.indices.extend(piece.indices.iter().map(|&i| first + i as u32));
+            }
+            surface
+        })
+    }
+}
+
+/// A matrix without its translation.
+fn turning(m: &Matrix) -> Matrix {
+    let mut turn = *m;
+    (turn[12], turn[13], turn[14]) = (0.0, 0.0, 0.0);
+    turn
+}
+
+/// A normal turned by `turn`, of unit length (up where it has none).
+fn unit_normal(turn: &Matrix, normal: [f32; 3]) -> [f32; 3] {
+    let n = transform(turn, normal);
+    let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if l > 0.0 { [n[0] / l, n[1] / l, n[2] / l] } else { [0.0, 0.0, 1.0] }
 }
 
 fn transform(m: &Matrix, p: [f32; 3]) -> [f32; 3] {
@@ -132,7 +213,6 @@ impl Caster {
     pub fn new(parts: &[Part], place: &Matrix, own: bool, cat: usize) -> Caster {
         let boxed = if cat == 0 || cat > parts.len() { parts.len() } else { cat };
         let (mut points, mut normals) = (Vec::new(), Vec::new());
-        let mut surface = Surface::default();
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         for part in &parts[..boxed] {
             for v in &part.vertices {
@@ -142,44 +222,24 @@ impl Caster {
                 }
             }
         }
-        let (mut skin, mut worn) = (0, Vec::new());
-        for (k, part) in parts.iter().enumerate() {
+        let mut pieces = Vec::with_capacity(parts.len());
+        for part in parts {
             let m = multiply(&part.world, place);
-            let mut turn = m;
-            turn[12] = 0.0;
-            turn[13] = 0.0;
-            turn[14] = 0.0;
-            let first = surface.positions.len() as u32;
-            let first_index = surface.indices.len();
-            for (k, v) in part.vertices.iter().enumerate() {
-                let p = transform(&m, v.position);
-                let n = transform(&turn, v.normal);
-                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-                let n = if l > 0.0 { [n[0] / l, n[1] / l, n[2] / l] } else { [0.0, 0.0, 1.0] };
-                surface.positions.push(p);
-                surface.normals.push(n);
-                surface.uvs.push(v.uv);
-                if k % 4 == 0 {
-                    points.push(p);
-                    normals.push(n);
-                }
+            let turn = turning(&m);
+            for v in part.vertices.iter().step_by(4) {
+                points.push(transform(&m, v.position));
+                normals.push(unit_normal(&turn, v.normal));
             }
-            surface.indices.extend(part.indices.iter().map(|&i| first + i as u32));
-            if k < boxed {
-                skin = surface.indices.len();
-            } else if surface.indices.len() > first_index {
-                worn.push((first as usize..surface.positions.len(), first_index..surface.indices.len()));
-            }
+            pieces.push(Piece { vertices: part.vertices.clone(), indices: part.indices.clone(), place: m });
         }
         let translation = transform(place, [0.0; 3]);
         let size = Size::of(&points, translation);
         let body = if lo[0] <= hi[0] { Body { place: *place, lo, hi } } else { Body { place: *place, ..Body::default() } };
-        Caster { translation, points, normals, surface: std::sync::Arc::new(surface), skin: 0..skin, worn, own, id: 0, size, attractors: Vec::new(), body }
+        Caster { translation, points, normals, surface: Posed::new(pieces, boxed), own, id: 0, size, attractors: Vec::new(), body }
     }
 
     pub fn shifted(&self, by: [f32; 3]) -> Caster {
         let add = |p: &[f32; 3]| [p[0] + by[0], p[1] + by[1], p[2] + by[2]];
-        let surface = std::sync::Arc::new(Surface { positions: self.surface.positions.iter().map(add).collect(), normals: self.surface.normals.clone(), uvs: self.surface.uvs.clone(), indices: self.surface.indices.clone() });
         // (the attractors' frames are in the server's frame: Y up)
         let attractors = self
             .attractors
@@ -192,7 +252,7 @@ impl Caster {
             .collect();
         let mut body = self.body;
         (body.place[12], body.place[13], body.place[14]) = (body.place[12] + by[0], body.place[13] + by[1], body.place[14] + by[2]);
-        Caster { translation: add(&self.translation), points: self.points.iter().map(add).collect(), normals: self.normals.clone(), surface, skin: self.skin.clone(), worn: self.worn.clone(), own: self.own, id: self.id, size: self.size, attractors, body }
+        Caster { translation: add(&self.translation), points: self.points.iter().map(add).collect(), normals: self.normals.clone(), surface: self.surface.shifted(by), own: self.own, id: self.id, size: self.size, attractors, body }
     }
 }
 
@@ -325,7 +385,7 @@ mod tests {
     #[test]
     fn a_body_keeps_its_box_in_its_own_axes() {
         let vertex = |position: [f32; 3]| mao_formats::model::Vertex { position, ..Default::default() };
-        let part = Part { name: "body".into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex([-1.0, 0.0, -0.25]), vertex([1.0, 2.0, 0.25])], indices: Vec::new(), material: Default::default() };
+        let part = Part { name: "body".into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex([-1.0, 0.0, -0.25]), vertex([1.0, 2.0, 0.25])].into(), indices: Vec::new().into(), material: Default::default() };
         // (turned a quarter and stood at (10, 20, 5))
         let place: Matrix = [0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0, 20.0, 5.0, 1.0];
         let caster = Caster::new(&[part], &place, false, 0);
@@ -341,7 +401,7 @@ mod tests {
     #[test]
     fn the_box_is_the_bodys_alone() {
         let vertex = |position: [f32; 3]| mao_formats::model::Vertex { position, ..Default::default() };
-        let part = |name: &str, a: [f32; 3], b: [f32; 3]| Part { name: name.into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex(a), vertex(b)], indices: Vec::new(), material: Default::default() };
+        let part = |name: &str, a: [f32; 3], b: [f32; 3]| Part { name: name.into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex(a), vertex(b)].into(), indices: Vec::new().into(), material: Default::default() };
         let parts = [
             part("body", [-0.4, 0.0, -0.2], [0.4, 1.5, 0.2]),
             part("head", [-0.15, 1.5, -0.15], [0.15, 1.85, 0.15]),
@@ -350,7 +410,7 @@ mod tests {
         let caster = Caster::new(&parts, &mao_formats::model::IDENTITY, true, 1);
         assert_eq!((caster.body.lo, caster.body.hi), ([-0.4, 0.0, -0.2], [0.4, 1.5, 0.2]));
         // (every part is still in the drawn surface and the shadow's points)
-        assert_eq!(caster.surface.positions.len(), 6);
+        assert_eq!(caster.surface.surface().positions.len(), 6);
         // (0, or a count past the parts: all of them, for a body whose CAT mesh is not known apart)
         for cat in [0, 4] {
             let all = Caster::new(&parts, &mao_formats::model::IDENTITY, true, cat);
@@ -365,22 +425,47 @@ mod tests {
         let part = |name: &str, at: f32, triangles: u16| Part {
             name: name.into(),
             world: mao_formats::model::IDENTITY,
-            vertices: vec![vertex([at, 0.0, 0.0]), vertex([at + 1.0, 0.0, 0.0]), vertex([at, 1.0, 0.0])],
+            vertices: vec![vertex([at, 0.0, 0.0]), vertex([at + 1.0, 0.0, 0.0]), vertex([at, 1.0, 0.0])].into(),
             indices: (0..triangles).flat_map(|_| [0, 1, 2]).collect(),
             material: Default::default(),
         };
         // (a body of two parts, a head, a part with nothing to draw, a rifle)
         let parts = [part("body", 0.0, 2), part("legs", 2.0, 1), part("head", 4.0, 1), part("none", 6.0, 0), part("rifle", 8.0, 3)];
         let caster = Caster::new(&parts, &mao_formats::model::IDENTITY, false, 2);
-        assert_eq!(caster.skin, 0..9);
-        assert_eq!(caster.worn, vec![(6..9, 9..12), (12..15, 12..21)]);
-        assert_eq!(caster.surface.indices[9..12], [6, 7, 8]);
+        let names = |pieces: &[Piece]| pieces.iter().map(|p| (p.vertices[0].position[0], p.indices.len() / 3)).collect::<Vec<_>>();
+        assert_eq!(names(caster.surface.skin()), [(0.0, 2), (2.0, 1)]);
+        assert_eq!(names(caster.surface.worn()), [(4.0, 1), (6.0, 0), (8.0, 3)]);
+        assert_eq!(caster.surface.surface().indices[9..12], [6, 7, 8]);
         let moved = caster.shifted([1.0, 0.0, 0.0]);
-        assert_eq!((moved.skin.clone(), moved.worn.clone()), (caster.skin.clone(), caster.worn.clone()));
-        assert_eq!(moved.surface.positions[12], [9.0, 0.0, 0.0]);
+        assert_eq!((moved.surface.skin().len(), moved.surface.worn().len()), (2, 3));
+        assert_eq!(moved.surface.surface().positions[12], [9.0, 0.0, 0.0]);
         // (a body whose CAT mesh is not known apart is all body)
         let all = Caster::new(&parts, &mao_formats::model::IDENTITY, false, 0);
-        assert_eq!((all.skin.clone(), all.worn.len()), (0..21, 0));
+        assert_eq!((all.surface.skin().len(), all.surface.worn().len()), (5, 0));
+    }
+
+    /// The whole copy of a body is made when it is asked for, not with the body; the geometry it holds meanwhile is the
+    /// drawn parts' own; and it is each part's vertices and triangles one after another, placed in the world.
+    #[test]
+    fn the_whole_copy_is_made_when_asked_for() {
+        let vertex = |x: f32, uv: f32| Vertex { position: [x, 2.0, 0.5], normal: [0.0, 3.0, 4.0], uv: [uv, 1.0 - uv], ..Default::default() };
+        let part = |x: f32| {
+            let mut world = mao_formats::model::IDENTITY;
+            world[12] = x;
+            Part { name: String::new(), world, vertices: (0..5).map(|i| vertex(i as f32, i as f32 * 0.1)).collect(), indices: vec![0, 1, 2, 2, 3, 4].into(), material: Default::default() }
+        };
+        let parts = [part(10.0), part(20.0)];
+        let caster = Caster::new(&parts, &mao_formats::model::IDENTITY, false, 1);
+        let moved = caster.shifted([0.0, 1.0, 0.0]);
+        assert!(!caster.surface.is_made() && !moved.surface.is_made());
+        assert!(std::ptr::eq(caster.surface.skin()[0].vertices.as_ptr(), parts[0].vertices.as_ptr()));
+        let whole = caster.surface.surface();
+        assert_eq!((whole.positions.len(), whole.normals.len(), whole.uvs.len(), whole.indices.len()), (10, 10, 10, 12));
+        assert_eq!((whole.positions[3], whole.positions[8]), ([13.0, 2.0, 0.5], [23.0, 2.0, 0.5]));
+        assert_eq!((whole.normals[7], whole.uvs[6], &whole.indices[6..9]), ([0.0, 0.6, 0.8], [0.1, 0.9], &[5, 6, 7][..]));
+        assert_eq!((moved.surface.surface().positions[8], caster.surface.is_made()), ([23.0, 3.0, 0.5], true));
+        // (the shadow's points: every fourth vertex of each part)
+        assert_eq!(caster.points, [[10.0, 2.0, 0.5], [14.0, 2.0, 0.5], [20.0, 2.0, 0.5], [24.0, 2.0, 0.5]]);
     }
 
     fn standing() -> Caster {
@@ -391,7 +476,7 @@ mod tests {
                 points.push([10.0 + x, 20.0 + y, 5.0 + z]);
             }
         }
-        Caster { translation: [10.0, 20.0, 5.0], points, normals: Vec::new(), surface: Default::default(), skin: 0..0, worn: Vec::new(), own: false, id: 0, size: Size::default(), attractors: Vec::new(), body: Body::default() }
+        Caster { translation: [10.0, 20.0, 5.0], points, normals: Vec::new(), surface: Default::default(), own: false, id: 0, size: Size::default(), attractors: Vec::new(), body: Body::default() }
     }
 
     #[test]

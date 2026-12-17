@@ -48,6 +48,7 @@ impl App {
         }
         self.renderer_settings();
         let camera = self.frame_camera();
+        self.tell_view(&camera, size, dt);
         self.blob_shadows(&camera);
         self.under_liquid(&camera);
         if std::mem::take(&mut self.screenshot) {
@@ -81,18 +82,25 @@ impl App {
         for action in ui.hotbars.tick(now) {
             fire_action(&action, &mut self.keys, &mut self.hud);
         }
-        // Only a change goes to the network thread (a redraw can come thousands of times a second).
-        if let Some(live) = &self.live {
-            if self.keys != self.last_sent {
-                self.last_sent = self.keys;
-                let _ = live.input.send(self.keys);
-            }
-        }
         // (what the client said since the last frame goes to the chat window as its feedback lines, where
         // the original writes its messages: there is no message box of the client's own)
         for text in self.hud.told.drain(..) {
             ui.chat.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, text));
         }
+        self.send_keys();
+    }
+
+    /// What the player does, for the network thread: only a change goes (a redraw can come thousands of times a second).
+    fn send_keys(&mut self) {
+        let Some(live) = self.live.as_ref().filter(|_| self.keys != self.last_sent) else { return };
+        self.last_sent = self.keys;
+        let _ = live.input.send(self.keys);
+    }
+
+    /// The frame's view, at once, for the characters it will show next.
+    fn tell_view(&mut self, camera: &Camera, (width, height): (u32, u32), dt: f32) {
+        self.keys.view = Some(crate::sight::View::of(camera, width as f32 / height.max(1) as f32, self.keys.view, dt));
+        self.send_keys();
     }
 
     /// The wait for the monitor's refresh, when the options window changed it: the surface is set up anew between two

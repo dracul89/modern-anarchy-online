@@ -16,8 +16,9 @@ impl Play {
         let reach = keys.char_distance;
         // (by the distance in all three directions, as `n3VisualDynel_t::Run` measures it, N3.dll 0x100199c0)
         let near = |id: u32| reach <= 0.0 || self.state.entities.get(&id).is_none_or(|e| ((e.0[0] - self.position[0]).powi(2) + (e.0[1] - self.position[1]).powi(2) + (e.0[2] - self.position[2]).powi(2)).sqrt() <= reach);
-        let (model, mut casters, character_parts) = overlay_model(&self.state, &self.state.props, &mut self.characters, &|id| id != self.own && near(id), true);
-        let (own_model, own_casters, _) = overlay_model(&self.state, &self.state.props, &mut self.characters, &|id| id == self.own, false);
+        let (model, mut casters, character_parts) = overlay_model(&self.state, &self.state.props, &mut self.characters, &|id| id != self.own && near(id), true, keys.view.as_ref());
+        let (own_model, own_casters, _) = overlay_model(&self.state, &self.state.props, &mut self.characters, &|id| id == self.own, false, None);
+        self.shown_for = keys.view;
         // (the textures of characters that came into sight are decoded here, on every core, not on the window's
         // thread during the upload: `Textures::prefetch_new`)
         let decoding = Instant::now();
@@ -32,7 +33,7 @@ impl Play {
         let bodies: std::collections::HashMap<u32, (crate::blobshadow::Body, Arc<crate::picking::BodyMesh>)> = casters
             .iter()
             .filter(|c| c.id != 0 && c.body.lo != c.body.hi)
-            .map(|c| (c.id, (c.body, Arc::new(crate::picking::BodyMesh { surface: c.surface.clone(), skin: c.skin.clone(), worn: c.worn.clone() }))))
+            .map(|c| (c.id, (c.body, Arc::new(crate::picking::BodyMesh { posed: c.surface.clone() }))))
             .collect();
         self.tag_heights.retain(|id, _| *id == self.own || self.state.entities.contains_key(id));
         for (id, size) in &sizes {
