@@ -5594,8 +5594,11 @@ impl Characters {
                     3 => (1, (end, length)),
                     _ => (1, (0.0, length)),
                 };
-                // (a death, key 9, is held at its end: direction 3; the cycle played backwards, 4, runs in direction 1)
-                let handle = stack.set_animation(anim, 0, loops, 2, match key.1 { 9 => 3, 4 => 1, _ => 0 }, 1.0, total);
+                // (a death, key 9, is held at its end: direction 3; the cycle played backwards, 4, runs in direction 1;
+                // standing idle, key 0, claims 0 so full-body melee swings at priority -2 can twist hips/torso through follow-through,
+                // while walking/running keeps claims = 2 so legs keep moving during upper-body swings)
+                let move_claims = if key.1 == 0 { 0 } else { 2 };
+                let handle = stack.set_animation(anim, 0, loops, move_claims, match key.1 { 9 => 3, 4 => 1, _ => 0 }, 1.0, total);
                 stack.set_time(handle, range.0, range.1);
                 // (set again on an empty priority there is nothing to fade in from: it plays whole at once, where a fade
                 // from nothing would show the bind pose for its first fifth of a second)
@@ -5638,6 +5641,11 @@ impl Characters {
                 let handle = stack.set_animation(anim, -2, 1, claims, 0, 1.0, total);
                 stack.set_time(handle, 0.0, total);
                 stack.set_speed_scale(handle, speed);
+                // Keep melee swing blend snappy (~12% of length, 40-80ms) instead of 200-300ms so the swing
+                // reaches full weight quickly and holds through follow-through instead of pulling back early.
+                if let Some(e) = stack.entries.iter_mut().find(|e| e.handle == handle) {
+                    e.fade_len = (total * 0.12).clamp(40.0, 80.0);
+                }
                 self.swings_started.insert(id, began);
             }
         }
