@@ -10219,6 +10219,7 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Original: not stated how the original keeps or announces ignoring
 - Client: the list (lower-case names) is stored in ignore.ini beside mao.ini; hides tells and channel lines; says "X is ignored: their tells and channel lines are hidden."
 - A player notices: ignoring is local to this client and not shared with the original
+- Note (2026-12-19): by the user's wish the list is one for all the player's characters again, `ignore.ini` beside `mao.ini` (`ignorelist.rs`), so that a spammer is ignored once: the client's own, where the original's `IgnoreList.bin` is the character's. Each character's list of before is added to it once and set aside as `ignore.ini.merged`.
 - Note (2026-11-23): `ignore.ini` is now in the character's folder (`chars/<id>/`), as the original's `IgnoreList.bin` is in the character's.
 - Where: `crates/mao-client/src/chatwindow.rs:267`; `docs/CLIENT_UI.md:1834`
 - Decision: [ ] port  [ ] leave

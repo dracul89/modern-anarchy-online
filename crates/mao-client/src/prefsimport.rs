@@ -23,7 +23,8 @@
 //!   the fixed keys (`Login.cfg`'s `KEY_` lines) are read at the game's start, as the other keys (`keybindings.rs`);
 //! - takes the install's chat font, chat filter and sound switch (its own `Prefs.xml`), the macros of every character
 //!   (merged into this client's `TextMacro.bin`, one list for all), and for each character its shortcut bars' contents
-//!   (`Containers/ShortcutBar_<n>.xml`, into `shortcutbars.ini`), its ignore list (`IgnoreList.bin`), the tips it
+//!   (`Containers/ShortcutBar_<n>.xml`, into `shortcutbars.ini`), its ignore list (`IgnoreList.bin`, into this
+//!   client's one list for all the characters, `ignorelist.rs`), the tips it
 //!   switched off (`DisabledTipsMap.xml`), the planet map's zoom and where the items stand in its inventory
 //!   (`Inventory.xml`'s cells, into `places.ini`). Not taken: the cells of the bank and the backpacks (the original
 //!   numbers their items otherwise, and how is not known here), shortcuts to an item carried or worn (the original
@@ -569,13 +570,14 @@ pub fn import_at(source: &Path, settings: &Path, stamp: &str, game: Option<&Path
         // (its ignore list and the tips it switched off, added to this client's)
         let names = std::fs::read(dir.join("IgnoreList.bin")).map(|b| ignore_list(&b)).unwrap_or_default();
         if !names.is_empty() {
-            let path = own.join("ignore.ini");
-            let mut list: std::collections::BTreeSet<String> = read(&path).lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect();
+            // (this client's list is one for all the characters, `ignorelist.rs`: every character's names go into it)
+            let path = crate::ignorelist::file_in(settings);
+            let mut list = crate::ignorelist::names(&read(&path));
             let before = list.len();
             list.extend(names.iter().map(|n| n.to_lowercase()));
             if list.len() > before {
                 backup.keep(&path).map_err(|e| e.to_string())?;
-                std::fs::write(&path, list.iter().map(|n| format!("{n}\n")).collect::<String>()).map_err(|e| format!("{}: {e}", path.display()))?;
+                std::fs::write(&path, crate::ignorelist::text(&list)).map_err(|e| format!("{}: {e}", path.display()))?;
                 ignored += list.len() - before;
             }
         }
@@ -830,7 +832,7 @@ mod tests {
         write(&settings.with_file_name("TextMacro.bin"), "");
         std::fs::write(settings.with_file_name("TextMacro.bin"), mine.to_bytes()).unwrap();
         let own = crate::charprefs::dir_in(&settings, 42);
-        write(&own.join("ignore.ini"), "someone\n");
+        write(&settings.with_file_name("ignore.ini"), "someone\n");
         let mut bytes = vec![0, 0, 0xbe, 0xef, 0, 0, 0, 1, 0, 0, 0, 1, 1, 2, 3, 4];
         bytes.extend_from_slice(b"Tawn54\0");
         std::fs::write(char42.join("IgnoreList.bin"), bytes).unwrap();
@@ -855,7 +857,8 @@ mod tests {
         assert!(matches!(&bars.bars[0].cells[3], Some(crate::hotbar::Action::Macro { id: 3, name }) if name == "Hi"));
         assert!(matches!(&bars.bars[0].cells[21], Some(crate::hotbar::Action::Nano { id: 95000, .. })));
         assert!(bars.bars[0].cells[7].is_none());
-        assert_eq!(std::fs::read_to_string(own.join("ignore.ini")).unwrap(), "someone\ntawn54\n");
+        assert_eq!(std::fs::read_to_string(settings.with_file_name("ignore.ini")).unwrap(), "someone\ntawn54\n");
+        assert!(!own.join("ignore.ini").exists());
         assert!(std::fs::read_to_string(own.join("tips.ini")).unwrap().contains("disabled=OnSelectingPlayer"));
         assert_eq!(crate::layout::parse_tabs(&std::fs::read_to_string(own.join("tabs.ini")).unwrap()).get("PlanetMapZoomLev"), Some(&2));
         let places = crate::places::parse(&std::fs::read_to_string(settings.with_file_name("places.ini")).unwrap());

@@ -106,6 +106,7 @@ mod gamepad;
 mod implants;
 mod fxs;
 mod icon;
+mod ignorelist;
 mod knowledge;
 mod precipitation;
 mod storms;

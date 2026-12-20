@@ -13,6 +13,11 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 - A creature told to stop stands where the server stopped it, not where the game last had it.
 - Walking creatures stay on the ground. They used to rise up to a metre toward each place of their path and drop again.
 
+### Chat
+
+- The ignore list is one list for all your characters: someone you ignore on one character is ignored on every
+  character. The lists your characters had are joined into it the first time you start the game.
+
 ## 0.1.28 (2026-12-16)
 
 Smoother play where many characters are about, and fixes to shops: what you buy shows at once, and the shop's window

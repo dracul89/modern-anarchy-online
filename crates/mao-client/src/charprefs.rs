@@ -27,7 +27,8 @@
 //!
 //! Not per character: `places.ini` keeps every character's item cells in one file, by character already, and
 //! `looks.ini` every character's look for the character list; the macros and scripts (the original's
-//! `TextMacro.bin`; the player's wish); the chat filter (`ChatFilterRules` is a `MainPrefs.xml` value, the
+//! `TextMacro.bin`; the player's wish); the ignore list (the original's `IgnoreList.bin` is the character's; the
+//! player's wish, so that a spammer is ignored once: `ignorelist.rs`); the chat filter (`ChatFilterRules` is a `MainPrefs.xml` value, the
 //! install's), the planet maps chosen, the mouse, the sounds and tips on or off (`LoginPrefs.xml` values, the
 //! account's); what the client learned of the world (`whompah.ini`) and its own tools' files (the mission helper,
 //! the tradeskill guide, the help window). The damage meter's two are the character's, written by `damage.rs`
@@ -54,9 +55,9 @@ pub const FILES: &[&str] = &[
     "hotbar.ini",
     // (the option values: the character's are read from its copy, the account's from the shared one, `gui::dvalue`)
     "prefs.xml",
-    // (the ignore list: the original's `IgnoreList.bin` in the character's folder; the pets' names, the original's
-    // `PetName1-6`; the names given to the backpacks)
-    "ignore.ini",
+    // (the pets' names, the original's `PetName1-6`; the names given to the backpacks. The ignore list was here from
+    // 2026-11-23 to 2026-12-19, as the original's `IgnoreList.bin` is in the character's folder: it is one list for
+    // all the characters now, `ignorelist.rs`)
     "petnames.ini",
     "backpacks.ini",
     // (the hidden nano programs; the corner map's place, size and land-control button, the original's
