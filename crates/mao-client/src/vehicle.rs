@@ -61,6 +61,11 @@ pub const GRAVITY: f32 = -20.0;
 const RADIUS: f32 = 0.4;
 /// The longest step `Run` takes at once (+0x104).
 const STEP: f32 = 0.4;
+/// How far over its feet a body set straight on the surface finds a floor to step on ([`Ground::footing`]): this client's
+/// own number, a little over the vehicle's radius.
+const FOOTING_STEP: f32 = 0.5;
+/// The depth of liquid a character swims in (+0x100, `_DAT_100127a4`).
+const SWIM_DEPTH: f32 = 1.19;
 
 /// The line through `start` and `end` on a triangle's front face, before the start or past the end as well (FUN_100190f8 sets
 /// no bound on how far along): the point, its normal and how far along.
@@ -225,6 +230,21 @@ impl Ground {
         (closest, normal, liquid)
     }
 
+    /// The height a body with its feet at `feet` stands at when it is set straight on the surface, with no sweep and no
+    /// fall (the creatures the server walks, `World::walk_paths`): [`Ground::closest`] from [`FOOTING_STEP`] over the feet,
+    /// so a floor that much higher is stepped on; none off the map, and none indoors where there is no floor under it.
+    /// Over liquid deeper than the swimming depth it is the liquid's surface less 0.01, as [`Body::align`] holds a
+    /// swimmer (its liquid mode 0: `closest` gives no more than 1.2 under the surface, the swimming depth is 1.19).
+    pub fn footing(&self, feet: V3) -> Option<f32> {
+        let from = [feet[0], feet[1] + FOOTING_STEP, feet[2]];
+        let known = match &self.terrain {
+            Some(_) => self.terrain_at(from[0], from[2]).is_some(),
+            None => self.zones.floor_below(from, 2000.0).is_some(),
+        };
+        let (closest, _, liquid) = known.then(|| self.closest(from))?;
+        Some(if liquid - closest[1] > SWIM_DEPTH { liquid - 0.01 } else { closest[1] })
+    }
+
     /// `n3TilemapSurface_t::VetoPosition` (0x10018a7c): a place off the map (or not over 0 and under 2000 high) is refused:
     /// back to `previous` when there is one, then held 0.1 inside the map and between 0.01 and 1999.9 high.
     pub fn veto(&self, pos: &mut V3, previous: Option<V3>) -> bool {
@@ -279,7 +299,7 @@ pub struct Body {
 
 impl Default for Body {
     fn default() -> Body {
-        Body { gravity: true, falling: false, vy: 0.0, stuck: 0, normal: [0.0, 1.0, 0.0], smoothed: [0.0, 1.0, 0.0], in_liquid: false, immersion: -9999.0, liquid_mode: 0, swim_depth: 1.19 }
+        Body { gravity: true, falling: false, vy: 0.0, stuck: 0, normal: [0.0, 1.0, 0.0], smoothed: [0.0, 1.0, 0.0], in_liquid: false, immersion: -9999.0, liquid_mode: 0, swim_depth: SWIM_DEPTH }
     }
 }
 
@@ -874,6 +894,18 @@ mod tests {
         assert!(pos[0] > 22.0 && (pos[1] - 0.31).abs() < 0.02, "up the step: {pos:?}");
         let (pos, _) = run_east(&step(1.0), [15.0, 0.01, 5.0], 2.0);
         assert!(pos[0] < 20.0 && pos[1] < 0.1, "held by the ledge: {pos:?}");
+    }
+
+    /// A body set straight on the surface (the creatures the server walks): on the floor under it, on a step within half
+    /// a metre over its feet, not on a ledge higher than that, and nowhere where there is no floor.
+    #[test]
+    fn a_body_set_on_the_surface_stands_on_the_floor_within_a_step() {
+        let is = |h: Option<f32>, want: f32| h.is_some_and(|h| (h - want).abs() < 1e-4);
+        assert!(is(step(0.3).footing([15.0, 0.0, 5.0]), 0.0));
+        assert!(is(step(0.3).footing([22.0, 0.0, 5.0]), 0.3) && is(step(0.3).footing([22.0, 3.0, 5.0]), 0.3));
+        assert_eq!(step(1.0).footing([22.0, 0.0, 5.0]), None);
+        assert!(is(step(1.0).footing([22.0, 0.6, 5.0]), 1.0));
+        assert_eq!(step(0.3).footing([50.0, 0.0, 5.0]), None);
     }
 
     #[test]

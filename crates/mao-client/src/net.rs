@@ -128,11 +128,27 @@ fn hop(game: &str, target: &str, character: u32, say: &dyn Fn(String)) -> Result
     Err(last)
 }
 
-/// Where a creature is being walked to (see `World::paths`).
+/// Where a character is being walked to (see `World::paths`): a creature by the places it was sent, in their order
+/// (`NPCVehicle_t`'s steering, FUN_10070ed6, asks for the goal without the followed dynel, FUN_10070776(0)); a player
+/// after the character it follows (`PlayerVehicle_t`'s, FUN_10071537, asks with it, FUN_10070776(1) → FUN_100706ce).
 #[derive(Clone, Debug, PartialEq)]
 enum Route {
     Waypoints(Vec<[f32; 3]>),
     Chase(u32),
+}
+
+/// The ground as the walked creatures need it (`World::walk_paths`).
+struct Footing<'a> {
+    /// The first surface straight down from a place, no further than a depth: its height (the surface's line test).
+    below: &'a dyn Fn([f32; 3], f32) -> Option<f32>,
+    /// The height a body stands at by a place (its feet): the surface under it, a step up counted.
+    under: &'a dyn Fn([f32; 3]) -> Option<f32>,
+}
+
+impl Footing<'static> {
+    /// No ground known: the heights stay as the messages gave them.
+    #[cfg(test)]
+    const NONE: Footing<'static> = Footing { below: &|_, _| None, under: &|_| None };
 }
 
 /// How fast the walked creatures go (m/s): a walk is `CharVehicle_t`'s mode 2, whose speed FUN_1006f9eb sets to
@@ -142,6 +158,14 @@ const PATH_SPEED: f32 = WALK_SPEED;
 /// `DAT_10161ad0` = 4.0 metres short of the target, standing where it is once within 4 (its square within
 /// `DAT_10161ad8` = 16), the distance taken in three dimensions.
 const CHASE_NEAR: f32 = 4.0;
+/// How near a creature comes to a place of its path before it goes on to the next (FUN_10070776 → FUN_10070562: the
+/// place is dropped while the creature is within the vehicle's arrive distance of it on the flat, the squares compared,
+/// strictly less; the distance is the vehicle's +0x3a4 through its slot +0xb0, 1.0 from `CharVehicle_t`'s constructor
+/// and never written again). The last place is dropped the same way, so a creature stops up to a metre short of it.
+const WAYPOINT_NEAR: f32 = 1.0;
+/// How far under a path's first place the ground is looked for to put the creature on (FUN_1007034b: a line from the
+/// place to `DAT_1015e7ac` = 1.5 under it; the places are sent about a metre over the ground).
+const PATH_DROP: f32 = 1.5;
 
 /// What a `Stat` message's alien experience line adds to the experience's own change (Gamecode FUN_100a2006): when the
 /// message tells an alien level (169) above the one held, the held stat 178, the experience that level took (the new
@@ -423,9 +447,12 @@ struct World {
     /// The characters that died lately and where (kept past their `Despawn`, which the server sends just before the corpse).
     bodies: BTreeMap<u32, ([f32; 3], Instant)>,
     /// How the server moves the creatures (`FollowTarget`, `260f3671`, Gamecode's `FollowTargetIIR_c`, up to 30 places):
-    /// along a path of waypoints (type 1) or after a target (type 2). The client walks them there between the server's
-    /// own position messages; a `SetPos` (`195e496e`) puts one down where it says.
+    /// along a path of places, which both of its types carry (`path_to_follow`). The client walks them there between
+    /// the server's own position messages; a `SetPos` (`195e496e`) puts one down where it says.
     paths: BTreeMap<u32, Route>,
+    /// The creatures a path just put on its first place: to be set on the ground under it at the next step
+    /// (`walk_paths`, which has the ground; the message's reader has not).
+    to_ground: std::collections::BTreeSet<u32>,
     /// Whether one's own character is walking, running or sidestepping this moment (its animation follows it exactly).
     own_moving: bool,
     /// One's own movement mode is walking (the walk/run toggle; the original's mode 2, else 3).
@@ -3451,8 +3478,23 @@ impl World {
         self.position_of(id).map(|p| self.drawn_place(id, p))
     }
 
-    /// Walks the creatures the server set on a path or after a target (`paths`) for `dt` seconds; `own` is one's own place.
-    fn walk_paths(&mut self, dt: f32, own: [f32; 3]) {
+    /// Walks the characters the server set on a path or after a target (`paths`) for `dt` seconds; `own` is one's own
+    /// place, `ground` the playfield's.
+    ///
+    /// A creature goes by its places in their order, each dropped once it is within [`WAYPOINT_NEAR`] of it on the flat,
+    /// and stands when none is left (FUN_10070776(0)); its height is the ground's under it, as its vehicle's is
+    /// (`Vehicle_t::Run` settles every step on the surface), not the places' own, which are about a metre over the
+    /// ground. Where no ground is known the height stays. (The original's vehicle also falls through the air and is
+    /// stopped by walls; here the creature is set straight on the surface under it and goes where it is sent.)
+    fn walk_paths(&mut self, dt: f32, own: [f32; 3], ground: &Footing) {
+        // (a path's first place: the creature on the ground under it, FUN_1007034b's `SetRelPosIgnoreCollision`)
+        for id in std::mem::take(&mut self.to_ground) {
+            if let Some(e) = self.entities.get_mut(&id)
+                && let Some(h) = (ground.below)(e.0, PATH_DROP)
+            {
+                e.0[1] = h;
+            }
+        }
         let ids: Vec<u32> = self.paths.keys().copied().collect();
         for id in ids {
             if self.dead.contains_key(&id) {
@@ -3463,9 +3505,14 @@ impl World {
                 self.paths.remove(&id);
                 continue;
             };
-            let (goal, near) = match &self.paths[&id] {
+            // (the places already reached go first: FUN_10070776's loop)
+            if let Some(Route::Waypoints(points)) = self.paths.get_mut(&id) {
+                let reached = points.iter().take_while(|p| (p[0] - at[0]).powi(2) + (p[2] - at[2]).powi(2) < WAYPOINT_NEAR * WAYPOINT_NEAR).count();
+                points.drain(..reached);
+            }
+            let (goal, chased) = match &self.paths[&id] {
                 Route::Waypoints(points) => match points.first() {
-                    Some(p) => (*p, 0.1),
+                    Some(p) => (*p, false),
                     None => {
                         self.paths.remove(&id);
                         continue;
@@ -3479,9 +3526,9 @@ impl World {
                         let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
                         if length * length > CHASE_NEAR * CHASE_NEAR {
                             let k = (length - CHASE_NEAR) / length;
-                            ([at[0] + d[0] * k, at[1] + d[1] * k, at[2] + d[2] * k], 0.0)
+                            ([at[0] + d[0] * k, at[1] + d[1] * k, at[2] + d[2] * k], true)
                         } else {
-                            (at, 0.0)
+                            (at, true)
                         }
                     }
                     None => {
@@ -3492,10 +3539,7 @@ impl World {
             };
             let (dx, dz) = (goal[0] - at[0], goal[2] - at[2]);
             let left = (dx * dx + dz * dz).sqrt();
-            if left <= near {
-                if let Some(Route::Waypoints(points)) = self.paths.get_mut(&id) {
-                    points.remove(0);
-                }
+            if left <= 0.0 {
                 continue;
             }
             // (a walk is 1.5 a second. A run is the creature's own run speed by the characters' rule, FUN_1006f9eb:
@@ -3511,8 +3555,12 @@ impl World {
             } else {
                 PATH_SPEED
             };
-            let step = (speed * dt).min(left - near);
-            let to = [at[0] + dx / left * step, at[1] + (goal[1] - at[1]) * (step / left), at[2] + dz / left * step];
+            let step = (speed * dt).min(left);
+            let (x, z) = (at[0] + dx / left * step, at[2] + dz / left * step);
+            // (the height: the ground's; with none known a creature keeps its own, and a player after its target
+            // comes to the target's by the way gone, as before)
+            let y = (ground.under)([x, at[1], z]).unwrap_or(if chased { at[1] + (goal[1] - at[1]) * (step / left) } else { at[1] });
+            let to = [x, y, z];
             if let Some(e) = self.entities.get_mut(&id) {
                 e.0 = to;
             }
@@ -9571,14 +9619,14 @@ mod door_tests {
         w.rotations.insert(bull, [0.0, 0.0, 0.0, 1.0]);
         w.fighting.insert(bull, own);
         w.paths.insert(bull, Route::Waypoints(vec![[10.0, 0.0, 0.0]]));
-        w.walk_paths(0.1, [20.0, 0.0, 0.0]);
+        w.walk_paths(0.1, [20.0, 0.0, 0.0], &Footing::NONE);
         let q = w.rotations.get(&bull).copied().unwrap();
         assert!((2.0 * q[1].atan2(q[3]) - std::f32::consts::FRAC_PI_2).abs() < 1e-4, "{q:?}");
         assert!(w.entities[&bull].0[0] > 0.0);
         // (and after its target: towards where the target stands)
         w.rotations.insert(bull, [0.0, 0.0, 0.0, 1.0]);
         w.paths.insert(bull, Route::Chase(own));
-        w.walk_paths(0.1, [-20.0, 0.0, 0.0]);
+        w.walk_paths(0.1, [-20.0, 0.0, 0.0], &Footing::NONE);
         let q = w.rotations.get(&bull).copied().unwrap();
         assert!((2.0 * q[1].atan2(q[3]) + std::f32::consts::FRAC_PI_2).abs() < 1e-4, "{q:?}");
     }
@@ -11668,44 +11716,150 @@ mod movement_tests {
     }
 
     #[test]
+    fn a_pet_walks_the_path_it_is_sent_round_a_corner() {
+        // (the 2026-10-31 capture's pet 0x7b1e6d64, sent running round a building: a `FollowTarget` of type 2 whose target
+        // is the pet itself, its place, and six places to go by: (883.3, 916.6), (854.1, 879.9), (853.1, 919.9) ...)
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let pet = 0x7b1e6d64;
+        let mut w = World { own: 1, ..World::default() };
+        w.entities.insert(pet, ([870.0, 31.8, 900.0], 0));
+        w.add(&Message { kind: 0x260f3671, identity: (0xc350, pet), data: hex("0002190000c3507b1e6d6400000000445cd3a041fe7ae2446527eb06445cd3a041fee148446527eb4455840042033334445bfc0044554400420333344465fc0044566c004203333444689c0044569400420d9629446c5c00445994714210df9844661ecc") }.frame(1));
+        // it is put where the message has it, its body drawn where it was to catch up
+        let placed = w.entities[&pet].0;
+        assert_eq!(w.drawn.get(&pet), Some(&[870.0, 31.8, 900.0]));
+        // and two seconds on it is ten metres along the way to the second place (a run with nothing known of it: 5 a second)
+        for _ in 0..20 {
+            w.walk_paths(0.1, [0.0; 3], &Footing::NONE);
+        }
+        let at = w.entities[&pet].0;
+        let (dx, dz): (f32, f32) = (854.1 - 883.3, 879.9 - 916.6);
+        let length: f32 = (dx * dx + dz * dz).sqrt();
+        let along = ((at[0] - 883.3) * dx + (at[2] - 916.6) * dz) / length;
+        let off = ((at[0] - 883.3) * dz - (at[2] - 916.6) * dx).abs() / length;
+        assert!((placed[0] - 883.3).abs() < 0.1 && (placed[2] - 916.6).abs() < 0.1 && (along - 10.0).abs() < 0.2 && off < 0.2, "put at {placed:?}; two seconds on at {at:?}: {along} along, {off} off");
+        // (its height stays its own with no ground known: the places are a metre over the ground, 32.8 where it stands at 31.8)
+        assert!((at[1] - placed[1]).abs() < 1e-4 && (placed[1] - 31.86).abs() < 0.01, "{placed:?} {at:?}");
+        // it goes round the corner: by every place in turn, never further from the path than the metre a place is reached at
+        let places = [[883.3, 916.6], [854.1, 879.9], [853.1, 919.9], [857.7, 930.4], [858.3, 945.4], [870.3, 920.5f32]];
+        let from_path = |x: f32, z: f32| {
+            places.windows(2).map(|w| {
+                let (ax, az, bx, bz) = (w[0][0], w[0][1], w[1][0], w[1][1]);
+                let t = (((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax).powi(2) + (bz - az).powi(2))).clamp(0.0, 1.0);
+                (x - (ax + (bx - ax) * t)).hypot(z - (az + (bz - az) * t))
+            }).fold(f32::MAX, f32::min)
+        };
+        let mut furthest: f32 = 0.0;
+        let mut seconds: f32 = 2.0;
+        while w.paths.contains_key(&pet) && seconds < 60.0 {
+            w.walk_paths(0.05, [0.0; 3], &Footing::NONE);
+            seconds += 0.05;
+            let at = w.entities[&pet].0;
+            furthest = furthest.max(from_path(at[0], at[2]));
+        }
+        // (the way is 46.9 + 40.0 + 11.5 + 15.0 + 27.6 = 141 metres, less the last metre and what the corners save:
+        // some 27.5 seconds at 5 a second)
+        let end = w.entities[&pet].0;
+        assert!(furthest < 1.01 && (27.0..28.2).contains(&seconds) && (end[0] - 870.3).hypot(end[2] - 920.5) < 1.0, "{furthest} off the path, {seconds} s, ended at {end:?}");
+    }
+
+    /// The other things a `FollowTarget` says, as the original takes them (the captures' forms: FUN_1007382c, FUN_1007034b).
+    #[test]
+    fn a_path_message_stops_places_and_sets_on_the_ground() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let place = |p: [f32; 3]| p.iter().map(|v| format!("{:08x}", v.to_bits())).collect::<String>();
+        let mut w = World { own: 1, ..World::default() };
+        w.names.insert(8, ("Someone".into(), true));
+        for id in [1, 7, 8] {
+            w.entities.insert(id, ([10.0, 5.0, 10.0], 0));
+        }
+        let say = |w: &mut World, id: u32, data: String| w.add(&Message { kind: 0x260f3671, identity: (0xc350, id), data: hex(&data) }.frame(1));
+        // a stop (type 2 following nobody, no places): the creature is where the message has it, its path gone
+        w.paths.insert(7, Route::Waypoints(vec![[50.0, 5.0, 10.0]]));
+        say(&mut w, 7, format!("000219000000000000000040000000{}00", place([12.0, 5.0, 10.0])));
+        assert!(!w.paths.contains_key(&7) && w.entities[&7].0 == [12.0, 5.0, 10.0] && w.drawn.get(&7) == Some(&[10.0, 5.0, 10.0]), "{:?} {:?}", w.paths.get(&7), w.entities[&7]);
+        // a full stop at a place (its one place, where it is): the same
+        say(&mut w, 7, format!("000215000000000000000000000000{0}01{0}", place([13.0, 5.0, 10.0])));
+        assert!(!w.paths.contains_key(&7) && w.entities[&7].0 == [13.0, 5.0, 10.0]);
+        // a creature told to follow another character goes by its places and nowhere without them: it does not come
+        // up to the other (the four metres' rule is the players' vehicle's)
+        say(&mut w, 7, format!("0002190000c35000000001{}{}00", "00000000", place([13.0, 5.0, 10.0])));
+        assert!(!w.paths.contains_key(&7));
+        say(&mut w, 7, format!("0002190000c35000000001{}{}02{}{}", "00000000", place([13.0, 5.0, 10.0]), place([13.0, 6.0, 10.0]), place([13.0, 6.0, 40.0])));
+        assert_eq!(w.paths.get(&7), Some(&Route::Waypoints(vec![[13.0, 6.0, 40.0]])));
+        // a player told to follow another goes after it; told to follow itself, or nobody, it stands
+        say(&mut w, 8, format!("0002190000c35000000001{}{}00", "00000000", place([10.0, 5.0, 10.0])));
+        assert_eq!(w.paths.get(&8), Some(&Route::Chase(1)));
+        say(&mut w, 8, format!("00011902{}{}", place([10.0, 5.0, 10.0]), place([10.0, 5.0, 40.0])));
+        assert!(!w.paths.contains_key(&8));
+        // one's own character is not walked
+        say(&mut w, 1, format!("00011902{}{}", place([20.0, 5.0, 10.0]), place([10.0, 5.0, 40.0])));
+        assert!(!w.paths.contains_key(&1) && w.entities[&1].0 == [10.0, 5.0, 10.0]);
+        // a message for a creature the client has not: nothing
+        say(&mut w, 9, format!("00011902{}{}", place([20.0, 5.0, 10.0]), place([10.0, 5.0, 40.0])));
+        assert!(!w.paths.contains_key(&9) && !w.entities.contains_key(&9));
+        // the ground: a path's first place is 0.9 over a slope that rises 0.1 a metre along z; the creature is set on the
+        // slope under it (found within 1.5 under the place) and walks up the slope, not up to its places a metre over it
+        let slope = |p: [f32; 3]| 4.0 + 0.1 * (p[2] - 10.0);
+        let below = |p: [f32; 3], depth: f32| Some(slope(p)).filter(|h| (p[1] - depth..=p[1]).contains(h));
+        let under = |p: [f32; 3]| Some(slope(p));
+        let ground = Footing { below: &below, under: &under };
+        say(&mut w, 7, format!("00011802{}{}", place([13.0, 4.9, 10.0]), place([13.0, 7.9, 40.0])));
+        w.walk_paths(0.0, [0.0; 3], &ground);
+        assert!((w.entities[&7].0[1] - 4.0).abs() < 1e-4, "{:?}", w.entities[&7].0);
+        for _ in 0..10 {
+            w.walk_paths(1.0, [0.0; 3], &ground);
+        }
+        let at = w.entities[&7].0;
+        assert!((at[2] - 25.0).abs() < 1e-3 && (at[1] - 5.5).abs() < 1e-3, "{at:?}");
+        // (stopped at a place: on the ground under it when that is within 1.5, else at the place's own height)
+        say(&mut w, 7, format!("000215000000000000000000000000{0}01{0}", place([13.0, 5.0, 10.0])));
+        w.walk_paths(1.0, [0.0; 3], &ground);
+        assert_eq!(w.entities[&7].0, [13.0, 4.0, 10.0]);
+        say(&mut w, 7, format!("000215000000000000000000000000{0}01{0}", place([13.0, 9.0, 10.0])));
+        w.walk_paths(1.0, [0.0; 3], &ground);
+        assert_eq!(w.entities[&7].0, [13.0, 9.0, 10.0]);
+    }
+
+    #[test]
     fn creatures_walk_their_paths() {
-        // walked at 1.5 m/s toward the path's end, then stopped there
+        // walked at 1.5 m/s toward the path's end, and stopped once within a metre of it (FUN_10070562)
         let mut w = World { own: 1, ..World::default() };
         w.entities.insert(7, ([0.0; 3], 0));
         w.paths.insert(7, Route::Waypoints(vec![[0.0, 0.0, 3.0]]));
-        w.walk_paths(1.0, [50.0, 0.0, 0.0]);
+        w.walk_paths(1.0, [50.0, 0.0, 0.0], &Footing::NONE);
         assert!((w.entities[&7].0[2] - 1.5).abs() < 1e-4);
-        for _ in 0..3 {
-            w.walk_paths(1.0, [50.0, 0.0, 0.0]);
+        for _ in 0..30 {
+            w.walk_paths(0.1, [50.0, 0.0, 0.0], &Footing::NONE);
         }
-        assert!((w.entities[&7].0[2] - 3.0).abs() < 0.11);
-        // after oneself: stops 4 m short (FUN_100706ce), measured in three dimensions
+        let z = w.entities[&7].0[2];
+        assert!(z > 2.0 && z < 2.16 && !w.paths.contains_key(&7), "{z}");
+        // a player after oneself: stops 4 m short (FUN_100706ce), measured in three dimensions
         w.paths.insert(7, Route::Chase(1));
         for _ in 0..40 {
-            w.walk_paths(1.0, [0.0, 0.0, 20.0]);
+            w.walk_paths(1.0, [0.0, 0.0, 20.0], &Footing::NONE);
         }
         assert!((w.entities[&7].0[2] - 16.0).abs() < 1e-3);
         // (3 m along and 3 up is 4.24 m: it comes on, where on the flat it would have stood; 2.5 along and 3 up it stands)
-        w.walk_paths(1.0, [0.0, 3.0, 19.0]);
+        w.walk_paths(1.0, [0.0, 3.0, 19.0], &Footing::NONE);
         let z = w.entities[&7].0[2];
         assert!(z > 16.1 && z < 16.3, "{z}");
-        w.walk_paths(1.0, [0.0, 3.0, z + 2.5]);
+        w.walk_paths(1.0, [0.0, 3.0, z + 2.5], &Footing::NONE);
         assert!((w.entities[&7].0[2] - z).abs() < 1e-4);
         w.entities.get_mut(&7).unwrap().0 = [0.0, 0.0, 16.0];
         // sent running (the path message's mode 0x19): 5 a second with nothing known of it, and its own run speed
         // (a captured announcement's RunSpeed of 30: 30 / 275 + 5) once it is announced; sent walking again, 1.5
         let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
-        let path = |mode: &str| Message { kind: 0x260f3671, identity: (0xc350, 7), data: hex(&format!("0001{mode}02000000000000000000000000000000000000000042c80000")) }.frame(1);
+        let path = |mode: &str| Message { kind: 0x260f3671, identity: (0xc350, 7), data: hex(&format!("0001{mode}02410000000000000000000000410000000000000042c80000")) }.frame(1);
         w.add(&path("19"));
-        w.walk_paths(1.0, [50.0, 0.0, 0.0]);
+        w.walk_paths(1.0, [50.0, 0.0, 0.0], &Footing::NONE);
         assert!((w.entities[&7].0[2] - 5.0).abs() < 1e-3, "{:?}", w.entities[&7].0);
         let info = Message { kind: 0x271b3a6b, identity: (0xc350, 7), data: hex("003a0a224acb0020da15455ffedf4223dc28444ff918000000003f35f9ab000000003f340eef0000058813576f756e64656420446f636b776f726b657200108c120100000000890bb80000000100201400048448005a001f000000001c0000000000000000800000000801000100010001000100000002000000009cc21e000003f1000017a600000000000482830000000000000001000482810000000000000002000482820000000000000003000482800000000000000004000482840000000000000bd3000003213600000000020000009cc200000000040000000000") }.entity_info().unwrap();
         assert_eq!(info.run_speed, Some(30));
         w.infos.insert(7, info);
-        w.walk_paths(1.0, [50.0, 0.0, 0.0]);
+        w.walk_paths(1.0, [50.0, 0.0, 0.0], &Footing::NONE);
         assert!((w.entities[&7].0[2] - (10.0 + 30.0 / 275.0)).abs() < 1e-3);
         w.add(&path("18"));
-        w.walk_paths(1.0, [50.0, 0.0, 0.0]);
+        w.walk_paths(1.0, [50.0, 0.0, 0.0], &Footing::NONE);
         assert!((w.entities[&7].0[2] - 1.5).abs() < 1e-3);
     }
 
