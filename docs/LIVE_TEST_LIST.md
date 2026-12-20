@@ -1462,9 +1462,13 @@ steps run, a fight).
   the option panel; log out. A second character has no fight target NCU window (its own option, off as before) but
   has target's target on (the account's). Each keeps its own fight target NCU setting at the next start;
   `chars/<id>/prefs.xml` holds only the character's values, `prefs.xml` beside `mao.ini` the account's.
-- [ ] **1** Ignore list, pet names and bag names per character: on one character `/ignore` someone, rename a pet and
-  a backpack; log out. A second character does not ignore them and has its own pet and bag names (those all shared
-  before). `chars/<id>/` holds `ignore.ini`, `petnames.ini` and `backpacks.ini`.
+- [ ] **1** Pet names and bag names per character: on one character rename a pet and a backpack; log out. A second
+  character has its own pet and bag names (those all shared before). `chars/<id>/` holds `petnames.ini` and
+  `backpacks.ini`.
+- [ ] **1** One ignore list for all characters (2026-12-19): on one character `/ignore` someone; log out. A second
+  character ignores them too (`/ignore list`), and un-ignoring there un-ignores them for the first. Names ignored on
+  either character before are on the one list: `ignore.ini` beside `mao.ini`, the old `chars/<id>/ignore.ini` files
+  renamed `ignore.ini.merged`.
 - [ ] **1** Keys per character: on one character change a key in the option panel (say Jump); log out. A second
   character still has the key as it was for all before; change another key there. Each keeps its own keys at the
   next start, and `chars/<id>/character.ini` holds a `[keys]` section. A character whose keys were rebound in the

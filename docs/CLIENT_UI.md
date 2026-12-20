@@ -9257,6 +9257,19 @@ values; a bag's name is in the character's `Containers/Container_%ux%u.xml`. The
 before (`pets::forget_names`, `loot::forget_bag_names`); the chat window reads the character's ignore list when it
 loads the character's chat windows (`ChatWindow::load_panes`). **Not tried live.**
 
+**The ignore list is one for all the characters (2026-12-19).** The user's wish, against the original and against the
+paragraph above: a spammer ignored on one character is ignored on every character. `ignore.ini` is beside `mao.ini`
+again (`ignorelist.rs`) and no longer among `charprefs::FILES`. The client has one such place, not one for each
+account, so characters of two accounts played from the same settings folder share the list too. Each character's own
+list of before (`chars/<id>/ignore.ini`) is taken in once: its names are added to the shared list and the file is
+renamed `ignore.ini.merged`, so a name taken off later does not come back from it. A name un-ignored on one character
+while the lists were apart, and still on another's, is ignored again after that; `/ignore list` shows it. `/ignore`
+changes the list as the file has it at that moment (`ignorelist::set_in`), so two games open at once do not write over
+each other's names; the other game hides the new name's lines from its next start. The import of the original's
+settings puts every character's `IgnoreList.bin` into the one list. A preview (`MAO_UI_PREVIEW`) no longer writes the
+list: it used to write its own, empty but for the name toggled, over the player's. Tests: `ignorelist::tests`,
+`prefsimport::tests::an_import_takes_bars_macros_and_lists`.
+
 The keys, the pet window's switches and the bars' kind too (2026-11-23): the character's `character.ini`
 (`Settings::character_text`) now holds, besides `hotbars` and `lock_hotbars`, the whole `[keys]` section (the
 original keeps the keys per character, the `KeyBindings` archive of the character's `Prefs.xml`: `keybindings.rs`),

@@ -484,8 +484,9 @@ pub struct ChatWindow {
     scroll_to_end: bool,
     /// Keeps the command list shown when the window itself has no keyboard focus (the previews).
     keep_list: bool,
-    /// The characters whose tells and channel lines are hidden (lower case), kept in the character's `ignore.ini`
-    /// (the original's `IgnoreList.bin` in the character's folder: `IgnoreSystem_t`, `Preferences_t::DeleteGamePrefs`).
+    /// The characters whose tells and channel lines are hidden (lower case), kept in `ignore.ini` beside `mao.ini`: one
+    /// list for all the player's characters (`ignorelist.rs`; the original's is the character's, `IgnoreList.bin` in
+    /// its folder: `IgnoreSystem_t`, `Preferences_t::DeleteGamePrefs`).
     ignored: std::collections::BTreeSet<String>,
     /// The lines sent before, oldest first, and the one recalled with the arrow keys (`None`: the line being typed).
     history: Vec<String>,
@@ -514,10 +515,6 @@ impl Default for ChatWindow {
     }
 }
 
-fn ignore_path() -> std::path::PathBuf {
-    crate::charprefs::file("ignore.ini")
-}
-
 /// The ignore list as the chat connection's thread sees it (`IgnoreSystem_t::IsCharacterIgnored`, which
 /// `HandleVicinityMessage` and `HandleGroupMessage` ask before anything else).
 static IGNORED: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
@@ -529,19 +526,30 @@ pub fn ignores(name: &str) -> bool {
 
 fn load_ignored() -> std::collections::BTreeSet<String> {
     // (previews and tests do not read the player's list)
-    if std::env::var_os("MAO_UI_PREVIEW").is_some() || cfg!(test) {
+    if crate::charprefs::detached() {
         return Default::default();
     }
-    let list: std::collections::BTreeSet<String> = std::fs::read_to_string(ignore_path()).map(|t| t.lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect()).unwrap_or_default();
+    let list = crate::ignorelist::load_in(&crate::settings::Settings::path());
     *IGNORED.lock().unwrap_or_else(|e| e.into_inner()) = list.clone();
     list
 }
 
-fn save_ignored(list: &std::collections::BTreeSet<String>) {
-    if !cfg!(test) {
-        *IGNORED.lock().unwrap_or_else(|e| e.into_inner()) = list.clone();
-        let _ = std::fs::write(ignore_path(), list.iter().map(|n| format!("{n}\n")).collect::<String>());
+/// A name put on the ignore list or taken off it: the list after. It is the file's list of that moment with the change
+/// (`ignorelist::set_in`), so what another character's game put there since is kept; previews and tests change `held`
+/// alone and leave the player's file as it is. (Until 2026-12-19 a preview wrote its own list over the player's.)
+fn set_ignored(held: &std::collections::BTreeSet<String>, key: &str, on: bool) -> std::collections::BTreeSet<String> {
+    if crate::charprefs::detached() {
+        let mut list = held.clone();
+        if on {
+            list.insert(key.to_string());
+        } else {
+            list.remove(key);
+        }
+        return list;
     }
+    let list = crate::ignorelist::set_in(&crate::settings::Settings::path(), key, on);
+    *IGNORED.lock().unwrap_or_else(|e| e.into_inner()) = list.clone();
+    list
 }
 
 /// How many lines are kept.
@@ -751,7 +759,7 @@ impl ChatWindow {
             return;
         }
         self.loaded_for = Some(character);
-        // (the ignore list is the character's too)
+        // (the ignore list is read with them: one list for every character, `ignorelist.rs`)
         self.ignored = load_ignored();
         let prefs = character.and_then(crate::aoprefs::prefs_dirs).map(|d| d.1);
         self.panes = chatgroups::load(prefs.as_deref());
@@ -1389,13 +1397,9 @@ impl ChatWindow {
             return;
         }
         let key = name.to_lowercase();
-        let text = if self.ignored.remove(&key) {
-            command_text("ChatCmdFeedback_Ignore_UnignoringCharacter")
-        } else {
-            self.ignored.insert(key);
-            command_text("ChatCmdFeedback_Ignore_IgnoringCharacter")
-        };
-        save_ignored(&self.ignored);
+        let on = !self.ignored.contains(&key);
+        self.ignored = set_ignored(&self.ignored, &key, on);
+        let text = command_text(if on { "ChatCmdFeedback_Ignore_IgnoringCharacter" } else { "ChatCmdFeedback_Ignore_UnignoringCharacter" });
         self.push(Line::new(Kind::System, text.replace("%s", name)));
     }
 
