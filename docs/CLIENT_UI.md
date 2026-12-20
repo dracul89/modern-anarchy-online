@@ -2881,6 +2881,58 @@ learnt from two paths in a row (how far along the first the second starts, over 
 running one keeps up. Tested (`creatures_walk_their_paths`) and checked live: the body's place now matches its corpse's to
 half a metre. Dead ones stop. Kills and loots tried live (2026-10-29, Sadlee): two items taken from a Reet of Paradise.
 
+**Paths with corners (2026-12-19).** The paragraph above has type 2 wrong, and so had the client. It was read by the
+protocol's description of the message, which ends type 2 after the creature's place with four unknown words; the original's
+reader (`FollowTargetIIR_c`, vtable 0x10161f58, reader FUN_10073679) goes on to a count and places, as type 1 has:
+
+| | after the lead byte, the type and the mode |
+|---|---|
+| type 1 | count, places (the first is where the creature is); it is read as following itself |
+| type 2 | whom it follows (an identity), a float (unused), where the creature is, count, places |
+
+The mode is the movement action it goes by: 0x18 the switch to walking, 0x19 to running, 0x15 the full stop. Of 19,777
+captured messages 16,935 are type 1, always two places, and 2,842 type 2: the creature itself with 3 to 24 places (2,455:
+every path that has a corner, most of them pets going round buildings after their masters), nobody with no place (387: a
+stop, with where it stops) or nobody with the one place it stands at (114). None names another character. The client took
+"follows itself" for a chase of itself at four metres and stood the creature still until the next message, a second or so
+later, when it jumped. The report was of pet pathing, a bureaucrat's by name; nothing in the message or the client tells
+one profession's pets from another's.
+
+What the original does with it (handler FUN_1007382c, then `CharVehicle_t`'s FUN_1007034b, then the vehicle's steering),
+and the client now (`mao_net::n3::follow_target`, `World::path_to_follow`, `World::walk_paths`):
+
+* the creature's place, when not zero, is where it is: `UpdateReconcilePos` and `SetRelPosRot`. The client puts it there
+  and leaves its drawn place to catch up (`reconcile`); a stop's place is taken too, which it was not;
+* a first place that is not zero: the creature is put on the ground under it (a line from the place to 1.5 under it,
+  `DAT_1015e7ac`, then `SetRelPosIgnoreCollision`), and the places after it are kept to go by (30 at most); with no second
+  place the first alone is kept;
+* every NPC has `NPCVehicle_t` (FUN_10078013 → FUN_10057924), whose steering (FUN_10070ed6) takes its goal from
+  FUN_10070776(0) while the creature follows anyone, itself included: the first place kept, each dropped once the creature
+  is within the vehicle's arrive distance of it on the flat (1.0, +0x3a4, the squares compared: FUN_10070562), its own
+  place when none is left. So a creature goes by its places in order and stops up to a metre short of the last. Following
+  nobody, it halts;
+* the four metres short of the followed dynel (FUN_100706ce) is `PlayerVehicle_t`'s only (FUN_10071537 →
+  FUN_10070776(1)). The client had it on creatures (`Route::Chase`); it is kept for a player sent after another character;
+* the vehicle runs on the surface, so a creature's height is the ground's. The places are sent about a metre over the
+  ground (a median 0.96 m in the captures), and the client used to slide a creature up to each: it now stands on the
+  playfield's surface under it (`vehicle::Ground::footing`: the surface's closest point from half a metre over its feet;
+  in a generated dungeon the tile-map's ground and the props' floors), and keeps its height where no ground is known.
+
+Replayed offline over the 2026-10-31 capture, the two pets (0x7b1e6d64, 0x7b1e6d65) are a median 2.7 m from where the
+server next has them after a path of several places (7.4 m while they stood at its start), and 0.4 m after a two-place
+path or a stop. The rest was not looked into further than this: between one message and the next the capture's pets
+cover from 7 to 13.5 metres a second, where the client runs a steady 13.
+The ground was checked the same way: in playfields 540 and 4310 of that capture the client's surface under a creature's
+place is 0.01 under that place (the vehicle's margin over the surface) for 96 to 97 in a hundred of 567 places, and the
+surface found within 1.5 under a path's first place likewise; the rest are places the server has a metre or more over
+the ground (in playfield 4001 a fifth of 61 places, most of them 1.01 over it). The stretch in generated mission
+dungeons was not checked: the tool that loads a playfield offline does not build those.
+Not ported: the vehicle's easing in and out of its speed (`SteeringDirArrive`), its falling and its walls, and the
+handler's leaving alone a creature that is rooted or on the ground (movement modes 1, 8, 9, 0xb, 0xc); see `NPC-011`.
+Tests: `n3::follow_target_tests`, `net::movement_tests::a_pet_walks_the_path_it_is_sent_round_a_corner`,
+`a_path_message_stops_places_and_sets_on_the_ground`, `creatures_walk_their_paths`. `MAO_PATH_LOG=1` says each message's
+place and route as it comes.
+
 **Bodies stay down.** The server despawns a dead creature ten seconds or so after it dies and announces its corpse where it
 fell; the client used to clear the death on the despawn, so the body stood up again. Now a dead body's despawn keeps it lying
 there (dead, its death animation held) as its corpse's picture until the corpse itself despawns, and then both go; any other

@@ -4,6 +4,15 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Pets and creatures
+
+- Pets and creatures follow the paths the server sends them round corners. A pet sent round a building after its master
+  used to stand still until the server's next message and then jump. It was reported for a bureaucrat's pets.
+- A creature told to stop stands where the server stopped it, not where the game last had it.
+- Walking creatures stay on the ground. They used to rise up to a metre toward each place of their path and drop again.
+
 ## 0.1.28 (2026-12-16)
 
 Smoother play where many characters are about, and fixes to shops: what you buy shows at once, and the shop's window

@@ -9,7 +9,29 @@ impl Play {
         // (flying, the vehicle is drawn nose up or down as it is reported)
         self.state.rotations.insert(self.own, n3::pitched_rotation(self.heading, elevation));
         // (the creatures the server walks: along their paths, after their targets)
-        self.state.walk_paths(dt, self.position);
+        {
+            // (their ground: the playfield's surfaces as one's own vehicle has them; where it has none, a generated
+            // dungeon, the tile-map's ground and the floors of the props' meshes)
+            let surface = self.land.zones.clone().map(|z| crate::vehicle::Ground { zones: z, terrain: self.land.terrain.clone().map(|t| {
+                let s = t.height_scale;
+                (t, s)
+            }), offset: 0.0 });
+            let (terrain, collision) = (self.land.terrain.as_ref(), &self.land.collision);
+            let floors = |p: [f32; 3], up: f32, down: f32| {
+                let tiles = terrain.map(|t| t.height_at(p[0], p[2], t.height_scale)).filter(|h| (p[1] - down..=p[1] + up).contains(h));
+                let floor = collision.floor(p[0], p[2], p[1], up, down);
+                tiles.into_iter().chain(floor).reduce(f32::max)
+            };
+            let below = |p: [f32; 3], depth: f32| match surface.as_ref() {
+                Some(g) => g.line(p, [p[0], p[1] - depth, p[2]]).map(|(hit, _)| hit[1]),
+                None => floors(p, 0.0, depth),
+            };
+            let under = |p: [f32; 3]| match surface.as_ref() {
+                Some(g) => g.footing(p),
+                None => floors(p, 0.6, 0.6),
+            };
+            self.state.walk_paths(dt, self.position, &Footing { below: &below, under: &under });
+        }
         // (the tower sites' lightning rolls)
         self.state.tower_lightning(dt);
         // (and the other characters between their movement messages)

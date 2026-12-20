@@ -22,63 +22,76 @@ impl World {
         }
     }
 
-    /// A path to walk or run along (`FollowTarget`, `260f3671`).
+    /// A path to walk or run along (`FollowTarget`, `260f3671`), as Gamecode's `FollowTargetIIR_c` takes it (its handler
+    /// FUN_1007382c, then `CharVehicle_t`'s FUN_1007034b):
+    ///
+    /// - a place of the creature's own that is not zero is where it is now: its drawn place is left to catch up
+    ///   (`UpdateReconcilePos`) and it is put there (`SetRelPosRot`). Both types have it: type 1 as its first place;
+    /// - the mode is the movement action it goes by, the switch to walking (0x18) or to running (0x19);
+    /// - whom it follows is kept (type 1: itself; type 2: the identity sent, nobody when it names no dynel here);
+    /// - a first place that is not zero: the creature is set on the ground under it (`walk_paths` does it, with
+    ///   [`PATH_DROP`]), and the places after it are the ones to go by, up to the first zero one. With no second place the
+    ///   first alone is kept, which the creature stands on already.
+    ///
+    /// A creature then goes by its places while it follows anyone, itself included, and stands when it follows nobody: a
+    /// stop is a type 2 with no target. (Until 2026-12-19 type 2 was read by the protocol's description, which ends before
+    /// its places: a creature was sent after its target at four metres, and since the live server always names the
+    /// creature itself there, a pet sent by a path round a corner stood where it was until the next message; its place
+    /// in a stop was not taken either.) A player goes after the one it follows instead (`Route::Chase`); the captures
+    /// have no player sent this message.
+    ///
+    /// Not read here: the original leaves the mode and the path alone for a creature whose movement mode is sitting,
+    /// rooted and the like (FUN_10070a2f giving 1, 8, 9, 0xb or 0xc), and for a player that is dead or follows a dead one.
     fn path_to_follow(&mut self, m: &Message) {
-        if m.kind == 0x260f3671 {
-            if let Ok(p) = mao_net::schema::Schema::global().parse_n3(m.kind, &m.data) {
-                let kind = p.value.get("Type").and_then(mao_net::schema::Value::as_int).unwrap_or(0);
-                let info = p.value.get("Info");
-                // (the byte after the kind: whether it walks or runs there)
-                if p.value.get("Unknown1").and_then(mao_net::schema::Value::as_int) == Some(mao_net::n3::PATH_RUN as i64) {
-                    self.path_runs.insert(m.identity.1);
-                } else {
-                    self.path_runs.remove(&m.identity.1);
-                }
-                // (that byte is the walk or run mode's movement type, 0x18 or 0x19: the creature goes in that mode)
-                match p.value.get("Unknown1").and_then(mao_net::schema::Value::as_int) {
-                    Some(k) if k == mao_net::n3::PATH_WALK as i64 => {
-                        self.walk_modes.insert(m.identity.1, true);
-                    }
-                    Some(k) if k == mao_net::n3::PATH_RUN as i64 => {
-                        self.walk_modes.insert(m.identity.1, false);
-                    }
-                    _ => {}
-                }
-                let vector = |v: &mao_net::schema::Value| -> Option<[f32; 3]> {
-                    let f = |n: &str| match v.get(n) {
-                        Some(mao_net::schema::Value::Float(x)) => Some(*x as f32),
-                        _ => None,
-                    };
-                    Some([f("X")?, f("Y")?, f("Z")?])
-                };
-                let path = match kind {
-                    1 => match info.and_then(|i| i.get("Waypoints")) {
-                        Some(mao_net::schema::Value::List(points)) => Some(Route::Waypoints(points.iter().filter_map(vector).collect())),
-                        _ => None,
-                    },
-                    2 => info.and_then(|i| i.get("Target")).and_then(|t| t.get("Instance")).and_then(mao_net::schema::Value::as_int).map(|t| Route::Chase(t as u32)),
-                    _ => None,
-                };
-                if std::env::var_os("MAO_PATH_LOG").is_some() {
-                    eprintln!("combat: [{:.2}] {:#x} {} follows {path:?}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() % 1000.0), m.identity.1, self.names.get(&m.identity.1).map_or("?", |n| n.0.as_str()));
-                }
-                match path {
-                    Some(Route::Waypoints(mut points)) if m.identity.1 != self.own && !points.is_empty() => {
-                        // (the first place is where the server has it now: it starts from there)
-                        let start = points.remove(0);
-                        if let Some(e) = self.entities.get_mut(&m.identity.1) {
-                            e.0 = start;
-                        }
-                        self.paths.insert(m.identity.1, Route::Waypoints(points));
-                    }
-                    Some(path) if m.identity.1 != self.own => {
-                        self.paths.insert(m.identity.1, path);
-                    }
-                    _ => {
-                        self.paths.remove(&m.identity.1);
-                    }
-                }
+        let Some(f) = mao_net::n3::follow_target(m) else { return };
+        let id = m.identity.1;
+        // (the mode: whether it walks or runs there, and its movement mode with it)
+        if f.mode == mao_net::n3::PATH_RUN {
+            self.path_runs.insert(id);
+            self.walk_modes.insert(id, false);
+        } else {
+            self.path_runs.remove(&id);
+            if f.mode == mao_net::n3::PATH_WALK {
+                self.walk_modes.insert(id, true);
             }
+        }
+        let zero = |p: &[f32; 3]| *p == [0.0; 3];
+        let follows = (f.target.1 == self.own || self.entities.contains_key(&f.target.1)).then_some(f.target.1);
+        // (the places to go by: those after the first, or the first alone when there is no second)
+        let rest = if f.waypoints.get(1).is_some_and(|p| !zero(p)) { &f.waypoints[1..] } else { &f.waypoints[..] };
+        let goals: Vec<[f32; 3]> = rest.iter().copied().take_while(|p| !zero(p)).collect();
+        let player = self.names.get(&id).is_some_and(|n| n.1);
+        let route = match follows {
+            Some(target) if player => (target != id).then_some(Route::Chase(target)),
+            Some(_) if !goals.is_empty() => Some(Route::Waypoints(goals)),
+            _ => None,
+        };
+        if std::env::var_os("MAO_PATH_LOG").is_some() {
+            eprintln!("combat: [{:.2}] {:#x} {} at {:?} follows {route:?}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() % 1000.0), id, self.names.get(&id).map_or("?", |n| n.0.as_str()), f.start);
+        }
+        self.paths.remove(&id);
+        if id == self.own {
+            return;
+        }
+        let Some(&(at, _)) = self.entities.get(&id) else { return };
+        let mut to = at;
+        if !zero(&f.start) {
+            to = f.start;
+        }
+        if let Some(first) = f.waypoints.first().filter(|p| !zero(p)) {
+            to = *first;
+            self.to_ground.insert(id);
+        }
+        if to != at {
+            // (drawn where it was, to catch up: `reconcile`)
+            let drawn = self.drawn_place(id, at);
+            self.drawn.insert(id, drawn);
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.0 = to;
+            }
+        }
+        if let Some(route) = route {
+            self.paths.insert(id, route);
         }
     }
 

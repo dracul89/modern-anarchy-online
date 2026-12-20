@@ -2380,6 +2380,47 @@ pub fn corpse_look(data: &[u8]) -> Option<CorpseLook> {
 pub const PATH_WALK: u8 = 0x18;
 pub const PATH_RUN: u8 = 0x19;
 
+/// A `FollowTarget` (`260f3671`) as the original reads it (Gamecode's `FollowTargetIIR_c`, its reader FUN_10073679): after
+/// a lead byte the type and the mode (the movement action the creature goes by: [`PATH_WALK`], [`PATH_RUN`] or the full
+/// stop, 0x15). Type 1 has a count and that many places, the first of them where the creature is, and is read as
+/// following itself. Type 2 has whom it follows (an identity, zero for nobody), a float the client does not use, where
+/// the creature is, and then a count and places as type 1 has. (The protocol's description, taken from elsewhere, ends
+/// type 2 after the creature's place with four unknown words: the count and the places were never read, and a pet sent
+/// round a corner stood still.) The vehicle keeps 30 places; more are not taken.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FollowTarget {
+    pub mode: u8,
+    /// Whom the creature follows: itself for type 1; `(0, 0)` is nobody.
+    pub target: (u32, u32),
+    /// Where the creature is.
+    pub start: [f32; 3],
+    /// The places to go by, the first of them where the creature starts from.
+    pub waypoints: Vec<[f32; 3]>,
+}
+
+/// Reads a [`FollowTarget`] (`None` for another kind, another type, or one cut short).
+pub fn follow_target(m: &Message) -> Option<FollowTarget> {
+    if m.kind != 0x260f3671 {
+        return None;
+    }
+    let d = &m.data;
+    let word = |at: usize| d.get(at..at + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()));
+    let place = |at: usize| Some([f32::from_bits(word(at)?), f32::from_bits(word(at + 4)?), f32::from_bits(word(at + 8)?)]);
+    let places = |at: usize| -> Option<Vec<[f32; 3]>> {
+        let count = *d.get(at)? as usize;
+        (0..count.min(30)).map(|k| place(at + 1 + 12 * k)).collect()
+    };
+    let mode = *d.get(2)?;
+    match *d.get(1)? {
+        1 => {
+            let waypoints = places(3)?;
+            Some(FollowTarget { mode, target: m.identity, start: waypoints.first().copied().unwrap_or([0.0; 3]), waypoints })
+        }
+        2 => Some(FollowTarget { mode, target: (word(3)?, word(7)?), start: place(15)?, waypoints: places(27)? }),
+        _ => None,
+    }
+}
+
 /// A player's `MonsterData` and body scale, read on from after the word at `+0xa0` as the full update's reader does
 /// (Gamecode FUN_1007916d, the branch of a character that is no NPC): a word and seven shorts; two strings when
 /// `flags2` has `0x400000`; with the flags' bit 26 a word (versions after 0x39) and a string, the organization's
@@ -3329,6 +3370,39 @@ mod entity_tests {
         assert!(info.is_player());
         assert_eq!(info.unknown_a0, Some(365));
         assert!(info.textures.is_empty() || info.textures.iter().all(|t| !t.0.is_empty()));
+    }
+}
+
+#[cfg(test)]
+mod follow_target_tests {
+    use super::*;
+
+    fn hex(s: &str) -> Vec<u8> {
+        (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
+    }
+
+    /// The captures' four forms of `FollowTarget`: a walk from one place to another (type 1); a pet sent running round a
+    /// building (type 2, following itself, six places); a stop (type 2, nobody followed, no places); and a stop at a
+    /// place (type 2, the full stop's mode, the one place where it is).
+    #[test]
+    fn the_follow_target_message_is_read_as_the_original_reads_it() {
+        let say = |id: u32, data: &str| follow_target(&Message { kind: 0x260f3671, identity: (0xc350, id), data: hex(data) }).unwrap();
+        let walk = say(7, "000118024561010b424fb3324444cc104560f378425200004444b2ba");
+        assert_eq!((walk.mode, walk.target, walk.waypoints.len()), (PATH_WALK, (0xc350, 7), 2));
+        assert!((walk.start[0] - 3600.07).abs() < 0.01 && walk.start == walk.waypoints[0] && (walk.waypoints[1][2] - 786.79).abs() < 0.01, "{walk:?}");
+        let pet = say(0x7b1e6d64, "0002190000c3507b1e6d6400000000445cd3a041fe7ae2446527eb06445cd3a041fee148446527eb4455840042033334445bfc0044554400420333344465fc0044566c004203333444689c0044569400420d9629446c5c00445994714210df9844661ecc");
+        assert_eq!((pet.mode, pet.target, pet.waypoints.len()), (PATH_RUN, (0xc350, 0x7b1e6d64), 6));
+        assert!((pet.start[0] - 883.3).abs() < 0.1 && (pet.start[2] - 916.6).abs() < 0.1, "{pet:?}");
+        assert!((pet.waypoints[1][0] - 854.1).abs() < 0.1 && (pet.waypoints[1][2] - 879.9).abs() < 0.1 && (pet.waypoints[5][0] - 870.3).abs() < 0.1, "{pet:?}");
+        let stop = say(7, "0002190000000000000000400000004560ffa0424fb3324444cc6d00");
+        assert_eq!((stop.mode, stop.target, stop.waypoints.len()), (PATH_RUN, (0, 0), 0));
+        assert!((stop.start[0] - 3599.98).abs() < 0.01, "{stop:?}");
+        let halt = say(7, "00021500000000000000000000000045611fbf4252fae14442655c0145611fbf4252fae14442655c");
+        assert_eq!((halt.mode, halt.target, halt.waypoints.clone()), (0x15, (0, 0), vec![halt.start]));
+        // (another kind, another type and one cut short are not read)
+        assert!(follow_target(&Message { kind: 0x260f3671, identity: (0xc350, 7), data: hex("000318024561010b") }).is_none());
+        assert!(follow_target(&Message { kind: 0x260f3671, identity: (0xc350, 7), data: hex("000118024561010b424fb3324444cc10") }).is_none());
+        assert!(follow_target(&Message { kind: 0x54111123, identity: (0xc350, 7), data: hex("000118024561010b424fb3324444cc104560f378425200004444b2ba") }).is_none());
     }
 }
 
