@@ -4,7 +4,10 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.29 (2026-12-19)
+
+Pets and creatures walk the paths the server sends them, round corners and on the ground, and the ignore list is one
+list for all your characters.
 
 ### Pets and creatures
 
