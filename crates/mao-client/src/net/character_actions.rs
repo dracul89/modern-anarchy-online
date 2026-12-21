@@ -180,7 +180,7 @@ impl World {
                 }
                 // - 0x56 (case 21, 0x1005dc6a) and 0x57 (case 22, 0x1005dc76) give the character's movement controller (+0x50,
                 //   FUN_1006f2e1: its +0x178, vtable +0x18) a movement: 0x56 sitting down (0x1e), 0x57 standing up (0x25
-                //   `LeaveSit`; 0x29 or 0x2a when its `WaitState`, stat 430, is 0xf or 0x10, which this client does not keep).
+                //   `LeaveSit`; 0x29 or 0x2a when its `WaitState`, stat 430, is 0xf or 0x10: `resting`).
                 //   One's own too, for the play loop (`own_seat`): the original stands only by the server's 0x57, the echo
                 //   of the one its sit toggle asks (every stand-up in the captures: the client's 0x57, the server's 0x57
                 //   back, and never the movement 0x25 from the client).
@@ -191,10 +191,17 @@ impl World {
                     }
                     if m.identity.1 == self.own {
                         self.own_seat = Some(true);
+                        self.own_woke = false;
                     }
                 }
                 // - 0x57 when sleeping or lounging (`WaitState` 0xf or 0x10): back to sitting on the ground, one's own too
-                0x57 if self.resting.remove(&m.identity.1).is_some() => {}
+                //   (whose `WaitState` is then 0 from sleeping and 2 from lounging: `World::own_wait_state`)
+                0x57 if self.resting.contains_key(&m.identity.1) => {
+                    let was = self.resting.remove(&m.identity.1);
+                    if m.identity.1 == self.own {
+                        self.own_woke = was == Some(0xf);
+                    }
+                }
                 0x57 if m.identity.1 != self.own => {
                     self.stand_up(m.identity.1);
                 }
@@ -203,6 +210,7 @@ impl World {
                     self.seated.remove(&m.identity.1);
                     self.grounded.remove(&m.identity.1);
                     self.own_seat = Some(false);
+                    self.own_woke = false;
                 }
                 // - 0xa2 (case 55, 0x1005e54d, after the client's `/sneak` 0xa3): FUN_10044ff9 gives the movement controller the
                 //   sneak mode (0x1c, `SwitchToSneakMode`): the character is sneaking

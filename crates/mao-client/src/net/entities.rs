@@ -312,6 +312,7 @@ impl World {
                         self.seated.remove(&m.identity.1);
                         self.resting.remove(&m.identity.1);
                     }
+                    self.own_woke = false;
                     self.own_seat = Some(mode == 8);
                 }
             }

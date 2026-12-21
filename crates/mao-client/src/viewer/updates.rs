@@ -338,6 +338,7 @@ impl App {
             self.hud.lc_district = info;
         }
         self.hud.nameplates = std::mem::take(&mut update.nameplates);
+        self.own_tag_height = self.hud.nameplates.iter().find(|t| t.own).map(|t| t.at[2]);
         let now = std::time::Instant::now();
         for (at, text, colour, own) in std::mem::take(&mut update.combat_texts) {
             self.hud.combat_texts.push(crate::ui::CombatText { world: mao_render::glam::Vec3::from(at), text, colour, own, born: now });
@@ -388,6 +389,10 @@ impl App {
         // (into the last update's buffers where the parts kept their sizes: `Renderer::reupload`)
         w.renderer.reupload_follow(&w.gpu, &mut w.scene, &update.own_model, &mut |k, i| self.textures.get_for_upload(k, i));
         crate::prof::add("upload-own", own_started.elapsed());
+        // (shown from the next frame on as what the window had, on its way to this pose: `owntween`; not a body in
+        // another playfield or set down elsewhere)
+        let fresh = update.scene.is_some() || update.new_camera;
+        self.own_tween.arrive(std::mem::take(&mut update.own_model), update.own_time, own_started, fresh);
         self.casters = std::mem::take(&mut update.casters);
         self.character_parts = std::mem::take(&mut update.character_parts);
         // (a playfield entered, the first one too: the original makes a new camera behind the character;
@@ -409,6 +414,9 @@ impl App {
             // (from when the character was there, not from when the update is read, a frame or two later:
             // see `Update::own_time`)
             self.own_at = update.own_time.unwrap_or_else(std::time::Instant::now);
+            // (and its height: what the update gives for this moment, for the height shown to meet)
+            self.own_floor = update.own_floor;
+            self.own_height.arrive(crate::owntween::carried(p[1], update.own_velocity[1], self.own_at.elapsed().as_secs_f32().min(0.12), update.own_floor), fresh);
         }
         let uploading = std::time::Instant::now();
         w.renderer.reupload_overlay(&w.gpu, &mut w.scene, &update.model, &mut |k, i| self.textures.get_for_upload(k, i));

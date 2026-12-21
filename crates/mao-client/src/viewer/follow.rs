@@ -74,19 +74,33 @@ impl App {
         self.follow_turn = own_turned(self.heading, self.keys.face, self.own_steerable, if self.keys.turn != 0 { self.own_turn } else { 0.0 }, ahead);
         let [vx, _, vz] = turned_motion(self.own_velocity, self.follow_turn);
         let (px, pz) = (x + vx * ahead, z + vz * ahead);
+        // (its height carried on the same way, and the body a frame further on its way to the newest update's pose:
+        // `owntween`. The pose is written before the body is moved, as a write leaves the parts' moves alone and an
+        // upload forgets them.)
+        let now = std::time::Instant::now();
+        let rise = self.own_height.at(crate::owntween::carried(y, self.own_velocity[1], ahead, self.own_floor), self.own_tween.left(now)) - y;
         if let Some(w) = self.state.as_mut() {
-            w.scene.move_follow_turned(&w.gpu, mao_render::glam::Vec3::new(vx * ahead, vz * ahead, 0.0), mao_render::glam::Vec3::new(x, z, y), -self.follow_turn);
+            if let Some(body) = self.own_tween.frame(now) {
+                if !w.renderer.repose_follow(&w.gpu, &mut w.scene, body) {
+                    w.renderer.reupload_follow(&w.gpu, &mut w.scene, body, &mut |k, i| self.textures.get_for_upload(k, i));
+                }
+                crate::prof::add("pose-own", now.elapsed());
+            }
+            w.scene.move_follow_turned(&w.gpu, mao_render::glam::Vec3::new(vx * ahead, vz * ahead, rise), mao_render::glam::Vec3::new(x, z, y), -self.follow_turn);
         }
-        self.follow_shift = [vx * ahead, vz * ahead, 0.0];
+        self.follow_shift = [vx * ahead, vz * ahead, rise];
         // (and its name tag with it: `nametag::Tag::own`)
         for t in self.hud.nameplates.iter_mut().filter(|t| t.own) {
             (t.at[0], t.at[1]) = (px, pz);
+            if let Some(height) = self.own_tag_height {
+                t.at[2] = height + rise;
+            }
         }
         if let Some(w) = self.state.as_mut() {
             // The player's feet: the sun's shadow map is drawn round them.
-            w.scene.player = Some(mao_render::glam::Vec3::new(px, pz, y));
+            w.scene.player = Some(mao_render::glam::Vec3::new(px, pz, y + rise));
         }
-        ([px, y, pz], [vx, vz])
+        ([px, y + rise, pz], [vx, vz])
     }
 
     /// The camera script's keys (see `camera_script`) whose time has come, and the movement keys it holds.

@@ -129,6 +129,9 @@ impl World {
             // `SwitchToSleepMode` 0x21 and `SwitchToLoungeMode` 0x22, which set `WaitState` 0xf and 0x10)
             if m.data[1..5] == [0, 0, 0, 1] && (action == 0x44 || action == 0x45) {
                 self.resting.insert(m.identity.1, if action == 0x44 { 0xf } else { 0x10 });
+                if m.identity.1 == self.own {
+                    self.own_woke = false;
+                }
             }
         }
     }

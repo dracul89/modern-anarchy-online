@@ -170,3 +170,15 @@ server answers "Organization info updated." (seen on 2026-11-12).
 Decided on 2026-11-12 ("Do as the original"): the port sends them as the original does, the empty text included. (For
 some hours it refused to send `history`, `description`, `objective`, `name`, `governingform`, `create` or `tax` without a
 text.)
+
+## 17. Sat up from sleeping, the character does not count as sitting
+
+The movement controller keeps the character's `WaitState` (stat 430): 2 sitting on the ground, 0xf sleeping, 0x10
+lounging. Sitting up again from lounging (`LeaveLoungeMode`, FUN_1006ee92) writes 2, but sitting up from sleeping
+(`LeaveSleepMode`, FUN_1006ece8) writes 0, the standing value, though both end in the same sitting pose (the ground
+idle 0xd7, entered by 0xef and 0xed). Until the character stands up and sits down again, everything that asks for a
+sitting character refuses it: a Health and Nano Recharger says the target must be sitting to one who visibly sits.
+The two functions are otherwise the same, so the 0 looks like a slip.
+
+The port does what the original does (`World::own_woke`). Decide: keep, or count a character sat up from sleeping as
+sitting.

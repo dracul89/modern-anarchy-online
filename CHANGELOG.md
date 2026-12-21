@@ -4,6 +4,21 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Your character
+
+- Your own character's running, jumping and shooting move with every frame the game draws. They moved some 24 times a
+  second whatever the frame rate, so they looked far slower than the rest of the picture.
+- A jump rises and falls smoothly. Its height went in the same 24 steps a second.
+
+### Fixes
+
+- A Health and Nano Recharger works when you sit and have yourself selected. The game did not know its own character
+  was sitting, so it refused the recharger with "You're unable to perform this action" however you sat.
+- An item you cannot use says why before that line: that you must be sitting, that you need to select a target, or
+  which skill is too low and what it has to be.
+
 ## 0.1.29 (2026-12-19)
 
 Pets and creatures walk the paths the server sends them, round corners and on the ground, and the ignore list is one
