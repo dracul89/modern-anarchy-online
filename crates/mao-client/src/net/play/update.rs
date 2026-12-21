@@ -102,6 +102,7 @@ impl Play {
             own_turn,
             own_steerable: !(self.state.own_dead || self.state.playfield_stopped.is_some() || self.state.own_stunned()),
             own_time: Some(self.last_tick),
+            own_floor: self.motion.airborne.then(|| self.floor_under()).flatten(),
             casters,
             character_parts,
             map: self.pending.map.take(),
@@ -251,11 +252,16 @@ impl Play {
         // moment's, which comes some milliseconds later, after the characters are posed; and the window is told that
         // time too, `own_time`. Timed by the clock as they were built and as they arrived, the character jumped a few
         // centimetres on or back with every update, more the faster it ran, and the camera with it)
+        // (and how fast it rises, for its height between the updates: until 2026-12-20 only the way over the ground was
+        // carried on, and a jump's height went in the updates' steps; `owntween::rise_pace`)
         let own_velocity = if walk == 0 && keys.strafe == 0 && !self.motion.airborne {
+            self.own_rise = 0.0;
             [0.0; 3]
         } else {
             let dt = self.last_tick.duration_since(self.last_own.1).as_secs_f32().max(0.001);
-            [(self.position[0] - self.last_own.0[0]) / dt, 0.0, (self.position[2] - self.last_own.0[2]) / dt]
+            let free = self.motion.airborne || self.state.own_flying || self.state.swimming.contains(&self.own);
+            self.own_rise = crate::owntween::rise_pace(self.own_rise, (self.position[1] - self.last_own.0[1]) / dt, dt, free);
+            [(self.position[0] - self.last_own.0[0]) / dt, self.own_rise, (self.position[2] - self.last_own.0[2]) / dt]
         };
         self.last_own = (self.position, self.last_tick);
         // (and how fast the turn keys turn it, for the window to turn the body and the camera on between updates as
@@ -268,6 +274,27 @@ impl Play {
         };
         self.last_own_heading = (self.heading, self.last_tick);
         (own_velocity, own_turn)
+    }
+
+    /// The ground under the character, for the window to end a fall at between two updates (`Update::own_floor`): the
+    /// playfield's surfaces as the character's vehicle has them; where it has none, a generated dungeon, the tile-map's
+    /// ground and the floors of the props' meshes.
+    pub(super) fn floor_under(&self) -> Option<f32> {
+        const DEPTH: f32 = 50.0;
+        let p = self.position;
+        match self.land.zones.clone() {
+            Some(zones) => {
+                let surface = crate::vehicle::Ground { zones, terrain: self.land.terrain.clone().map(|t| {
+                    let s = t.height_scale;
+                    (t, s)
+                }), offset: 0.0 };
+                surface.line(p, [p[0], p[1] - DEPTH, p[2]]).map(|(hit, _)| hit[1])
+            }
+            None => {
+                let tiles = self.land.terrain.as_ref().map(|t| t.height_at(p[0], p[2], t.height_scale)).filter(|h| (p[1] - DEPTH..=p[1]).contains(h));
+                tiles.into_iter().chain(self.land.collision.floor(p[0], p[2], p[1], 0.0, DEPTH)).reduce(f32::max)
+            }
+        }
     }
 
     /// `MAO_STATS`: the character's numbers, for the log.

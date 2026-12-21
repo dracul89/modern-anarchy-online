@@ -27,7 +27,7 @@ impl App {
         let frame_time = self.wind_and_quake();
         let ahead = self.own_at.elapsed().as_secs_f32().min(0.12);
         let own_motion = turned_motion(self.own_velocity, self.follow_turn);
-        let own_feet = [self.own_base[0] + own_motion[0] * ahead, self.own_base[2] + own_motion[2] * ahead, self.own_base[1]];
+        let own_feet = [self.own_base[0] + own_motion[0] * ahead, self.own_base[2] + own_motion[2] * ahead, self.own_base[1] + self.follow_shift[2]];
         let mut drawn = Drawn { eye: self.state.as_ref().map_or([0.0; 3], |w| w.camera.eye().to_array()), ..Drawn::default() };
         self.lightning(frame_time, &mut drawn);
         let tints = self.running_programs(time, own_feet, &mut drawn);

@@ -710,6 +710,9 @@ struct GpuPart {
     geometry: u32,
     /// The buffers are the characters' own pair, which their next upload writes over (`Renderer::reupload`).
     characters: bool,
+    /// How many points a characters' part has in that pair (`Renderer::repose_follow` writes as many again); 0 for the
+    /// others.
+    points: u32,
     bind: TextureBind,
     /// A sphere around the part in the world (to skip it in the shadow pass).
     center: Vec3,
@@ -3094,6 +3097,51 @@ impl Renderer {
         scene.follow = self.reupload(gpu, model, texture, old);
     }
 
+    /// Writes the player's character in another pose into the buffers of its last upload: `model` is the model that was
+    /// uploaded with its points and its parts' matrices moved, and nothing else of it changed. The parts keep what the
+    /// frames have given them since (their shift and turn, their tint, where they were the frame before), and no
+    /// picture is looked up: the window calls this with every frame while it moves the body from one of the network's
+    /// poses to the next. `false`, with nothing written, when `model` is not laid out as the upload was.
+    pub fn repose_follow(&self, gpu: &Gpu, scene: &mut Scene, model: &Model) -> bool {
+        if !model.lod_groups.is_empty() || model.water.is_some() {
+            return false;
+        }
+        let draw_list: Vec<(usize, [f32; 16])> = draws(model).into_iter().filter(|(i, _)| !model.parts[*i].indices.is_empty() && !model.parts[*i].vertices.is_empty()).collect();
+        let Some(first) = scene.follow.first() else { return false };
+        let (buffer, buffer_id) = (first.vertices.clone(), first.vertex_id);
+        let mut count = 0usize;
+        let alike = draw_list.len() == scene.follow.len()
+            && draw_list.iter().zip(&scene.follow).all(|((index, _), old)| {
+                let part = &model.parts[*index];
+                let same = old.characters && old.vertex_id == buffer_id && old.source == *index && old.base_vertex == count as i32 && old.points == part.vertices.len() as u32 && old.index_count == part.indices.len() as u32;
+                count += part.vertices.len();
+                same
+            });
+        if !alike || buffer.size() < (count * std::mem::size_of::<GpuVertex>()) as u64 {
+            return false;
+        }
+        let mut vertices: Vec<GpuVertex> = Vec::with_capacity(count);
+        for ((index, world), old) in draw_list.iter().zip(&mut scene.follow) {
+            let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+            for v in &model.parts[*index].vertices {
+                vertices.push(GpuVertex { position: v.position, normal: v.normal, uv: v.uv, colour: v.colour });
+                lo = lo.min(Vec3::from(v.position));
+                hi = hi.max(Vec3::from(v.position));
+            }
+            let m = Mat4::from_cols_array(world);
+            let (mut wlo, mut whi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+            for corner in 0..8 {
+                let p = m.transform_point3(Vec3::new(if corner & 1 == 0 { lo.x } else { hi.x }, if corner & 2 == 0 { lo.y } else { hi.y }, if corner & 4 == 0 { lo.z } else { hi.z }));
+                wlo = wlo.min(p);
+                whi = whi.max(p);
+            }
+            (old.center, old.radius) = ((wlo + whi) * 0.5, (whi - wlo).length() * 0.5);
+            (old.uniform.model, old.uniform.previous_model) = (*world, *world);
+        }
+        gpu.queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&vertices));
+        true
+    }
+
     /// `model`'s draws as parts, for the characters, which are uploaded again with every network update (a few dozen
     /// times a second) as they move: making and freeing their hundreds of buffers each time cost milliseconds, and so
     /// did writing into each (a write is some 3 microseconds whatever its size, and there were a thousand). So the
@@ -3169,6 +3217,7 @@ impl Renderer {
                 index_count: part.indices.len() as u32,
                 geometry: next_id(),
                 characters: true,
+                points: part.vertices.len() as u32,
                 bind,
                 center,
                 radius,
@@ -3377,7 +3426,7 @@ impl Renderer {
                     if let Some(&(lo, hi)) = plant_box.get(&index) {
                         uniform.sway = sway_of(&model.parts[index].world, &world, lo, hi);
                     }
-                    Some(GpuPart { vertices: vb.clone(), vertex_id: *vertex_id, base_vertex: packed.base_vertex, indices: ib.clone(), index_id: *index_id, first_index: packed.first_index, index_count: packed.count, geometry: packed.id, characters: false, bind: packed.bind.clone(), center, radius, uniform, shift: Vec3::ZERO, turn: Mat4::IDENTITY, source: index, low_only: low_parts.contains(&index), faces: faces_of(material.two_sided, &m), lod: None, drawn: Default::default(), before: Default::default() })
+                    Some(GpuPart { vertices: vb.clone(), vertex_id: *vertex_id, base_vertex: packed.base_vertex, indices: ib.clone(), index_id: *index_id, first_index: packed.first_index, index_count: packed.count, geometry: packed.id, characters: false, points: 0, bind: packed.bind.clone(), center, radius, uniform, shift: Vec3::ZERO, turn: Mat4::IDENTITY, source: index, low_only: low_parts.contains(&index), faces: faces_of(material.two_sided, &m), lod: None, drawn: Default::default(), before: Default::default() })
                 })
                 .collect()
         };
@@ -5043,6 +5092,51 @@ mod tests {
         assert_eq!((packed.parts[1].base_vertex, packed.parts[1].first_index), (4, 6));
         let again = renderer.render_to_image(&gpu, &packed, &camera, 160, 120);
         assert_eq!((count(&again, true), count(&again, false)), (count(&image, true), count(&image, false)));
+    }
+
+    /// The player's character in another pose: written into the buffers it has, the parts keeping what the frames gave
+    /// them; a model laid out otherwise is refused.
+    #[test]
+    fn the_followers_pose_is_written_into_their_buffers() {
+        // (skipped on a machine without a graphics device)
+        let Some((_turn, gpu)) = test_gpu() else { return };
+        let camera = Camera { target: Vec3::ZERO, distance: 40.0, yaw: 0.0, pitch: 1.4, half_height: None, up: None };
+        let square = |at: f32, half: f32, colour: [f32; 3], points: usize| {
+            let mut vertices: Vec<mao_formats::model::Vertex> = [[at - half, -half, 0.0], [at + half, -half, 0.0], [at + half, half, 0.0], [at - half, half, 0.0]].iter().map(|&p| mao_formats::model::Vertex { position: [p[1], p[0], p[2]], normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0], colour: mao_formats::model::Vertex::UNBAKED }).collect();
+            vertices.resize(points, vertices[0]);
+            mao_formats::model::Part { name: String::new(), world: Mat4::IDENTITY.to_cols_array(), vertices: vertices.into(), indices: vec![0, 2, 1, 0, 3, 2].into(), material: mao_formats::model::Material { diffuse: colour, opacity: 1.0, two_sided: true, ..Default::default() } }
+        };
+        let place = Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0)).to_cols_array();
+        let model = |shift: f32, points: usize| Model { parts: vec![square(-8.0 + shift, 2.0, [1.0, 0.0, 0.0], 4), square(8.0 + shift, 2.0, [0.0, 0.0, 1.0], points)], instances: vec![(0, place), (1, place)], ..Default::default() };
+        let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm);
+        let mut scene = renderer.upload(&gpu, &Model::default(), &mut |_, _| None);
+        // (nothing uploaded yet: nothing to write into)
+        assert!(!renderer.repose_follow(&gpu, &mut scene, &model(0.0, 4)));
+        renderer.reupload_follow(&gpu, &mut scene, &model(0.0, 4), &mut |_, _| None);
+        scene.move_follow_turned(&gpu, Vec3::new(0.5, 0.0, 0.0), Vec3::ZERO, 0.0);
+        scene.set_tints(&gpu, &[], Some([0.0, 0.0, 0.0, 0.5]));
+        let (buffer, geometry, centre) = (scene.follow[0].vertices.clone(), scene.follow[1].geometry, scene.follow[1].center);
+        let image = renderer.render_to_image(&gpu, &scene, &camera, 160, 120);
+        // (the same body moved: written in place, and the picture is another)
+        assert!(renderer.repose_follow(&gpu, &mut scene, &model(3.0, 4)));
+        assert!(scene.follow[0].vertices == buffer && scene.follow[1].geometry == geometry, "the same buffers and parts");
+        assert_eq!((scene.follow[0].shift, scene.follow[1].uniform.tint), (Vec3::new(0.5, 0.0, 0.0), [0.0, 0.0, 0.0, 0.5]), "the frames' shift and tint are kept");
+        assert!((scene.follow[1].center - centre).length() > 2.9, "the bounds go with the points");
+        let moved = renderer.render_to_image(&gpu, &scene, &camera, 160, 120);
+        assert!(moved != image);
+        // (and it is the picture an upload of that pose gives)
+        let mut fresh = renderer.upload(&gpu, &Model::default(), &mut |_, _| None);
+        renderer.reupload_follow(&gpu, &mut fresh, &model(3.0, 4), &mut |_, _| None);
+        fresh.move_follow_turned(&gpu, Vec3::new(0.5, 0.0, 0.0), Vec3::ZERO, 0.0);
+        fresh.set_tints(&gpu, &[], Some([0.0, 0.0, 0.0, 0.5]));
+        assert!(renderer.render_to_image(&gpu, &fresh, &camera, 160, 120) == moved, "as an upload of that pose");
+        // (a part with more points, or a part more: not the body that was uploaded)
+        assert!(!renderer.repose_follow(&gpu, &mut scene, &model(3.0, 5)));
+        let mut more = model(3.0, 4);
+        more.parts.push(square(0.0, 1.0, [0.0, 1.0, 0.0], 4));
+        more.instances.push((2, place));
+        assert!(!renderer.repose_follow(&gpu, &mut scene, &more));
+        assert!(renderer.render_to_image(&gpu, &scene, &camera, 160, 120) == moved, "a refused pose writes nothing");
     }
 
     /// A sprite marked blended is laid over the picture by its alpha, where the others are added: black smoke darkens

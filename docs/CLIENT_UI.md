@@ -10670,3 +10670,87 @@ tool prints a line for it; `MAO_CROWD_AT_ONCE=1` has them all come with one upda
 - **Less to do for the window:** whether a texture has a see-through texel is looked up where its blocks are made, and the
   pictures' memory is given back on another thread.
 - A model without instances is drawn part by part, so an update with everyone held back has no parts either.
+
+## One's own character between the updates (2026-12-20)
+
+Reported: one's own running, jumping and shooting look like fifteen frames a second while the rest of the picture is
+smooth.
+
+**What it was.** The characters are posed on the network thread, and the window gets them with an update. An update is
+due 33 ms after the last (`Play::pass`), and a pass waits up to 12 ms for the server (12.7 ms as timed): timed alone, that
+loop sends 23 to 26 updates a second, the fewer the longer an update takes to make. The window drew each pose as it came.
+Only the character's way over the ground was carried on between updates (`App::glide`), so its limbs, and its height in
+a jump, moved some 24 times a second whatever the frame rate. It was so from the start; no release changed it. The
+original poses its meshes with every frame it draws.
+
+**The pose** (`owntween.rs`, `Tween`). A new pose is not shown at once: over the time the two updates are apart (15 to
+100 ms) the window moves the body from what it shows to the new pose, point by point and each part's own frame with
+them, and writes that into the body's buffers before the frame is drawn (`Renderer::repose_follow`: the points and the
+matrices only, the parts keeping their shift, turn, tint and last frame's place; an upload would forget those). The move
+starts at the moment of the last frame drawn, so the frame that takes an update in moves on too. The pose is one update
+late for it. Where the body stands and how it is turned are the newest update's at once. A body laid out otherwise than
+the one shown (something put on or off, a vehicle) and a body in a new playfield are shown at once, as before.
+
+**The height** (`carried`, `Height`, `rise_pace`). The update's speed now has the vertical speed in it, and the window
+carries the height on as it does the place. In the air, flying and swimming it is the speed measured; on the ground it
+is evened out over 0.15 s, since a stair's step carried on would lift the character as much again before the next update
+took it back. A fall is not carried through the ground: an update of a character in the air names the ground under it
+(`Update::own_floor`, the surfaces' line down 50 units; without surfaces the tile-map and the props' floors). What an
+update says for a moment and what the window had carried on to differ when the speed changed (leaving the ground,
+landing): that difference is let go of over the same time as the pose, so the height never jumps. The camera, the name
+tag, the shadow map and the effects on the body go with the height shown.
+
+**What is not done.** The other characters, the creatures and the pets are still drawn as the updates pose and place
+them, 24 times a second, limbs and movement both: the window carries on only one's own character. The effects on the
+body's attractors (a muzzle flash, an aura on a hand) are placed by the newest pose, which the body shown is up to one
+update behind.
+
+## The posture stat and the use check's lines (2026-12-20)
+
+Reported: "was unable to use heal recharger with strange message". The log had nine lines of the client's own use
+check refusing place 64 (item 291082, a Health and Nano Recharger), with `Feedback_UnableToPerformThisAction` and, the
+character being level 1, `Feedback_IncreaseTheNecessarySkills`. Nothing was sent to the server.
+
+**What it was.** The recharger's use asks Treatment or First Aid above 6, that the character sits (`WaitState`, stat
+430, equals 2) and, "On Target", a player who sits or something only the server judges. The original keeps stat 430 on
+the client itself: its movement controller writes it (the stats' vtable +0x40) at every change of posture, and the
+server's value is only where it starts (0 in every world entry of the captures):
+
+| Posture | Value | Where |
+|---|---|---|
+| sat down on the ground, or come in sitting (mode 8) | 2 | FUN_1006e807, FUN_1006d6df |
+| stood up | 0 | FUN_1006e8bb |
+| crawling | 0xe | FUN_1006eb8f (left: 0, FUN_1006eb2c) |
+| sleeping | 0xf | FUN_1006ec48 |
+| lounging | 0x10 | FUN_1006edf2 |
+| sat up from lounging | 2 | FUN_1006ee92 |
+| sat up from sleeping | 0 | FUN_1006ece8 |
+
+This client judged the server's 0 for its own character, so the sitting requirement could not be met. A list judged
+to its end (one's own character selected) was refused, sitting or not; with someone else selected it passed only
+because their stats are unknown, and went to the server. The original's capture of 2026-10-30 has thirteen recharger
+uses, each sent while sitting with the character selected, each taken by the server: replayed through `World`, all
+thirteen were refused.
+
+**What changed.** `World::own_wait_state` answers stat 430 for one's own character from what the client already keeps
+(`seated`, `grounded`, `resting`, `own_crawling`, and `own_woke` for the sat-up-from-sleeping 0), and
+`World::kept_stat` puts it with the weapons' stats (274, 690) before the server's in every requirement check of the
+character (`Context::stat` of `World` and of `Stripped`).
+
+The use check also tells now. The original's FUN_10081767 calls FUN_100816f6(3, character, 0, 1, 0), whose 1 is the
+evaluator's feedback flag, so the evaluator's own lines come before `Feedback_UnableToPerformThisAction`:
+`World::use_refusal` takes them from `evaluate_told`. A recharger used standing says `Feedback_TargetMustBeSitting`
+(twice: once for the character, once for the target, itself); a skill too low says `Feedback_IsRequiredToBeAtLeast`.
+And "On Target" with nothing selected says `Feedback_NeedToSelectATarget` (0x100091bf, read from the disassembly: the
+decompile drops the string) and ends the list, dropping what was gathered before it (0x100091de).
+
+**Using a recharger.** Sit (X), select your own character (the Select Self key, `/selectself`, or a click on it), use it. With nothing selected the original refuses it
+too, with "need to select a target".
+
+**Tests.** `the_recharger_is_used_sitting` (`MAO_GAME`); `the_uses_the_original_sent_pass_the_use_check` (`MAO_GAME`
+and `MAO_CAPTURE` = the dump of `captures/arete-20261030-1655`): every recharger and stim use the original sent passes
+this client's check at that moment.
+
+**What is not done.** Stat 430 is kept for one's own character only; another character's is still unknown to the
+requirements (left to the server). The sat-up-from-sleeping 0 is the original's (`docs/ORIGINAL_CODE_QUESTIONS.md`,
+17).

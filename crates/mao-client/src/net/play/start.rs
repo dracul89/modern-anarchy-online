@@ -167,6 +167,7 @@ impl Play {
             shown_for: None,
             last_report: now,
             last_own: (position, now),
+            own_rise: 0.0,
             last_own_heading: (0.0, now),
             near_booth: None,
             teleport_try: None,

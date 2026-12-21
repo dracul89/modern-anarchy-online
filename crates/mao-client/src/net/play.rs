@@ -118,6 +118,8 @@ pub(super) struct Play {
     last_report: Instant,
     /// Where the character stood and how it faced in the last update, and when.
     last_own: ([f32; 3], Instant),
+    /// How fast the character rises, as the window was last told: `owntween::rise_pace`.
+    own_rise: f32,
     last_own_heading: (f32, Instant),
     /// The booth the character stood at last, and when.
     near_booth: Option<(u32, [f32; 3], Instant)>,

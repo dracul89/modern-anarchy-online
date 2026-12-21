@@ -36,6 +36,7 @@ mod allbags;
 mod chatfilter;
 mod macros;
 mod orgcommands;
+mod owntween;
 mod keybindings;
 mod raidcommands;
 mod orgboxes;

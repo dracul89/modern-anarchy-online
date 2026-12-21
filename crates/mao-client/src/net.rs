@@ -465,6 +465,10 @@ struct World {
     /// FUN_1006eb8f) sets and `LeaveCrawlMode` (0x28, FUN_1006eb2c) sets back to 0. Kept from the movements the client
     /// sends: the Crawl tile's, and getting up (`stand_up`).
     own_crawling: bool,
+    /// One's own character sat up from sleeping (`LeaveSleepMode`, FUN_1006ece8) and has not got up or lain down
+    /// since: its `WaitState` is 0 then though it sits, where sitting up from lounging (FUN_1006ee92) gives 2
+    /// ([`World::own_wait_state`]).
+    own_woke: bool,
     /// The playfield does not allow flying (`playfield_forbids_flying`), which a flight item's requirements ask.
     no_flying: bool,
     /// The part of `own_flying` that comes from the running programs (the others are a worn item's and the server's
@@ -1622,7 +1626,7 @@ impl crate::requirements::Context for World {
     fn stat(&self, holder: crate::requirements::Holder, stat: u32) -> Option<i64> {
         // (the value the windows show, not the stored one: `derived::judged_one`. Until 2026-11-18 the stored value
         // was judged, without what the worn items, the perks and the attributes add.)
-        (holder == (crate::requirements::CHARACTER, self.own)).then(|| self.weapons_stat(stat).unwrap_or_else(|| crate::derived::judged_one(&self.stats, &self.item_mods, stat)))
+        (holder == (crate::requirements::CHARACTER, self.own)).then(|| self.kept_stat(stat).unwrap_or_else(|| crate::derived::judged_one(&self.stats, &self.item_mods, stat)))
     }
     fn is_own(&self, holder: crate::requirements::Holder) -> bool {
         holder == (crate::requirements::CHARACTER, self.own)
@@ -1778,7 +1782,7 @@ struct Stripped<'a> {
 
 impl crate::requirements::Context for Stripped<'_> {
     fn stat(&self, holder: crate::requirements::Holder, stat: u32) -> Option<i64> {
-        (holder == (crate::requirements::CHARACTER, self.world.own)).then(|| self.world.weapons_stat(stat).unwrap_or_else(|| crate::derived::judged_one(&self.world.stats, &self.modifiers, stat)))
+        (holder == (crate::requirements::CHARACTER, self.world.own)).then(|| self.world.kept_stat(stat).unwrap_or_else(|| crate::derived::judged_one(&self.world.stats, &self.modifiers, stat)))
     }
     fn is_own(&self, holder: crate::requirements::Holder) -> bool {
         self.world.is_own(holder)
@@ -2046,6 +2050,11 @@ impl World {
     /// mission is given by its use, once: MissionBits15, stat 686, must lack 0x1000) was sent and refused by the
     /// server seventeen times without a word.
     ///
+    /// The check asks the evaluator to tell (the 1 of FUN_100816f6(3, character, 0, 1, 0) is its feedback flag), so
+    /// what failed is said first: "Your First Aid is required to be at least 11!", `Feedback_TargetMustBeSitting`
+    /// for a recharger used standing, `Feedback_NeedToSelectATarget` for one that asks something of the target with
+    /// nothing selected. Until 2026-12-20 only the two lines after them were said, which name no reason.
+    ///
     /// Not here from FUN_10081767: whom the item goes on by its `Can` flags (0x800000 oneself, else
     /// `Feedback_ItemMustBeAppliedOnSelf`; 0x200000 a friend, 0x400000 a foe, the sign bit the one fought, each with
     /// its own lines), `Feedback_YouCantFightAtTheMoment`, `Feedback_NotInVehicle`, `Feedback_AlreadyUsingItem` while
@@ -2055,10 +2064,12 @@ impl World {
         let actions = crate::derived::actions(db, entry);
         let action = actions.iter().find(|a| a.kind == 3)?;
         // (the item is the one in use while its check runs: the land control operators, 0x50 and 0x53, ask for it)
-        if crate::requirements::evaluate(&action.criteria, (crate::requirements::CHARACTER, self.own), &crate::requirements::InUse(self)) != Ok(false) {
+        let (met, told) = crate::requirements::evaluate_told(&action.criteria, (crate::requirements::CHARACTER, self.own), &crate::requirements::InUse(self));
+        if met != Ok(false) {
             return None;
         }
-        let mut says = vec![Say::Named("Feedback_UnableToPerformThisAction")];
+        let mut says: Vec<Say> = told.into_iter().map(Say::Told).collect();
+        says.push(Say::Named("Feedback_UnableToPerformThisAction"));
         if self.stats.get(&0x36).copied().unwrap_or(1) < 2 {
             says.push(Say::Named("Feedback_IncreaseTheNecessarySkills"));
         }
@@ -3595,6 +3606,7 @@ impl World {
         self.grounded.remove(&id);
         if id == self.own {
             self.own_crawling = false;
+            self.own_woke = false;
         }
     }
 
@@ -3647,6 +3659,36 @@ impl World {
             value |= flags(8);
         }
         Some(i64::from(value))
+    }
+
+    /// One's own character's `WaitState` (stat 430), which the original keeps on the client itself: its movement
+    /// controller writes the stat at each change of posture and the server's value is only where it starts (0 in
+    /// every world entry of the captures). 2 sitting on the ground (`SwitchToSit`, FUN_1006e807, and a full update
+    /// in the sit mode 8, FUN_1006d6df), 0 again standing up (`LeaveSit`, FUN_1006e8bb); 0xe crawling (FUN_1006eb8f)
+    /// and 0 leaving it (FUN_1006eb2c); 0xf sleeping (FUN_1006ec48) and 0x10 lounging (FUN_1006edf2). Sitting up from
+    /// lounging gives 2 (`LeaveLoungeMode`, FUN_1006ee92) but sitting up from sleeping gives 0 (`LeaveSleepMode`,
+    /// FUN_1006ece8), though both end sitting on the ground: kept as the original has it (`own_woke`;
+    /// `docs/ORIGINAL_CODE_QUESTIONS.md`, 17).
+    ///
+    /// The requirements ask it: a Health and Nano Recharger's use wants the character sitting (430 is 2), and says
+    /// `Feedback_TargetMustBeSitting` when it is not. Until 2026-12-20 the client judged the server's 0, and a
+    /// recharger was refused whenever its list was judged to the end.
+    fn own_wait_state(&self) -> i64 {
+        if self.own_crawling {
+            0xe
+        } else if let Some(&rest) = self.resting.get(&self.own) {
+            i64::from(rest)
+        } else if !self.own_woke && (self.seated.contains(&self.own) || self.grounded.contains(&self.own)) {
+            2
+        } else {
+            0
+        }
+    }
+
+    /// A stat of one's own character the original keeps itself, whatever the server sent: the weapons in hand
+    /// ([`World::weapons_stat`]) and the posture ([`World::own_wait_state`]).
+    fn kept_stat(&self, stat: u32) -> Option<i64> {
+        self.weapons_stat(stat).or_else(|| (stat == 430).then(|| self.own_wait_state()))
     }
 
     /// Whether one more item may be taken into the inventory, and if so a free place held for it until the server
@@ -8616,6 +8658,137 @@ mod door_tests {
         assert_eq!(w.use_refusal(&bullets, &db), None);
     }
 
+    /// `MAO_GAME`: the user's Health and Nano Recharger of 2026-12-20 (291082: "was unable to use heal recharger with
+    /// strange message"). Its use asks Treatment or First Aid above 6, that the character sits (`WaitState`, stat 430,
+    /// is 2) and, of its target, a player who sits or what only the server judges. The original keeps that stat itself
+    /// as its character sits down and gets up (`World::own_wait_state`); this client judged the 0 the server's world
+    /// entry gives, so the use was refused whenever the list was judged to its end (with one's own character
+    /// selected), sitting or not, and said only `Feedback_UnableToPerformThisAction`. Now it goes out sitting; and
+    /// what the check tells of a failed comparison is said before that line, as the original's use check asks its
+    /// evaluator to tell (FUN_100816f6(3, character, 0, 1, 0): the feedback flag is the 1).
+    #[test]
+    fn the_recharger_is_used_sitting() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = Arc::new(mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let _ = ITEM_DB.set(db.clone());
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let recharger = inventory::Entry { slot: 64, flags: 1, count: 30, container: (0, 0), low_id: 291082, high_id: 291082, quality: 1, extra: 0 };
+        let (own, other) = (7, 9);
+        let me = (crate::requirements::CHARACTER, own);
+        let mut w = World { own, worn: vec![recharger], ..World::default() };
+        w.stats.extend([(0x36, 5), (123, 10), (124, 10), (430, 0)]);
+        w.selected = Some(own);
+        let unable = Say::Named("Feedback_UnableToPerformThisAction");
+        let sit = Say::Told(crate::requirements::Told::Plain("Feedback_TargetMustBeSitting"));
+        let state = |w: &World| crate::requirements::Context::stat(w, me, 430);
+        // (standing: the character does not sit, nor does its target, itself; then the use's own line)
+        assert_eq!((state(&w), w.use_refusal(&recharger, &db)), (Some(0), Some(vec![sit, sit, unable])));
+        // (sat down by the key, or come in sitting after a `/camp`: the use goes out)
+        w.seated.insert(own);
+        assert_eq!((state(&w), w.use_refusal(&recharger, &db)), (Some(2), None));
+        w.seated.clear();
+        w.grounded.insert(own);
+        assert_eq!((state(&w), w.use_refusal(&recharger, &db)), (Some(2), None));
+        w.grounded.clear();
+        // (crawling is not sitting: 0xe)
+        w.own_crawling = true;
+        assert_eq!((state(&w), w.use_refusal(&recharger, &db).is_some()), (Some(0xe), true));
+        w.own_crawling = false;
+        // (sleeping 0xf and lounging 0x10 are not sitting either. Sat up from sleeping the stat is 0, from lounging 2:
+        // FUN_1006ece8 and FUN_1006ee92.)
+        let social = |action: &str| Message { kind: 0x3b290771, identity: (0xc350, own), data: hex(&format!("000000000100000000000000{action}")) }.frame(1);
+        let up = || Message { kind: 0x5e477770, identity: (0xc350, own), data: hex("000000005700000000000000000000000000000000000000000000") }.frame(1);
+        w.seated.insert(own);
+        w.add(&social("44"));
+        assert_eq!((state(&w), w.use_refusal(&recharger, &db).is_some()), (Some(0xf), true));
+        w.add(&up());
+        assert_eq!((state(&w), w.held_action(own), w.use_refusal(&recharger, &db).is_some()), (Some(0), Some(0xd5), true));
+        w.add(&social("45"));
+        assert_eq!((state(&w), w.use_refusal(&recharger, &db).is_some()), (Some(0x10), true));
+        w.add(&up());
+        assert_eq!((state(&w), w.held_action(own), w.use_refusal(&recharger, &db)), (Some(2), Some(0xd5), None));
+        // (got up, and sat down again after a sleep: sitting as any other time)
+        w.add(&social("44"));
+        w.add(&up());
+        w.add(&up());
+        assert_eq!((state(&w), w.held_action(own)), (Some(0), None));
+        w.seated.insert(own);
+        assert_eq!((state(&w), w.use_refusal(&recharger, &db)), (Some(2), None));
+        // (nothing selected: "On Target" finds nobody, said at once, and what was gathered before it is not told)
+        w.selected = None;
+        let need = Say::Told(crate::requirements::Told::Plain("Feedback_NeedToSelectATarget"));
+        assert_eq!(w.use_refusal(&recharger, &db), Some(vec![need, unable]));
+        assert_eq!(crate::requirements::evaluate_told(&[(124, 100, 2), (0, 0, 0x12), (124, 5, 2)], me, &w), (Ok(false), vec![crate::requirements::Told::Plain("Feedback_NeedToSelectATarget")]));
+        // (someone else selected: what the client does not know of them is the server's to judge)
+        w.selected = Some(other);
+        assert_eq!(w.use_refusal(&recharger, &db), None);
+        // (short of both skills, sitting: each is told, then the use's line; below level 2 the hint to raise skills)
+        w.selected = Some(own);
+        w.stats.extend([(123, 3), (124, 3)]);
+        let least = |stat| Say::Told(crate::requirements::Told::AtLeast { target: false, stat, value: 7 });
+        assert_eq!(w.use_refusal(&recharger, &db), Some(vec![least(124), least(123), unable]));
+        w.stats.insert(0x36, 1);
+        assert_eq!(w.use_refusal(&recharger, &db), Some(vec![least(124), least(123), unable, Say::Named("Feedback_IncreaseTheNecessarySkills")]));
+        // (the lines are the game's own texts)
+        let texts = mao_formats::ldb::Texts::parse(&std::fs::read(std::path::Path::new(&game).join("cd_image/text/text.mdb")).unwrap()).unwrap();
+        for name in ["Feedback_TargetMustBeSitting", "Feedback_NeedToSelectATarget"] {
+            assert!(texts.named(mao_formats::ldb::FEEDBACK, name).is_some(), "{name}");
+        }
+    }
+
+    /// `MAO_GAME` and `MAO_CAPTURE=<the dump.txt of arete-20261030-1655>`: every use of a Health and Nano Recharger or
+    /// a Health and Nano Stim the ORIGINAL client sent in that capture passes this client's use check at that moment
+    /// (the original's check let each of them out, and the server took each). The capture's messages go through the
+    /// world, with what the play loop does of the client's own: the selection (the original's `LookAt`, sent as the
+    /// selection changes) and sitting down by the sit movement (0x1e). The player sits and selects the character
+    /// before every recharger; until 2026-12-20 this client refused all thirteen.
+    #[test]
+    fn the_uses_the_original_sent_pass_the_use_check() {
+        let (Some(game), Some(path)) = (std::env::var_os("MAO_GAME"), std::env::var_os("MAO_CAPTURE")) else { return };
+        let db = Arc::new(mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let _ = ITEM_DB.set(db.clone());
+        let text = String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned();
+        let hex = |s: &str| (0..s.len() / 2).filter_map(|i| u8::from_str_radix(s.get(2 * i..2 * i + 2)?, 16).ok()).collect::<Vec<u8>>();
+        let word = |d: &[u8], at: usize| u32::from_be_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
+        let mut w = World::default();
+        let (mut rechargers, mut stims, mut refused) = (0, 0, Vec::new());
+        for line in text.lines() {
+            let mut words = line.split_whitespace();
+            let (Some(n), Some(_), Some(way), Some(_), Some("kind"), Some(kind), Some("identity"), Some(identity)) = (words.next(), words.next(), words.next(), words.next(), words.next(), words.next(), words.next(), words.next()) else { continue };
+            let Some((kind, (kind_of, id))) = u32::from_str_radix(kind, 16).ok().zip(identity.trim_matches(|c| c == '(' || c == ')').split_once(',').and_then(|(a, b)| Some((u32::from_str_radix(a, 16).ok()?, u32::from_str_radix(b, 16).ok()?)))) else { continue };
+            let data = hex(line.rsplit_once("bytes: ").map_or("", |p| p.1).trim());
+            if way == "S>C" {
+                w.add(&Message { kind, identity: (kind_of, id), data }.frame(1));
+                continue;
+            }
+            if w.own == 0 && kind_of == 0xc350 {
+                w.own = id;
+            }
+            match kind {
+                // (`LookAt`: a byte, the selected one's identity)
+                0x2252445f if data.len() >= 9 => w.selected = Some(word(&data, 5)).filter(|&t| t != 0),
+                // (the sit movement, as the play loop keeps it)
+                n3::POSITION_UPDATE if id == w.own && data.get(1) == Some(&n3::movement::SIT) => {
+                    w.seated.insert(id);
+                }
+                // (a use of an inventory place: the last two words are 0x68 and the place)
+                0x52526858 if data.len() >= 8 && word(&data, data.len() - 8) == 0x68 => {
+                    let place = word(&data, data.len() - 4);
+                    let Some(entry) = w.worn.iter().find(|e| e.slot == place && !e.is_bag() && matches!(e.low_id, 291082 | 291043)).cloned() else { continue };
+                    w.mods_dirty = true;
+                    w.refresh_mods(&db);
+                    if entry.low_id == 291082 { rechargers += 1 } else { stims += 1 }
+                    if let Some(says) = w.use_refusal(&entry, &db) {
+                        refused.push(format!("{n}: item {} at {place}, selected {:x?}, WaitState {:?}: {says:?}", entry.low_id, w.selected, crate::requirements::Context::stat(&w, (crate::requirements::CHARACTER, w.own), 430)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(refused.is_empty(), "{} of {} uses refused:\n{}", refused.len(), rechargers + stims, refused.join("\n"));
+        assert!(rechargers >= 10 && stims >= 3, "{rechargers} rechargers, {stims} stims");
+    }
+
     /// `MAO_GAME`: the user's Shiny Sword of 2026-11-24 (297289), whose use gives a mission once: its use action asks
     /// that MissionBits15, stat 686, lacks 0x1000. With the bit set the client refuses the use itself with the
     /// original's line, and with its second line for a character below level 2; without the bit the use goes out. A
@@ -11134,6 +11307,47 @@ mod movement_tests {
             assert!(chars.parts(10 + build as u32, 1, FEMALE, None, None, 0.0, 0.0, 100.0, &[], &[], &[], None, None, None, false, None, None, None).is_some());
         }
         assert_eq!(chars.bodies.keys().filter(|k| k.0 == 1 && k.1 == FEMALE).count(), 3);
+    }
+
+    /// `MAO_GAME`: a running body's poses of two updates are laid out alike, so the window moves it from the one to the
+    /// other between them (`owntween`), and the pose between is written into the buffers the body has, with no upload
+    /// (`Renderer::repose_follow`; skipped without a graphics device).
+    #[test]
+    fn a_running_bodys_poses_are_met_in_its_buffers() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = std::sync::Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let mut chars = Characters::new(db).unwrap();
+        let pose = |chars: &mut Characters| {
+            let parts = chars.parts(1, 1, mao_formats::appearance::MALE, Some(mao_formats::appearance::Action::Run), None, 0.0, 8.0, 100.0, &[], &[], &[], None, None, None, false, None, None, None).unwrap();
+            Model { instances: (0..parts.len()).map(|k| (k, model::IDENTITY)).collect(), parts, ..Default::default() }
+        };
+        let first = pose(&mut chars);
+        std::thread::sleep(Duration::from_millis(40));
+        let second = pose(&mut chars);
+        let points = |m: &Model| m.parts.iter().flat_map(|p| p.vertices.iter().map(|v| v.position)).collect::<Vec<_>>();
+        assert!(points(&first).len() > 500 && points(&first) != points(&second), "the body runs on");
+        let start = Instant::now();
+        let mut tween = crate::owntween::Tween::default();
+        tween.arrive(first.clone(), Some(start), start, false);
+        assert!(tween.frame(start).is_none());
+        tween.arrive(second.clone(), Some(start + Duration::from_millis(40)), start + Duration::from_millis(1), false);
+        let between = tween.frame(start + Duration::from_millis(20)).expect("poses laid out alike").clone();
+        assert!(points(&between) != points(&first) && points(&between) != points(&second));
+        let Ok(gpu) = mao_render::Gpu::headless() else { return };
+        let renderer = mao_render::Renderer::new(&gpu, mao_render::wgpu::TextureFormat::Rgba8Unorm);
+        let mut scene = renderer.upload(&gpu, &Model::default(), &mut |_, _| None);
+        renderer.reupload_follow(&gpu, &mut scene, &first, &mut |_, _| None);
+        assert!(renderer.repose_follow(&gpu, &mut scene, &between), "written in place");
+        assert!(renderer.repose_follow(&gpu, &mut scene, &second));
+        // (what a frame's pose costs, with `--nocapture`: the body made a hundred times and written a hundred times)
+        tween.arrive(first.clone(), Some(start + Duration::from_millis(80)), start + Duration::from_millis(41), false);
+        let making = Instant::now();
+        let made: Vec<Model> = (0..100).map(|k| tween.frame(start + Duration::from_millis(41) + Duration::from_micros(100 * k)).unwrap().clone()).collect();
+        let (made_in, writing) = (making.elapsed(), Instant::now());
+        for body in &made {
+            assert!(renderer.repose_follow(&gpu, &mut scene, body));
+        }
+        eprintln!("a frame's pose: {} parts, {} points; made in {:.1} us, written in {:.1} us", first.parts.len(), points(&first).len(), made_in.as_secs_f64() * 1e4, writing.elapsed().as_secs_f64() * 1e4);
     }
 
     /// A jump on a vehicle body: the standing jump 0x9c, the moving one 0x9d (a sidestep alone is standing), the landings

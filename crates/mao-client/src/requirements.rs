@@ -446,7 +446,17 @@ fn judge(criteria: &[Criterion], holder: Holder, ctx: &dyn Context, told: &mut V
                 };
                 match ctx.pick(holder, which).ok_or(unknown)? {
                     Some(h) => holder = h,
-                    None => return Ok(false),
+                    None => {
+                        // (0x100091bf: "On Target" with nothing selected says so at once, to the client's own
+                        // character under the feedback flag; the lines gathered so far go with the list, 0x100091de.
+                        // The other pickers end the list without a word.)
+                        told.clear();
+                        if op == 0x12 && own {
+                            told.push(Told::Plain("Feedback_NeedToSelectATarget"));
+                            *ended = true;
+                        }
+                        return Ok(false);
+                    }
                 }
                 kind = op;
                 continue;
