@@ -18,7 +18,7 @@ impl Play {
                     let literacy = self.state.stats.get(&161).copied().unwrap_or(0);
                     let icon = |id: u32| self.gear_textures.get(mao_formats::item::ICON_TYPE, id).map(|x| std::sync::Arc::new(crate::gear::Icon { id, width: x.width as usize, height: x.height as usize, rgba: x.rgba }));
                     let stock: Vec<crate::shop::Slot> = list.iter().map(|s| crate::shop::slot(&self.db, &icon, (int(s, "ItemLowId"), int(s, "ItemHighId"), int(s, "Quality")), self.trade.rates, literacy)).collect();
-                    self.trade.rows = stock.iter().map(|s| crate::shop::Row { item: [0; 4], name: s.name.clone(), icon: s.icon.clone(), count: 1, quality: s.quality, price: s.price }).collect();
+                    self.trade.rows = stock.iter().map(|s| crate::shop::Row { item: [0; 4], name: s.name.clone(), icon: s.icon.clone(), count: 1, quality: s.quality, price: s.price, rarity: s.rarity }).collect();
                     let name = table.map(|d| d.4.clone()).filter(|n| !n.is_empty()).or_else(|| self.state.vendor_names.get(&m.identity.1).cloned()).or_else(|| item.map(|i| i.name)).unwrap_or_default();
                     self.trade.stock = stock.iter().map(|s| (s.low, s.high, s.quality)).collect();
                     // (the same shop opened anew after a purchase is still left from where it was first opened)

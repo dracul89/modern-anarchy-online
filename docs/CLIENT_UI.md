@@ -10754,3 +10754,53 @@ this client's check at that moment.
 **What is not done.** Stat 430 is kept for one's own character only; another character's is still unknown to the
 requirements (left to the server). The sat-up-from-sleeping 0 is the original's (`docs/ORIGINAL_CODE_QUESTIONS.md`,
 17).
+
+## Looted windows three by three, rows in the rarity's colour, a shop's empty slots (2026-12-21)
+
+Three things the user asked for with a picture of a shop's window (Bronto Burgers, its stock as a list).
+
+**What is looted is no smaller than three by three.** This client's rule, not the original's (whose window is as
+small as its frame lets it be dragged). A container without a number of places (a corpse's remains, another's bag:
+`loot::max_items` -1) showed one row of slots and was held to its items' cells, so a corpse with one thing in it came
+to a window one cell in size. `loot::LOOTED_LEAST` (3, 3) is now the rows the grid fills with slots
+(`multilist::set_fill_rows`), the rows the window opens with, and the fewest columns and rows `gridfit` holds it to:
+`Rule::Slots` has a `least` beside its `cells` ((1, 1) for the inventory, one's own backpacks and the bank, which
+have their number of places). `gridfit::limits_of` reckons the least from the view's size alone, as the rest of it,
+so the size it comes to holds (`what_is_looted_is_no_smaller_than_three_by_three`).
+
+**A row in its item's rarity's colour.** GUI.dll's item row (`InventoryListViewItem_c`, FUN_1003dee6, kind 1) sets
+the row's text colour (`MultiListViewItem_c` +0x68) from `N3Msg_GetRarityColor` (Gamecode 0x1001604d): the item's
+stat 688 picks one of six names of the skin's `TextColors.xml`, `CCItemUnknown`, `CCItemTrash`, `CCItemNormal`,
+`CCItemExotic`, `CCItemQuest`, `CCItemSocial`; an item without the stat is the first. The game's own colours for them
+are yellow, grey, white, orange, blue and pink. Of the game's items 117,344 have no stat 688, 1,032 are normal, 1,291
+exotic, 722 trash, 221 social and 210 quest (a Bronto Burger, a mission's key, the Arete quest's parts). The capture
+of 2026-10-30 has the original's shop list with white rows and yellow ones (the sheets of carbonum plating, which
+have no stat), which is what this gives. Until now every row was in the list's own pale colour, and only the info
+window wrote the name in the rarity's.
+
+`multilist::Item::rarity` (an `Option<u8>`) is resolved when the row is drawn (`multilist::rarity_colour`, through
+`Palette::text`), so a change of theme needs nothing; a colour of the row's own (`Item::colour`) comes first, and a
+theme without the name leaves the list's colour. `gear::GearItem::rarity`, `shop::Slot::rarity` and
+`shop::Row::rarity` carry the stat (`gear::rarity`). The same row class serves every item list, so the inventory,
+one's backpacks, the bank and what is looted shown as lists are coloured too. The names' table is
+`iteminfo::rarity_name`, which the info window now shares.
+
+**A shop's empty slots.** A grid without a most (`+0x234` at -1) draws a slot in every cell of its view
+(`MultiListView_c::UpdateBackgroundSurfaces` 0x101340ff: the first to the last row and column the view's bounds
+reach), items in them or not; the original's pictures of the shop show a row of empty slots under Bought Items and
+under Sold Items, three across in a narrow window and seven in a wide one. None of the trade view's three lists has
+a most, and here they showed slots under their items alone. `multilist::fill_view_rows` sets the rows to fill to the
+whole rows the scroll view was last laid out with (one at least); `ShopWindow::show` calls it for each list that is
+not in list mode. Whole rows only: the rows to fill count in the grid's size here, and a part of a row would ask for
+a scroll bar that the original, which draws slots without counting them, does not show.
+
+**Pictures.** `MAO_UI_PREVIEW=shop MAO_CAPTURE=<log>` with `MAO_SHOP_LIST=1` for the list and
+`MAO_SHOP_EXTRA=<hex ids>` for more items in the stock (1fe3f is a Bronto Burger, a quest item);
+`MAO_UI_PREVIEW=loot MAO_CAPTURE=<log> MAO_LOOT=0` with `MAO_LOOT_FILL=<n>` and `MAO_FIT_START=60x60`;
+`MAO_UI_PREVIEW=gear MAO_INV_LIST=1 MAO_ENTRIES=<file>` for the inventory's list.
+
+**Tests.** `what_is_looted_is_no_smaller_than_three_by_three` (gridfit), `an_item_row_is_in_its_raritys_colour` and
+`a_grid_fills_its_view_with_slots` (multilist), `a_stock_item_carries_its_rarity` (shop, `MAO_GAME`).
+
+**What is not done.** The shop's lists fill whole rows of their view; a row cut by the view's lower edge shows
+slots only where the items' rows reach. A player trade's lists use the same code and show their empty slots too.

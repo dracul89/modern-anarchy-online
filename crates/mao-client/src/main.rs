@@ -2501,8 +2501,10 @@ fn run(args: &[String]) -> Result<(), String> {
                                     // (Old Athens' booth template 0x184f1's rates, Computer Literacy 400)
                                     let rates = db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: 0x184f1 }).ok().flatten().and_then(|d| mao_formats::item::Item::parse(&d)).map_or(shop::Rates { buy: 0, sell: 0, kind: 0 }, |t| shop::Rates::of(&t));
                                     let icon = |id: u32| tex.get(mao_formats::item::ICON_TYPE, id).map(|x| std::sync::Arc::new(gear::Icon { id, width: x.width as usize, height: x.height as usize, rgba: x.rgba }));
-                                    let stock: Vec<shop::Slot> = list.iter().map(|s| shop::slot(&db, &icon, (int(s, "ItemLowId"), int(s, "ItemHighId"), int(s, "Quality")), rates, 400)).collect();
-                                    let row = |i: usize| stock.get(i).map(|s| shop::Row { item: [0xc75b, 0xc000021c, 0x6f, i as u32], name: s.name.clone(), icon: s.icon.clone(), count: 1, quality: s.quality, price: s.price });
+                                    let mut stock: Vec<shop::Slot> = list.iter().map(|s| shop::slot(&db, &icon, (int(s, "ItemLowId"), int(s, "ItemHighId"), int(s, "Quality")), rates, 400)).collect();
+                                    // (`MAO_SHOP_EXTRA=<hex ids>`: more items in the stock, for a picture of rows of other rarities)
+                                    stock.extend(std::env::var("MAO_SHOP_EXTRA").unwrap_or_default().split(',').filter_map(|v| u32::from_str_radix(v.trim(), 16).ok()).map(|id| shop::slot(&db, &icon, (id, id, 1), rates, 400)));
+                                    let row = |i: usize| stock.get(i).map(|s| shop::Row { item: [0xc75b, 0xc000021c, 0x6f, i as u32], name: s.name.clone(), icon: s.icon.clone(), count: 1, quality: s.quality, price: s.price, rarity: s.rarity });
                                     let bought: Vec<shop::Row> = [0, 2].into_iter().filter_map(row).collect();
                                     window.set(shop::ShopState { shop: (0xc75b, 0xc000021c), name: "Clan Basic Startup Equipment".into(), stock, buy_only: std::env::var_os("MAO_SHOP_BUY_ONLY").is_some() });
                                     for r in bought {

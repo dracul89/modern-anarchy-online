@@ -146,6 +146,13 @@ pub fn swing_time(item: &dyn Fn(u32) -> Option<i32>, player: &dyn Fn(u32) -> i64
     if 100.0 < t { t } else { 100.0 }
 }
 
+/// `N3Msg_GetRarityColor` (Gamecode 0x1001604d): the name in the skin's `TextColors.xml` of the colour an item's
+/// rarity (stat 688) is written in; an item without the stat, or with one past the table, is the first's.
+pub fn rarity_name(rarity: i64) -> &'static str {
+    const RARITY: [&str; 6] = ["CCItemUnknown", "CCItemTrash", "CCItemNormal", "CCItemExotic", "CCItemQuest", "CCItemSocial"];
+    usize::try_from(rarity).ok().and_then(|r| RARITY.get(r)).unwrap_or(&RARITY[0])
+}
+
 impl Ctx<'_> {
     fn player(&self, k: u32) -> i64 {
         self.player.get(&k).copied().unwrap_or(0)
@@ -180,9 +187,7 @@ impl Ctx<'_> {
 
     /// `N3Msg_GetRarityColor`: stat 688's colour name.
     fn rarity_colour(&self) -> &'static str {
-        const RARITY: [&str; 6] = ["CCItemUnknown", "CCItemTrash", "CCItemNormal", "CCItemExotic", "CCItemQuest", "CCItemSocial"];
-        let rarity = self.stat(688).unwrap_or(0).max(0) as usize;
-        RARITY.get(rarity).unwrap_or(&RARITY[0])
+        rarity_name(i64::from(self.stat(688).unwrap_or(0)))
     }
 
     /// FUN_100335df: NODROP, UNIQUE, playshift requirements.

@@ -4,6 +4,18 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Windows
+
+- The window of what you loot (a corpse's remains, another's bag) is never smaller than three slots by three, however
+  little is in it. A corpse with one thing in it opened a window one slot in size, too narrow for its title.
+- A list of items names each item in its rarity's colour, as the original does: a mission's items blue, ordinary ones
+  white, rare ones orange, social ones pink, junk grey, and those the game gives no rarity yellow. So a
+  shop's list shows its mission items at a glance. The inventory, backpacks and the bank shown as lists do the same.
+- A shop's Bought Items and Sold Items show their empty slots, and so does its stock shown as icons. They were bare
+  until something was in them.
+
 ## 0.1.30 (2026-12-20)
 
 Your own character's running, jumping and shooting move with every frame, and a Health and Nano Recharger works when

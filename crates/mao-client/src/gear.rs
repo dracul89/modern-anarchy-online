@@ -43,6 +43,8 @@ pub struct GearItem {
     pub actions: Vec<mao_formats::item::Action>,
     /// The item's kind for this client's order "By Kind" (`tidy::kind`).
     pub kind: u8,
+    /// The item's rarity (stat 688; nought without it): its row's colour in a list (`multilist::Item::rarity`).
+    pub rarity: u8,
 }
 
 /// The inventory place of the item in hand (`u32::MAX` for none): other windows (an open bag) take drops from it.
@@ -460,6 +462,11 @@ pub fn slot_name(slot: u32) -> Option<String> {
     TABS.iter().find_map(|(tab, cells)| cells.iter().find(|c| c.1 == Some(slot)).map(|c| format!("{tab}: {}", c.0)))
 }
 
+/// An item's rarity: its template's stat 688, nought without it or past a byte.
+pub fn rarity(template: Option<&Item>) -> u8 {
+    template.and_then(|t| t.stat(688)).and_then(|r| u8::try_from(r).ok()).unwrap_or(0)
+}
+
 /// The items of a world-entry message with their names and icons.
 pub fn from_entries(db: &ResourceDatabase, textures: &crate::Textures, entries: &[Entry], level: i64) -> Vec<GearItem> {
     let mut icons: HashMap<u32, Option<Arc<Icon>>> = HashMap::new();
@@ -480,6 +487,7 @@ pub fn from_entries(db: &ResourceDatabase, textures: &crate::Textures, entries: 
             let kind = crate::tidy::kind(template.as_ref().and_then(|t| t.stat(76)).unwrap_or(0) as i32, template.as_ref().and_then(|t| t.stat(298)).unwrap_or(0), e.is_bag(), crystal);
             GearItem {
                 kind,
+                rarity: rarity(template.as_ref()),
                 slot: e.slot,
                 item_id: e.low_id,
                 high_id: e.high_id,

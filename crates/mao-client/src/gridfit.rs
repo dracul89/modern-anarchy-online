@@ -21,8 +21,9 @@ use crate::gui::multilist::{GridMeasure, virtual_cells};
 /// How a window follows its grid.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Rule {
-    /// Held to its slots, `cells` of them.
-    Slots { cells: usize },
+    /// Held to its slots, `cells` of them, in no fewer than `least` columns and rows (one by one for a container
+    /// with a number of places; three by three for what is looted, which has none: the user, 2026-12-21).
+    Slots { cells: usize, least: (usize, usize) },
     /// As tall as its rows, no fewer than `least`.
     Rows { least: usize },
 }
@@ -39,7 +40,7 @@ pub struct Limits {
 /// cells along the columns, no fewer than its least.
 fn rows_in(m: &GridMeasure, rule: Rule, cols: usize) -> usize {
     match rule {
-        Rule::Slots { .. } => virtual_cells(m.held, cols, m.used).1.max(1),
+        Rule::Slots { least, .. } => virtual_cells(m.held, cols, m.used).1.max(least.1).max(1),
         Rule::Rows { least } => m.held.div_ceil(cols.max(m.used.0).max(1)).max(m.used.1).max(least).max(1),
     }
 }
@@ -59,8 +60,13 @@ pub fn limits_of(m: &GridMeasure, around: egui::Vec2, rule: Rule, settled: bool,
     // (the most columns: a container's slots stand in no more than the original gives them, all of them in a row
     // while its items are arranged, and `held / the rows its items reach` where they stand in cells of their own)
     let most_cols = match rule {
-        Rule::Slots { cells } => virtual_cells(m.held, 1, m.used).0.min(cells.max(m.used.0)).max(1),
+        Rule::Slots { cells, least } => virtual_cells(m.held, 1, m.used).0.min(cells.max(m.used.0)).max(least.0).max(1),
         Rule::Rows { .. } => usize::MAX,
+    };
+    // (the fewest columns and rows the window shows)
+    let fewest = match rule {
+        Rule::Slots { least, .. } => (least.0.max(1), least.1.max(1)),
+        Rule::Rows { .. } => (1, 1),
     };
     // (the columns the width holds, and whether those are more than the slots stand in: a window left wider than
     // its slots, by items moved into more rows or by an older layout, is brought in to them)
@@ -76,7 +82,7 @@ pub fn limits_of(m: &GridMeasure, around: egui::Vec2, rule: Rule, settled: bool,
             // height it had was for other columns)
             Rule::Slots { .. } if brought_in => all(rows, under),
             // (the rows in view, to the nearest whole one)
-            Rule::Slots { .. } => (((high - if under { m.bar } else { 0.0 } - m.edge.y) / m.step.y).round() as usize).clamp(1, rows),
+            Rule::Slots { .. } => (((high - if under { m.bar } else { 0.0 } - m.edge.y) / m.step.y).round() as usize).clamp(fewest.1.min(rows), rows),
             // (every row, as far as the room holds them: past that the grid's own bar)
             Rule::Rows { .. } => all(rows, under),
         };
@@ -84,7 +90,7 @@ pub fn limits_of(m: &GridMeasure, around: egui::Vec2, rule: Rule, settled: bool,
     };
     // (the columns the width holds; with rows left out the bar's room is added beside them: a window made shorter by
     // its lower edge keeps its columns and grows by the bar, it does not lose a column to it)
-    let cols = held_across.min(most_cols);
+    let cols = held_across.min(most_cols).max(fewest.0);
     let (rows, shown, under) = fit(cols);
     let beside = shown < rows;
     let size = egui::vec2(across(cols, beside), down(shown, under));
@@ -92,10 +98,9 @@ pub fn limits_of(m: &GridMeasure, around: egui::Vec2, rule: Rule, settled: bool,
         return Limits { min: size, max: size };
     }
     match rule {
-        Rule::Slots { cells } => {
-            let _ = cells;
+        Rule::Slots { .. } => {
             let most = egui::vec2(across(most_cols, false), down(rows, under));
-            Limits { min: egui::vec2(across(1, true), down(1, false)).min(most), max: most }
+            Limits { min: egui::vec2(across(fewest.0, true), down(fewest.1, false)).min(most), max: most }
         }
         Rule::Rows { .. } => Limits { min: egui::vec2(across(1, true), size.y), max: egui::vec2(f32::INFINITY, size.y) },
     }
@@ -174,7 +179,7 @@ mod tests {
     }
 
     const FRAME: egui::Vec2 = egui::vec2(20.0, 34.0);
-    const SLOTS: Rule = Rule::Slots { cells: 30 };
+    const SLOTS: Rule = Rule::Slots { cells: 30, least: (1, 1) };
 
     fn size(cols: f32, rows: f32) -> egui::Vec2 {
         egui::vec2(20.0 + 1.0 + cols * 58.0, 34.0 + 1.0 + rows * 58.0)
@@ -244,12 +249,44 @@ mod tests {
     /// four columns wide. It comes to three columns and seven rows, the original's slots for it.
     #[test]
     fn a_bag_with_items_down_six_rows_is_three_columns() {
-        let bag = Rule::Slots { cells: 21 };
+        let bag = Rule::Slots { cells: 21, least: (1, 1) };
         let l = limits_of(&grid((1.0 + 4.0 * 58.0, 1.0 + 6.0 * 58.0), 21, (3, 6)), FRAME, bag, true, 2000.0);
         assert_eq!((l.min, l.max), (size(3.0, 7.0), size(3.0, 7.0)));
         // (its items in the first five rows: four columns hold them, 21 slots in six rows)
         let l = limits_of(&grid((1.0 + 4.0 * 58.0, 1.0 + 6.0 * 58.0), 21, (3, 5)), FRAME, bag, true, 2000.0);
         assert_eq!(l.min, size(4.0, 6.0));
+    }
+
+    /// What is looted (a corpse's remains, another's bag) has no number of places, and its window is no smaller than
+    /// three columns and three rows however little is in it (the user, 2026-12-21: until then a corpse with one
+    /// thing in it came to a window one cell wide, too narrow for its title).
+    #[test]
+    fn what_is_looted_is_no_smaller_than_three_by_three() {
+        let looted = |cells| Rule::Slots { cells, least: (3, 3) };
+        // (one item, the window let go one cell in size: three by three)
+        let l = limits_of(&grid((1.0 + 58.0, 1.0 + 58.0), 1, (0, 0)), FRAME, looted(9), true, 2000.0);
+        assert_eq!((l.min, l.max), (size(3.0, 3.0), size(3.0, 3.0)));
+        // (nor is it dragged smaller, or larger while that holds all of it)
+        let l = limits_of(&grid((1.0 + 3.0 * 58.0, 1.0 + 3.0 * 58.0), 1, (0, 0)), FRAME, looted(9), false, 2000.0);
+        assert_eq!((l.min, l.max), (size(3.0, 3.0), size(3.0, 3.0)));
+        // (twelve items three to a row: four rows, or let go shorter three with a bar's room beside them)
+        let l = limits_of(&grid((1.0 + 3.0 * 58.0, 1.0 + 4.0 * 58.0), 12, (0, 0)), FRAME, looted(12), true, 2000.0);
+        assert_eq!(l.min, size(3.0, 4.0));
+        let l = limits_of(&grid((1.0 + 3.0 * 58.0 + 17.0, 1.0 + 58.0), 12, (0, 0)), FRAME, looted(12), true, 2000.0);
+        assert_eq!(l.min, size(3.0, 3.0) + egui::vec2(17.0, 0.0));
+        // (wider: six to a row is two rows of items, shown in three)
+        let l = limits_of(&grid((1.0 + 6.0 * 58.0, 1.0 + 2.0 * 58.0), 12, (0, 0)), FRAME, looted(12), true, 2000.0);
+        assert_eq!(l.min, size(6.0, 3.0));
+        // (and the size it comes to holds)
+        for view in [(59.0, 59.0), (300.0, 500.0), (200.0, 90.0), (75.0, 400.0)] {
+            for held in [0, 1, 9, 10, 12] {
+                let m = grid(view, held, (0, 0));
+                let first = limits_of(&m, FRAME, looted(held.max(9)), true, 2000.0).min;
+                let again = limits_of(&GridMeasure { view: first - FRAME, ..m }, FRAME, looted(held.max(9)), true, 2000.0).min;
+                assert_eq!(first, again, "{view:?} {held}");
+                assert!(first.x >= size(3.0, 3.0).x && first.y >= size(3.0, 3.0).y, "{view:?} {held}: {first:?}");
+            }
+        }
     }
 
     /// The NCU: two rows to start with, another for each its nanos need, and no more than the room holds.

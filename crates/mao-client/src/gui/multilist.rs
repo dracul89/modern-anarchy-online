@@ -80,6 +80,11 @@ pub struct Item {
     pub timer: String,
     /// The row's text colour (`MultiListViewItem_c` +0x68, 0xrrggbb) when it is not the default.
     pub colour: Option<u32>,
+    /// An item's rarity (stat 688; nought for an item without the stat): the row's text is in the rarity's colour,
+    /// by its name in the skin's `TextColors.xml` (an item list's row, `InventoryListViewItem_c` FUN_1003dee6, sets
+    /// `+0x68` from `N3Msg_GetRarityColor`: quest items blue, ordinary ones white, those without the stat yellow).
+    /// None for a row that is not an item's.
+    pub rarity: Option<u8>,
 }
 
 impl Item {
@@ -615,7 +620,7 @@ impl Control for Rows {
                         let rgb = |c: u32| egui::Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
                         let colour = match view {
                             CellView::Tinted(_, c) => rgb(*c),
-                            _ => item.colour.map_or(colour, rgb),
+                            _ => item.colour.or_else(|| item.rarity.and_then(|r| rarity_colour(p.env.palette, r))).map_or(colour, rgb),
                         };
                         // (this client's "Find": the rows in the marks' colours, the rest faint)
                         let colour = match self.find.as_ref().map(|f| f.rank(item.id)) {
@@ -947,6 +952,24 @@ pub fn cell_at(tree: &Tree, id: Id, origin: egui::Pos2, at: egui::Pos2) -> Optio
 pub fn grid_columns(tree: &Tree, id: Id) -> Option<usize> {
     let (_, _, rows) = parts(tree, id)?;
     Some(tree.control::<Rows>(rows)?.grid.as_ref()?.cols())
+}
+
+/// The colour an item row's text is in for its rarity (0xrrggbb), when the theme names it (`Item::rarity`).
+pub fn rarity_colour(palette: &crate::theme::Palette, rarity: u8) -> Option<u32> {
+    palette.text(super::iteminfo::rarity_name(i64::from(rarity))).map(|[r, g, b]| u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b))
+}
+
+/// A grid without a most shows a slot in every cell of its view, items in them or not (`UpdateBackgroundSurfaces`
+/// 0x101340ff: with `+0x234` at -1 the view's rows by its columns): the rows to fill are the whole rows the scroll
+/// view was last laid out with, one at least. Whole rows only, so that empty slots never ask for a scroll bar.
+pub fn fill_view_rows(tree: &mut Tree, id: Id) {
+    let rows = grid_measure(tree, id).map_or(1, |m| view_rows(&m));
+    set_fill_rows(tree, id, rows);
+}
+
+/// The whole rows of cells a grid's scroll view shows, one at least ([`fill_view_rows`]).
+fn view_rows(m: &GridMeasure) -> usize {
+    (((m.view.y - m.pad.y - m.edge.y) / m.step.y) + 0.005).floor().max(1.0) as usize
 }
 
 /// The rows of a grid whose every cell shows its slot, items in them or not ([`GridMode::fill_rows`]); laid out again
@@ -1508,6 +1531,38 @@ mod tests {
         // (the list again)
         keeper.before("Test", &mut tree, id, None);
         assert_eq!(sort_state(&tree, id), (1, 1));
+    }
+
+    /// An item row's text is in its rarity's colour where the theme names it, and a colour of the row's own comes
+    /// first; a row that is not an item's has the list's.
+    #[test]
+    fn an_item_row_is_in_its_raritys_colour() {
+        let palette = crate::theme::Palette { text_colors: vec![("CCItemUnknown".into(), [0xde, 0xde, 0x42]), ("CCItemQuest".into(), [0x21, 0x9c, 0xff])], ..crate::theme::Palette::built_in() };
+        assert_eq!(rarity_colour(&palette, 4), Some(0x219cff));
+        // (no stat, or a rarity past the table: the unknown one's)
+        assert_eq!((rarity_colour(&palette, 0), rarity_colour(&palette, 9)), (Some(0xdede42), Some(0xdede42)));
+        // (a theme without the name: the list's own colour)
+        assert_eq!((rarity_colour(&palette, 2), rarity_colour(&crate::theme::Palette::built_in(), 4)), (None, None));
+        assert_eq!(Item::default().rarity, None);
+    }
+
+    /// A grid without a most shows a slot in every cell of the whole rows in its view, one row at least, and its
+    /// items' rows whatever the view.
+    #[test]
+    fn a_grid_fills_its_view_with_slots() {
+        let measure = |high: f32| GridMeasure { view: egui::vec2(200.0, high), pad: egui::Vec2::ZERO, bar: 16.0, step: egui::vec2(58.0, 58.0), edge: egui::vec2(1.0, 1.0), held: 0, used: (0, 0) };
+        assert_eq!([10.0, 59.0, 116.0, 117.0, 1.0 + 3.6 * 58.0].map(|h| view_rows(&measure(h))), [1, 1, 1, 2, 3]);
+        // (three columns, one row to fill and nothing in it: three slots; five items: their two rows)
+        let mut g = GridMode::new(-1, 3);
+        g.fill_rows = 1;
+        let mut r = Rows::new(Some(g.clone()));
+        assert_eq!(r.slot_rows(&g), (1, 3));
+        assert!(r.has_slot(&g, (2, 0)) && !r.has_slot(&g, (0, 1)));
+        r.items = (0..5).map(|id| Item { id, ..Default::default() }).collect();
+        assert_eq!(r.slot_rows(&g), (2, 3));
+        // (not asked to: slots under its items alone, as before)
+        g.fill_rows = 0;
+        assert_eq!(r.slot_rows(&g), (2, 2));
     }
 
     /// `SetViewCellCounts` and `GetClientPreferredSize`: a grid asks room for its fewest cells to its most (each way
