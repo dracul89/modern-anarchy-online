@@ -263,6 +263,8 @@ fn entry(item: &GearItem, textures: &mut HashMap<u32, egui::TextureHandle>, ctx:
         halves: false,
         timer: crate::actions::timer_text(crate::actions::item_lock_left(item.item_id)),
         colour: None,
+        // (the row's text in its rarity's colour, as the same row is in a shop's list)
+        rarity: Some(item.rarity),
     }
 }
 
@@ -611,7 +613,7 @@ impl ItemWindows {
             let (w, h) = multilist::grid::size(PACK_PLACES as usize, 5);
             let (tree, root, list) = (&mut view.tree, view.root, view.list);
             // (held to its 30 slots, in whole columns and rows, `gridfit.rs`; to start with all of them, five to a row)
-            let limits = (!in_list).then(|| crate::gridfit::limits(ctx, "Inventory", crate::gridfit::Rule::Slots { cells: PACK_PLACES as usize }, ctx.content_rect().height())).flatten();
+            let limits = (!in_list).then(|| crate::gridfit::limits(ctx, "Inventory", crate::gridfit::Rule::Slots { cells: PACK_PLACES as usize, least: (1, 1) }, ctx.content_rect().height())).flatten();
             let start = egui::vec2(w, h) + crate::chrome::frame_room() + egui::vec2(8.0, 8.0);
             let shown = crate::chrome::window(ctx, palette, "Inventory", "Inventory", &mut is_open, |w2| crate::gridfit::apply(w2.default_pos(crate::layout::pos("Inventory", egui::pos2(40.0, 70.0))).default_size(start).resizable(true), limits), |ui| {
                 // (the find's line in the window's own room, the items in what is left of it: the window keeps its size)

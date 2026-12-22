@@ -63,6 +63,8 @@ pub struct Slot {
     pub description: String,
     pub icon: Option<Arc<Icon>>,
     pub price: i64,
+    /// The item's rarity (stat 688): its row's colour in a list.
+    pub rarity: u8,
 }
 
 /// A row of the bought or sold list: the item as the trade names it (the `AddItem` parameters), with what shows.
@@ -74,6 +76,8 @@ pub struct Row {
     pub count: u32,
     pub quality: u32,
     pub price: i64,
+    /// The item's rarity (stat 688): its row's colour in a list.
+    pub rarity: u8,
 }
 
 /// What changed in the trade (the server's echoes).
@@ -332,8 +336,8 @@ pub fn slot(db: &mao_formats::resource::ResourceDatabase, icon: &dyn Fn(u32) -> 
         _ => 0,
     };
     match lo.or(hi) {
-        Some(t) => Slot { low, high, quality, icon: t.icon().and_then(icon), name: t.name, description: t.description, price },
-        None => Slot { low, high, quality, name: format!("Item #{low:x}"), description: String::new(), icon: None, price },
+        Some(t) => Slot { low, high, quality, icon: t.icon().and_then(icon), rarity: crate::gear::rarity(Some(&t)), name: t.name, description: t.description, price },
+        None => Slot { low, high, quality, name: format!("Item #{low:x}"), description: String::new(), icon: None, price, rarity: 0 },
     }
 }
 
@@ -345,8 +349,10 @@ pub fn sold_row(db: &mao_formats::resource::ResourceDatabase, icon: &dyn Fn(u32)
         (Some(l), Some(h)) => sell_price(value_at(l, h, entry.quality), l.stat(212), count, rates, computer_literacy),
         _ => 0,
     };
-    let (name, icon) = lo.or(hi).map_or_else(|| (format!("Item #{:x}", entry.low_id), None), |t| (t.name.clone(), t.icon().and_then(icon)));
-    Row { item, name, icon, count, quality: entry.quality, price }
+    let template = lo.or(hi);
+    let rarity = crate::gear::rarity(template.as_ref());
+    let (name, icon) = template.map_or_else(|| (format!("Item #{:x}", entry.low_id), None), |t| (t.name.clone(), t.icon().and_then(icon)));
+    Row { item, name, icon, count, quality: entry.quality, price, rarity }
 }
 
 /// The three docks' lists: the stock (`ShopInventoryDock`, FUN_100e07b9), the partner's items or those bought
@@ -588,16 +594,23 @@ impl ShopWindow {
         // (the lists' rows: the stock's with its price, the bought items' with the stock's price at a shop, one's own
         // without; each its place in its list as its id)
         let shop_prices = !player;
+        // (each row's text in its item's rarity's colour: a quest item's blue, `multilist::Item::rarity`)
         let rows: [Vec<multilist::Item>; 3] = [
-            self.stock.iter().enumerate().map(|(i, s)| row(i as i64, s.icon.as_ref().map(|c| gear.texture(ctx, c)), &s.name, 1, s.quality, Some(s.price))).collect(),
-            self.bought.iter().enumerate().map(|(i, r)| row(i as i64, r.icon.as_ref().map(|c| gear.texture(ctx, c)), &r.name, r.count, r.quality, shop_prices.then_some(r.price))).collect(),
-            self.sold.iter().enumerate().map(|(i, r)| row(i as i64, r.icon.as_ref().map(|c| gear.texture(ctx, c)), &r.name, r.count, r.quality, None)).collect(),
+            self.stock.iter().enumerate().map(|(i, s)| multilist::Item { rarity: Some(s.rarity), ..row(i as i64, s.icon.as_ref().map(|c| gear.texture(ctx, c)), &s.name, 1, s.quality, Some(s.price)) }).collect(),
+            self.bought.iter().enumerate().map(|(i, r)| multilist::Item { rarity: Some(r.rarity), ..row(i as i64, r.icon.as_ref().map(|c| gear.texture(ctx, c)), &r.name, r.count, r.quality, shop_prices.then_some(r.price)) }).collect(),
+            self.sold.iter().enumerate().map(|(i, r)| multilist::Item { rarity: Some(r.rarity), ..row(i as i64, r.icon.as_ref().map(|c| gear.texture(ctx, c)), &r.name, r.count, r.quality, None) }).collect(),
         ];
         for (k, rows) in rows.into_iter().enumerate() {
             let Some(list) = self.lists[k] else { continue };
             let tree = &mut w.tree;
             let list_mode = k == kept && in_list;
             multilist::set_list_mode(tree, list, list_mode);
+            // (a list of icons shows a slot in every cell of its view, empty or not, as the original's: none of the
+            // three has a number of places. Until 2026-12-21 slots showed only under items, and the bought and the
+            // sold items' rooms were bare)
+            if !list_mode {
+                multilist::fill_view_rows(tree, list);
+            }
             self.keepers[k].before(&format!("{config}.{}", DOCKS[k]), tree, list, (!list_mode).then_some(if k == kept { grid_sort } else { (1, 0) }));
             multilist::update(tree, list);
             if self.shown[k] != rows {
@@ -884,6 +897,22 @@ fn add_lists(tree: &mut crate::gui::view::Tree, root: crate::gui::view::Id) -> [
 mod tests {
     use super::*;
 
+    /// A stock item carries its rarity (stat 688), which names its row's colour in the list: a mission's item (a
+    /// Bronto Burger) the quest colour, a tool the normal one, an item without the stat the unknown one, as the
+    /// original's shop list shows them (white rows, and yellow ones for the sheets of carbonum plating, in the
+    /// 2026-10-30 capture's pictures).
+    #[test]
+    fn a_stock_item_carries_its_rarity() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        let rarity = |id: u32| slot(&db, &|_| None, (id, id, 1), Rates { buy: 0, sell: 0, kind: 0 }, 0).rarity;
+        assert_eq!((rarity(0x1fe3f), rarity(0x24d8a), rarity(0x26170)), (4, 2, 0));
+        let names = [0x1fe3f, 0x24d8a, 0x26170].map(|id| crate::gui::iteminfo::rarity_name(i64::from(rarity(id))));
+        assert_eq!(names, ["CCItemQuest", "CCItemNormal", "CCItemUnknown"]);
+        // (an item the game does not have: as one without the stat)
+        assert_eq!(rarity(0x7fff_fff0), 0);
+    }
+
     /// The 2026-10-31 15:05 capture's trade with a player: opened, our side confirmed, the partner accepted (the "Are you sure"
     /// dialog), complete (the window closes).
     #[test]
@@ -907,7 +936,7 @@ mod tests {
         let shop = || ShopState { shop: (0xc75b, 0x1333b714), name: "Basic".into(), stock: Vec::new(), buy_only: false };
         let mut w = ShopWindow::default();
         w.set(shop());
-        w.apply(Change::Bought(Row { item: [0xc75b, 0x1333b714, 0x6f, 1], name: "Backpack".into(), icon: None, count: 1, quality: 1, price: 1 }));
+        w.apply(Change::Bought(Row { item: [0xc75b, 0x1333b714, 0x6f, 1], name: "Backpack".into(), icon: None, count: 1, quality: 1, price: 1, rarity: 0 }));
         w.apply(Change::Complete);
         assert!(w.open && w.bought.is_empty());
         w.apply(Change::Declined);
