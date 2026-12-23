@@ -2217,6 +2217,12 @@ pub struct EntityInfo {
     /// the exec FUN_1007835c hands to FUN_10064ea9 for stat 360: the value the `Scale` goes back to when the temporary
     /// set ends, a Yalmaha's 20 for one). 110, 100 and 90 for the captures' riders.
     pub kept_scale: Option<u8>,
+    /// The `Scale` stat's part of the modifier map: the signed byte the full update has with the flags' bit 24, after the
+    /// byte of [`kept_scale`](Self::kept_scale) (FUN_1007916d, `+0x121`). The exec FUN_1007835c hands it to FUN_10064e5c
+    /// for stat 360 on any character but the client's own (0x10078a31): what the programs running on the character have
+    /// added to its scale, which the body is sized by with the stat (FUN_10044eb0 reads the stat in mode 3). 100 for the
+    /// camp boss of 2026-12-22, whose program 160067 adds 100. Read where the flags 0x10 and 0x400 are both clear.
+    pub scale_modifier: Option<i8>,
     /// The robe flag: the byte after the scale and the short after it (FUN_1007916d's +0x32e), which the exec
     /// FUN_1007835c hands to FUN_10057800 (1 is a robed body, `appearance::body_names`). Where the message goes that far.
     pub robe: Option<u8>,
@@ -2437,7 +2443,8 @@ pub fn follow_target(m: &Message) -> Option<FollowTarget> {
 /// byte, a short with flag 0x2000), and with flag 0x800000 the byte of [`EntityInfo::kept_scale`] (read only where
 /// the flags 0x10 and 0x400, whose fields were not laid out here, are both clear, as on every rider in the captures).
 /// The three after the scale: the movement mode, the kept scale and the robe flag (the byte after the scale's short).
-fn player_monster_and_scale(d: &[u8], mut at: usize, version: u8, flags: u32, flags2: u32) -> Option<(u32, u16, Option<u8>, Option<u8>, Option<u8>, Option<[u8; 4]>, Option<u16>)> {
+#[allow(clippy::type_complexity)]
+fn player_monster_and_scale(d: &[u8], mut at: usize, version: u8, flags: u32, flags2: u32) -> Option<(u32, u16, Option<u8>, Option<u8>, Option<u8>, Option<[u8; 4]>, Option<u16>, Option<i8>)> {
     let take = |at: &mut usize, n: usize| -> Option<&[u8]> {
         let b = d.get(*at..*at + n)?;
         *at += n;
@@ -2468,6 +2475,7 @@ fn player_monster_and_scale(d: &[u8], mut at: usize, version: u8, flags: u32, fl
     let robe = d.get(at + 2).copied();
     let mut status = None;
     let mut run_speed = None;
+    let mut modifier = None;
     let mut rest = || -> Option<(u8, Option<u8>)> {
         take(&mut at, 3)?;
         let length = u32::from_be_bytes(take(&mut at, 4)?.try_into().ok()?) as usize;
@@ -2475,16 +2483,27 @@ fn player_monster_and_scale(d: &[u8], mut at: usize, version: u8, flags: u32, fl
         let mode = *block.get(12)?;
         status = block.get(13..17).and_then(|b| b.try_into().ok());
         let kept = (|| {
-            (flags & 0x80_0000 != 0 && flags & 0x410 == 0).then_some(())?;
-            // (the head's mesh with flag 0x80, then the `RunSpeed` as a creature's is: a byte, two with flag 0x2000)
+            (flags & 0x180_0000 != 0 && flags & 0x410 == 0).then_some(())?;
+            // (the head's mesh with flag 0x80, then the `RunSpeed` as a creature's is: a byte, two with flag 0x2000; it
+            // is kept, as before the modifier was read, only where the kept scale's byte follows it)
             take(&mut at, if flags & 0x80 != 0 { 4 } else { 0 })?;
-            run_speed = Some(take(&mut at, if flags & 0x2000 != 0 { 2 } else { 1 })?.iter().fold(0u16, |v, &b| v << 8 | b as u16));
-            take(&mut at, 1).map(|b| b[0])
+            let speed = take(&mut at, if flags & 0x2000 != 0 { 2 } else { 1 })?.iter().fold(0u16, |v, &b| v << 8 | b as u16);
+            let kept = if flags & 0x80_0000 != 0 {
+                run_speed = Some(speed);
+                Some(take(&mut at, 1)?[0])
+            } else {
+                None
+            };
+            // (and the scale's modifier with bit 24, [`EntityInfo::scale_modifier`])
+            if flags & 0x100_0000 != 0 {
+                modifier = take(&mut at, 1).map(|b| b[0] as i8);
+            }
+            kept
         })();
         Some((mode, kept))
     };
     let (mode, kept) = rest().map_or((None, None), |(mode, kept)| (Some(mode), kept));
-    Some((monster, scale, mode, kept, robe, status, run_speed))
+    Some((monster, scale, mode, kept, robe, status, run_speed, modifier))
 }
 
 /// What a creature's entity message says of it after the second flags word and the `i32` after it, read in the order of
@@ -2514,6 +2533,8 @@ struct Creature {
     run_speed: Option<u16>,
     /// The byte after the scale's short (`+0x32e`), the robe flag ([`EntityInfo::robe`]).
     robe: Option<u8>,
+    /// The byte with the flags' bit 24 ([`EntityInfo::scale_modifier`]).
+    scale_modifier: Option<i8>,
 }
 
 fn creature_fields(d: &[u8], mut at: usize, flags: u32) -> Option<Creature> {
@@ -2555,6 +2576,15 @@ fn creature_fields(d: &[u8], mut at: usize, flags: u32) -> Option<Creature> {
             take(4)?;
         }
         creature.run_speed = Some(take(if flags & 0x2000 != 0 { 2 } else { 1 })? as u16);
+        // (the flags 0x400 and 0x10 have fields here that were not laid out; then the kept scale's byte with bit 23 and
+        // the scale's modifier with bit 24, FUN_1007916d)
+        (flags & 0x410 == 0).then_some(())?;
+        if flags & 0x80_0000 != 0 {
+            take(1)?;
+        }
+        if flags & 0x100_0000 != 0 {
+            creature.scale_modifier = Some(take(1)? as u8 as i8);
+        }
         Some(())
     };
     rest();
@@ -3054,10 +3084,11 @@ impl Message {
         let (template, scale) = creature.as_ref().map_or((None, None), |c| (c.template.filter(|&t| t != 0), c.scale));
         let creature_robe = creature.as_ref().and_then(|c| c.robe);
         // (a player's: no template, which would have it drawn as a creature, but its scale and its monster body)
-        let (monster, scale, player_mode, kept_scale, robe, player_status, player_run_speed) = match player_monster_and_scale(d, at, version, flags, flags2).filter(|_| flags & 1 == 0) {
-            Some((monster, scale, mode, kept, robe, status, run_speed)) => (Some(monster), Some(scale), mode, kept, robe, status, run_speed),
-            None => (None, scale, None, None, creature_robe, None, None),
+        let (monster, scale, player_mode, kept_scale, robe, player_status, player_run_speed, player_modifier) = match player_monster_and_scale(d, at, version, flags, flags2).filter(|_| flags & 1 == 0) {
+            Some((monster, scale, mode, kept, robe, status, run_speed, modifier)) => (Some(monster), Some(scale), mode, kept, robe, status, run_speed, modifier),
+            None => (None, scale, None, None, creature_robe, None, None, None),
         };
+        let scale_modifier = creature.as_ref().and_then(|c| c.scale_modifier).or(player_modifier);
         let move_mode = creature.as_ref().and_then(|c| c.move_mode).or(player_mode);
         let move_status = creature.as_ref().and_then(|c| c.move_status).or(player_status);
         let run_speed = creature.as_ref().and_then(|c| c.run_speed).or(player_run_speed);
@@ -3066,7 +3097,7 @@ impl Message {
         let tower_type = creature.as_ref().map(|c| c.tower_type);
         let tower_built = creature.as_ref().is_some_and(|c| c.tower_built);
         let level = creature.as_ref().map(|c| c.level);
-        Some(EntityInfo { version, flags, playfield, fighting, position, rotation, breed, sex, side, fatness, name, flags2, unknown_a0: model, textures, clothes, meshes, template, scale, monster, kept_scale, robe, health, family, pet_type, tower_type, tower_built, move_mode, move_status, run_speed, level, natural_weapons, refuses })
+        Some(EntityInfo { version, flags, playfield, fighting, position, rotation, breed, sex, side, fatness, name, flags2, unknown_a0: model, textures, clothes, meshes, template, scale, monster, kept_scale, scale_modifier, robe, health, family, pet_type, tower_type, tower_built, move_mode, move_status, run_speed, level, natural_weapons, refuses })
     }
 }
 
@@ -3263,6 +3294,29 @@ mod entity_tests {
         assert_eq!(info.unknown_a0, Some(0xf7e));
     }
 
+    /// A camp's boss as the server announced it on 2026-12-22 ("Avenger Ordo of the Outcast", Wailing Wastes): its `Scale`
+    /// 136, the flags' bit 24 with its byte 100 after the run speed, and two running programs, 160067 (a 0xcf35 that adds
+    /// 100 to stat 360) and 160074 (a 0xcf26 effect), each with 100 seconds left.
+    pub const CAMP_BOSS: &str = "003a032a4a4300000227448e821841c7719544d449b800000000bd5755bb800000003f7fa55f000005cb1c4176656e676572204f72646f206f6620746865204f75746361737400100812010000000012000000003259a100000095f30088001f000000001c80000000000000000000000003010001000100010001000000020000ab6400000bd30000cf1b000271430000000000002710000027100000cf1b0002714a000000000000271000002710000017a6000000000000000000000000000000010000000000000000000000020000000000000000000000030000000000000000000000040000000000000000000003f10000000000";
+
+    /// The byte with the flags' bit 24 is the `Scale` stat's part of the modifier map ([`EntityInfo::scale_modifier`]),
+    /// read after a creature's run speed; a creature without the bit has none.
+    #[test]
+    fn a_creatures_update_has_its_scale_modifier() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let boss = Message { kind: ENTITY_INFO, identity: (CHARACTER, 0x7bbe40f0), data: hex(CAMP_BOSS) };
+        let info = boss.entity_info().unwrap();
+        assert_eq!((info.name.as_str(), info.template, info.scale, info.run_speed), ("Avenger Ordo of the Outcast", Some(0x95f3), Some(136), Some(0xab)));
+        assert_eq!(info.scale_modifier, Some(100));
+        assert_eq!(boss.active_nano_times(), vec![(160067, 100_000), (160074, 100_000)]);
+        // (the same creature without the bit and its byte: none)
+        let mut plain = hex(CAMP_BOSS);
+        plain[2] &= !1;
+        plain.remove(130);
+        let info = Message { kind: ENTITY_INFO, identity: (CHARACTER, 0x7bbe40f0), data: plain }.entity_info().unwrap();
+        assert_eq!((info.scale, info.run_speed, info.scale_modifier), (Some(136), Some(0xab), None));
+    }
+
     /// Three of the captures' player updates, whole to their movement block and a little past it (names
     /// overwritten): `arete-20261031-0842` #2883 and #3567, one player before and after he put a Yalmaha XL on, and
     /// `arete-20261031-1505` #857.
@@ -3305,6 +3359,7 @@ mod entity_tests {
         assert_eq!(read(ON_FOOT), (Some(0), Some(100), Some(3), None));
         assert_eq!(read(ON_A_CRAFT), (Some(99470), Some(20), Some(7), Some(100)));
         assert_eq!(read(FLYING), (Some(0), Some(110), Some(7), None));
+        assert_eq!(Message { kind: ENTITY_INFO, identity: (CHARACTER, 0x1234), data: hex(ON_A_CRAFT) }.entity_info().unwrap().scale_modifier, None);
         // (cut short before the scale: none, and the rest still read)
         let short = Message { kind: ENTITY_INFO, identity: (CHARACTER, 0x1234), data: hex("003a00204ac80020da154561917f42510f5b4444583a00000000bf70e0f5000000003ead5c330000058809414141414141414100001812410001000100000014000000000005000f0006000a00030003000301003c00000000") }.entity_info().unwrap();
         assert_eq!((short.monster, short.scale, short.unknown_a0), (None, None, Some(0x14)));

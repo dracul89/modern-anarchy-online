@@ -619,6 +619,9 @@ struct World {
     timer_rand: crate::audio::Rand,
     /// The characters the server put in the sneak mode (`CharacterAction` 0xa2: movement 0x1c), until another movement mode.
     sneaking: std::collections::BTreeSet<u32>,
+    /// Another character's `Scale` (stat 360) in the modifier map, and the part of it its body was last sized with
+    /// ([`World::scale_modified`], [`World::body_scale`]).
+    scale_mods: BTreeMap<u32, (i64, i64)>,
     /// The server told one's own sneaking character to leave the sneak mode (`leave_sneak`): the play loop sends the
     /// movement that leaves it (0x24), as the original's vehicle does.
     sneak_left: bool,
@@ -2541,6 +2544,13 @@ impl World {
                         self.temp_stat(stat, begin.then_some(value as i64));
                     }
                 }
+                // (another's `Scale` alone is kept, the one modifier of another that is seen: one's own modifiers are
+                // worked out from its programs and items, `derived`)
+                crate::spelllist::Outcome::Modify { stat, amount, begin } => {
+                    if on.1 != self.own && stat == 360 {
+                        self.scale_modified(on.1, if begin { amount as i64 } else { -(amount as i64) });
+                    }
+                }
                 crate::spelllist::Outcome::Text { spell } => {
                     let distance = self.position_of(on.1).zip(self.position_of(self.own)).map(|(a, b)| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt());
                     if let Some(line) = crate::notifications::spell_line(&spell, false, on.1 == self.own, distance) {
@@ -2797,10 +2807,31 @@ impl World {
     /// player's too since 2026-11-18, before which every other player and humanoid NPC was drawn at 100), not below
     /// 20, which is where `SimpleChar_t`'s SetStat (FUN_1005a3b1) holds stat 360; 100 for one not announced. A player
     /// with a monster body (`MonsterData`: a polymorph, a Yalmaha at 20) has that scale for that body (`crafts`), and
-    /// 100 here, for the person drawn where the body's template is not to be had. Not followed: a change of the stat
-    /// after the update (a size nano's temporary modifier, which the original applies at once, FUN_10064a0e).
+    /// 100 here, for the person drawn where the body's template is not to be had. With it goes what a program's own
+    /// list added to the stat's modifier (`scale_modified`: a 0xcf35, which the original applies at once, FUN_10064a0e).
+    /// Not followed: a `Stat` message that sets another's `Scale` (none in the captures' 30,000).
     fn others_scale(&self, id: u32) -> f32 {
-        self.infos.get(&id).filter(|i| i.monster.unwrap_or(0) == 0).and_then(|i| i.scale).map_or(100.0, |s| (s as f32).max(20.0))
+        match self.infos.get(&id).filter(|i| i.monster.unwrap_or(0) == 0).and_then(|i| i.scale) {
+            Some(s) => ((s as f32).max(20.0) + self.scale_mods.get(&id).map_or(0, |m| m.1) as f32).max(1.0),
+            None => 100.0,
+        }
+    }
+
+    /// The body scale of a creature or NPC in percent, as the original sizes it: its `Scale` stat from the full update
+    /// (`EntityInfo::scale`, 100 for none or 0) with the modifier map's part the body was last sized with
+    /// ([`World::scale_modified`]), not under 1 (FUN_10044eb0).
+    fn body_scale(&self, id: u32) -> u32 {
+        let own = self.infos.get(&id).and_then(|i| i.scale).filter(|&s| s != 0).map_or(100, i64::from);
+        (own + self.scale_mods.get(&id).map_or(0, |m| m.1)).max(1) as u32
+    }
+
+    /// Another character's `Scale` gains (or loses) a modifier: `AddModifier` (FUN_10064a0e) and its undoing
+    /// (FUN_10064be1) change the stat's part of the modifier map and, for stat 360, size the body anew at once
+    /// (FUN_10044eb0: the stat in mode 3, the stored value and the map's part).
+    fn scale_modified(&mut self, id: u32, by: i64) {
+        let m = self.scale_mods.entry(id).or_default();
+        m.0 += by;
+        m.1 = m.0;
     }
 
     /// Another character put an item on (`on`) or took it off: the server's `TemplateAction` 6 or 7 for it, which
@@ -6644,20 +6675,21 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             let swing = world.swings.get(&id).map(|&(slot, began, pick, class)| (world.weapons.get(&(id, slot as u8)).copied().filter(|&w| w != 0).unwrap_or(if natural { NATURAL_WEAPON } else { 0 }), slot, began, pick, class));
             chars.creature_fight.insert(id, world.fighting.contains_key(&id));
             chars.creature_body = Some((info.breed, info.sex));
-            let drawn = (info.template.unwrap_or(0), info.scale.unwrap_or(100) as u32);
+            let scale = world.body_scale(id);
+            let drawn = (info.template.unwrap_or(0), scale);
             chars.looked_at(id, drawn, position, view);
             // (a melee energy weapon in its hand glows: `blade`)
             chars.blade_tints = [6u8, 8].map(|slot| world.weapons.get(&(id, slot)).copied().filter(|&w| w != 0).and_then(blade_tint));
             if let Some(parts) = chars.creature_parts(id, info.template.unwrap(), action, (id % 997) as f32 * 3.0, 1.0, &info.textures, &info.clothes, deform, world.held_action(id), swing, &info.meshes) {
                 // (the creature at the size its update gives it, a percentage of its template's: the original's dynel
                 // takes its `Scale` stat as the body's scale, `SetBodyScale`, Gamecode FUN_100892ca; the bosses of Arete
-                // Landing are ordinary creatures at 600)
-                let place = match info.scale.filter(|&s| s != 100 && s != 0) {
-                    Some(s) => {
-                        let k = s as f32 / 100.0;
-                        model::multiply(&[k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, 1.0], &place)
-                    }
-                    None => place,
+                // Landing are ordinary creatures at 600. With it what its running programs add to the stat,
+                // `World::body_scale`: a camp's boss at 136 with a program that adds 100 stands at 236.)
+                let place = if scale != 100 {
+                    let k = scale as f32 / 100.0;
+                    model::multiply(&[k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, 1.0], &place)
+                } else {
+                    place
                 };
                 push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, id == world.own, true);
                 continue;
@@ -10771,6 +10803,47 @@ mod door_tests {
         assert!(!w.sneaking.contains(&other) && w.sneaking.contains(&own) && !w.sneak_left);
         told(&mut w, own, "ad");
         assert!(!w.sneaking.contains(&own) && w.sneak_left);
+    }
+
+    /// A character announced with programs running on it has each one's own lists started on it (FUN_10051c0c →
+    /// FUN_100517f3), as one cast in view has. The camp boss of 2026-12-22 ("Avenger Ordo of the Outcast", `Scale` 136):
+    /// 160067 adds 100 to its scale (a 0xcf35) and 160074 makes an effect with no end on it (a 0xcf26, duration -1); the
+    /// update's own byte for the scale's modifier is the same 100. Announced again, nothing is started twice; the program
+    /// taken off, its part of the scale goes with it.
+    #[test]
+    fn a_full_updates_listed_programs_start_on_the_character() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let boss = 0x7bbe40f0;
+        let mut w = World { own: 0x7b1a0021, ..World::default() };
+        let spell = |kind: u32, stats: &[(i32, i32)]| mao_formats::spell::Spell { kind, stats: stats.to_vec(), ..Default::default() };
+        let program = |s: mao_formats::spell::Spell| Arc::new(Program { line: crate::combat::NanoLine::of(0, |_| None), start: vec![(vec![s.clone()], false)], end: vec![(vec![s], true)] });
+        w.programs.insert(160067, program(spell(0xcf35, &[(3, 1), (4, 0), (32, 1), (35, 9), (0, 360), (39, 100)])));
+        w.programs.insert(160074, program(spell(0xcf26, &[(3, 1), (4, 0), (32, 1), (35, 9), (39, 43756), (49, -1), (50, 100)])));
+        let announce_bytes = hex("003a032a4a4300000227448e821841c7719544d449b800000000bd5755bb800000003f7fa55f000005cb1c4176656e676572204f72646f206f6620746865204f75746361737400100812010000000012000000003259a100000095f30088001f000000001c80000000000000000000000003010001000100010001000000020000ab6400000bd30000cf1b000271430000000000002710000027100000cf1b0002714a000000000000271000002710000017a6000000000000000000000000000000010000000000000000000000020000000000000000000000030000000000000000000000040000000000000000000003f10000000000");
+        let announce = Message { kind: n3::ENTITY_INFO, identity: (0xc350, boss), data: announce_bytes.clone() }.frame(1);
+        assert_eq!(w.body_scale(boss), 100);
+        w.add(&announce);
+        assert_eq!((w.infos[&boss].scale, w.infos[&boss].scale_modifier), (Some(136), Some(100)));
+        assert_eq!(w.body_scale(boss), 236);
+        assert_eq!(w.spell_effects_made, vec![(boss, 43756, None)]);
+        // (announced again while known: the programs already running on it are not started again)
+        w.add(&announce);
+        assert_eq!((w.body_scale(boss), w.spell_effects_made.len()), (236, 1));
+        // (the `Buff` that takes the first one off: its list runs ending, and the 100 is taken away)
+        w.add(&Message { kind: 0x39343c68, identity: (0xc350, boss), data: hex("0000000000000000027143") }.frame(1));
+        assert_eq!(w.body_scale(boss), 136);
+        // (announced once more, the program that was taken off is started as a new one; then gone, `Despawn`, with what
+        // was added to it, and announced anew: started anew)
+        w.add(&announce);
+        assert_eq!((w.body_scale(boss), w.spell_effects_made.len()), (236, 1));
+        w.add(&Message { kind: 0x36510078, identity: (0xc350, boss), data: vec![1] }.frame(1));
+        assert!(w.scale_mods.is_empty() && w.others_nanos.is_empty());
+        w.add(&announce);
+        assert_eq!((w.body_scale(boss), w.spell_effects_made.len()), (236, 2));
+        // (one's own character's listed programs are its list's, as before: nothing is started here)
+        let own = w.own;
+        w.add(&Message { kind: n3::ENTITY_INFO, identity: (0xc350, own), data: announce_bytes.clone() }.frame(1));
+        assert_eq!((w.scale_mods.contains_key(&own), w.spell_effects_made.len()), (false, 2));
     }
 
     /// A line of sight that nothing blocks (the special attack tests).

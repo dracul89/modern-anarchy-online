@@ -227,6 +227,7 @@ impl World {
                 self.crafts.remove(&id);
                 self.mechs.remove(&id);
                 self.others_nanos.remove(&id);
+                self.scale_mods.remove(&id);
                 self.entities.remove(&id);
                 self.paths.remove(&id);
                 self.fighting.remove(&id);

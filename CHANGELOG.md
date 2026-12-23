@@ -6,6 +6,13 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ## Unreleased
 
+### Creatures
+
+- Camp bosses stand at their full size and carry their effects. A creature or player that comes into view with
+  programs already running on it now has those programs' own effects started, as the original does: the bosses of
+  the camps on the map, which a program makes twice as large and wraps in a shell, were drawn at their plain size
+  with nothing on them.
+
 ### Combat
 
 - An attack from hiding ends the hiding. When the server takes a character out of the sneak mode, as it does when
