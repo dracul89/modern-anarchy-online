@@ -189,6 +189,7 @@ pub const SETTINGS: &[(&str, &str, &str, bool)] = &[
     ("Mist and light shafts", "modern_fog", "volumetric fog mist haze light shafts god rays sun beams sunbeams crepuscular atmosphere scattering original look", true),
     ("Footprints and splashes", "modern_footprints", "footprints footsteps tracks prints trail snow sand mud splashes splash ripples rings wading water original look", true),
     ("Confetti parades", "modern_confetti", "confetti ticker tape parade celebration new year anniversary streamers party event tower victory notum wars original look", true),
+    ("Storm intensity", "storm_intensity", "storm storms intensity strength heavy severe rain snow sand sandstorm dust fallout weather haze visibility wind", false),
     ("Lightning flash strength", "lightning_flash", "lightning flash flashing strobe photosensitive epilepsy accessibility storm", false),
     ("Soft lightning flashes", "soft_flashes", "lightning flash flicker strobe photosensitive epilepsy accessibility", true),
     ("Lightning shakes the view", "lightning_shake", "lightning camera shake quake jolt motion sickness accessibility", true),
@@ -273,6 +274,7 @@ fn setting_value(settings: &Settings, name: &str) -> String {
         "sharpness" => format!("{:.2}", settings.sharpness),
         "antialiasing" => settings.antialiasing.name().to_string(),
         "camera_mode" => settings.camera_mode.clone(),
+        "storm_intensity" => format!("{:.0}%", settings.storm_intensity * 100.0),
         "lightning_flash" => format!("{:.0}%", settings.lightning_flash * 100.0),
         _ => String::new(),
     }

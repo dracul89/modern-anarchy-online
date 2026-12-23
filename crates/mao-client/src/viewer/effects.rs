@@ -74,6 +74,8 @@ impl App {
     pub(super) fn wind_and_quake(&mut self) -> f32 {
         // (the wind run on from the weather's wind, entry 7, and handed to the effects that it pushes)
         let frame_time = self.wind_at.elapsed().as_secs_f32();
+        // (the "Storm intensity" setting, for the network thread's reading of the weather: `precipitation::tame`)
+        crate::precipitation::set_intensity(self.settings.storm_intensity);
         self.wind.advance(self.environment.weather[7], frame_time);
         // (the quake: its sound, or stopped, and the eye's shake)
         let (quake, offset) = self.quake.step(self.environment.weather[12], frame_time.min(0.5));

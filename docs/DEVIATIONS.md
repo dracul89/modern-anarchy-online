@@ -9155,6 +9155,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Decision: [ ] keep  [ ] remove
 - Fixed (2026-12-08): swimming left no wake in a live game. The game holds a swimmer's place at the surface less 0.01 (`Vehicle_t::EnsureSurfaceAlignment`, net.rs `SWIM_DEPTH`), not the feet under the water as the swim branch expected, so a swimmer was taken for someone ankle-deep and too shallow to splash. A body within 0.2 m of a surface over water deeper than 1.19 m to the ground now swims (`footprints::AT_SURFACE`).
 
+#### `RND-214` Storm intensity: a slider for how far the weather's storms build up
+
+- ADDITION, low
+- Original: the weather table `Environment_t` rolls is shown as it is; a sand storm or a fallout is always at its full (the roll sets it to 1, faded in), and nothing turns it down
+- Client: a "Storm intensity" setting, 0 to 100% (`Settings::storm_intensity`; the option window's Video / Environment page, with the storms' look, `/setoption storm_intensity`, the search bar). `precipitation::tame` scales the table's rain or snow (entry 0) and four storms (entries 3 to 6) to that share where `environment::compute` reads it, and takes the same share off the wind the storm blows (the roll's 33 times the storm); the fog, clouds, cold, thunder and lightning stay. At 100%, the default at the user's word (2026-12-22: a partially terraformed planet's storms are to stay hard), the table is the game's own
+- A player notices: nothing until they move the slider; then lighter rain, snow and storms, a thinner haze, less wind in the plants and quieter rain and storm wind
+- Where: `crates/mao-client/src/precipitation.rs` (`tame`, `set_intensity`); `crates/mao-client/src/environment.rs`; `crates/mao-client/src/settings.rs`; `crates/mao-client/src/launchwindow.rs`; `crates/mao-client/src/search.rs`; `crates/mao-client/src/viewer/effects.rs`; `crates/mao-client/src/viewer.rs`
+- Decision: [ ] keep  [ ] remove
+
 ## Sound and music
 
 ### Sound and music: the client knowingly does otherwise (1)

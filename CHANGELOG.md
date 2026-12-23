@@ -4,6 +4,16 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Settings
+
+- A "Storm intensity" slider in the option window (F10), on the Video / Environment page, with the storms' look
+  (Modern or Original) beside it (also `/setoption storm_intensity 60%` and the search bar): how far the weather's storms build up, from 0% to 100%. It turns down the rain, the snow, the sand and
+  dust storms and the fallouts together with their haze, the wind they blow and their sound, under both looks of
+  the storms. 100% is the game's own weather and is the default: Rubi-Ka is a half-terraformed planet and its
+  storms are meant to be hard. At 0% a storm is an overcast day.
+
 ## 0.1.31 (2026-12-21)
 
 Loot windows are never smaller than three slots by three, lists of items show each item in its rarity's colour, and
