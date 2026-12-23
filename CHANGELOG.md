@@ -55,6 +55,13 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
   the storms. 100% is the game's own weather and is the default: Rubi-Ka is a half-terraformed planet and its
   storms are meant to be hard. At 0% a storm is an overcast day.
 
+### Fixes
+
+- The options window no longer shows an "AOReloaded" page. Where the game's folder has the AOReloaded mod for the
+  original client, the mod adds a page of its own settings to the game's options file; those settings are the
+  mod's and do nothing here, so the page and its entries in the search bar are left out. The game's file is not
+  changed.
+
 ## 0.1.31 (2026-12-21)
 
 Loot windows are never smaller than three slots by three, lists of items show each item in its rarity's colour, and

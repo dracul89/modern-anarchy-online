@@ -11153,3 +11153,22 @@ peak to the slider's number, which is what "how intense storms can get" asks for
 `map <pf> --image` run.
 
 **What is not done.** It cannot go above 100%.
+
+## The AOReloaded mod's options page left out (2026-12-22)
+
+The user's report (2026-12-22): "Remove the AO reloaded menu part its not part of our project." The options window
+(`gui/options.rs`) makes a page of every top element of the skin's `OptionPanel/Root.xml`. AOReloaded, a mod for
+the original client (a `version.dll` in the game's folder with its `AOReloaded.ini`), writes a page of its own into
+the game's `cd_image/gui/Default/OptionPanel/Root.xml`: a `ScrollView` labelled "AOReloaded" with its camera,
+timer bar and fix settings (`opt_variable="AOR_..."`). Its own code in the original client reads those; nothing here
+does, so the page showed check boxes and sliders that did nothing.
+
+`options::foreign` tells such a page: its label is "AOReloaded" (in any of its folders, in any case), or it has
+options and every one is an `AOR_` setting. `OptionPanel::load` leaves it out, and with it its rows in the search
+bar (`OptionPanel::rows` goes over the pages loaded). The game's file is the user's and is not changed: the mod
+still has its page in the original client.
+
+Tests: `another_program_s_page_is_told_from_the_game_s`; `the_games_options_listed_for_the_search_bar` (`MAO_GAME`)
+also holds that no page and no row of the mod's is listed.
+
+Not done: an `AOR_` option put inside one of the game's own pages would still show (the mod puts none there).

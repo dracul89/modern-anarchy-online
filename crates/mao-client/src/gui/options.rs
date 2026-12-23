@@ -320,6 +320,26 @@ pub fn page_dirs(skin_dirs: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
     out
 }
 
+/// Whether a page of a `Root.xml` is another program's and none of the game's: the AOReloaded mod for the original client
+/// adds a page labelled "AOReloaded" to the game's own `Default/OptionPanel/Root.xml`, whose options (`AOR_...`: its
+/// camera, its timer bars, its fixes) are that mod's settings, kept in its `AOReloaded.ini` and read by its own code in
+/// the original client. Nothing here reads them, so the page is left out: one whose label says so (in any of its
+/// folders), or whose options are all `AOR_` settings. The file is the user's and stays as it is.
+fn foreign(page: &Element) -> bool {
+    fn settings<'a>(e: &'a Element, out: &mut Vec<&'a str>) {
+        out.extend(e.attribute("opt_variable"));
+        for c in &e.children {
+            settings(c, out);
+        }
+    }
+    if page.text("label", "").split('/').any(|s| s.trim().eq_ignore_ascii_case("AOReloaded")) {
+        return true;
+    }
+    let mut all = Vec::new();
+    settings(page, &mut all);
+    !all.is_empty() && all.iter().all(|v| v.starts_with("AOR_"))
+}
+
 /// A key command of the "Fixed keys" tab: its label and the original's id for it (`KEY_...`, without `id:`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FixedKey {
@@ -401,7 +421,8 @@ impl OptionPanel {
             let Some(root) = doc.first() else { continue };
             for e in &root.children {
                 let label = e.text("label", "");
-                if label.is_empty() {
+                // (a page of the AOReloaded mod's settings is none of the panel's)
+                if label.is_empty() || foreign(e) {
                     continue;
                 }
                 let mut tree = Tree::default();
@@ -672,6 +693,9 @@ mod tests {
             return;
         }
         assert!(rows.len() > 100, "{} rows", rows.len());
+        // (the AOReloaded mod's page, where the game's folder has that mod, is left out with its settings)
+        assert!(panel.pages.iter().all(|p| p.path.iter().all(|s| !s.eq_ignore_ascii_case("AOReloaded"))));
+        assert!(rows.iter().all(|r| !r.var.starts_with("AOR_")));
         assert!(rows.iter().all(|r| !r.label.is_empty() && !r.var.is_empty() && !r.path.is_empty() && r.page < panel.pages.len() && r.on.is_none() && !r.label.contains('<')));
         // (with a store that has one of the check boxes' values, its state is told; a slider's never is)
         let check = rows.iter().find(|r| matches!(panel.pages[r.page].tree.nodes.iter().find_map(|n| n.control.as_any().downcast_ref::<OptionCtl>().filter(|c| c.var == r.var)), Some(OptionCtl { kind: Kind::Check(_), bit: None, .. }))).expect("a check box");
@@ -680,6 +704,23 @@ mod tests {
         let again = panel.rows(Some(&store));
         assert_eq!(again.iter().filter(|r| r.on == Some(true)).map(|r| r.var.as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>(), [check.var.as_str()]);
         eprintln!("{} option rows on {} pages; the first: {:?}", rows.len(), panel.pages.len(), rows.first().map(|r| (&r.path, &r.label, &r.var)));
+    }
+
+    /// The AOReloaded mod's page in a `Root.xml` is told from the game's: by its label, or by all its options being that
+    /// mod's settings. A page of the game's is none, whatever it is called, nor one with no options at all.
+    #[test]
+    fn another_program_s_page_is_told_from_the_game_s() {
+        let doc = crate::gui::xml::parse(
+            r#"<root>
+            <ScrollView label="Audio/Audio Settings"><ScrollViewChild><View><OptionCheckBox label="Sound" opt_type="variant" opt_variable="SoundOnOff"/></View></ScrollViewChild></ScrollView>
+            <ScrollView label="AOReloaded"><ScrollViewChild><View><TextView value="AOReloaded v0.1.0"/><OptionCheckBox label="Camera" opt_type="variant" opt_variable="AOR_CamOn"/></View></ScrollViewChild></ScrollView>
+            <ScrollView label="Mods / aoreloaded "><ScrollViewChild><View><OptionCheckBox label="Sound" opt_type="variant" opt_variable="SoundOnOff"/></View></ScrollViewChild></ScrollView>
+            <ScrollView label="Camera tweaks"><ScrollViewChild><View><OptionSlider label="Speed" opt_type="variant" opt_variable="AOR_CYawSpd"/><View><OptionCheckBox label="Run" opt_type="variant" opt_variable="AOR_MouseRun"/></View></View></ScrollViewChild></ScrollView>
+            <ScrollView label="Mixed"><ScrollViewChild><View><OptionCheckBox label="Run" opt_type="variant" opt_variable="AOR_MouseRun"/><OptionCheckBox label="Sound" opt_type="variant" opt_variable="SoundOnOff"/></View></ScrollViewChild></ScrollView>
+            <ScrollView label="AOReloaded notes"><ScrollViewChild><View><TextView value="nothing to set"/></View></ScrollViewChild></ScrollView>
+            </root>"#,
+        );
+        assert_eq!(doc[0].children.iter().map(foreign).collect::<Vec<_>>(), [false, true, true, true, false, false]);
     }
 
     #[test]
