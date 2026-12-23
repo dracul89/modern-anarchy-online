@@ -131,7 +131,10 @@ impl World {
     /// A special attack (`SpecialAttackInfo`, from the attacker: FUN_100a1f10 → FUN_1006af0e → FUN_1006a782 with the special
     /// flag): the weapon in `EquipSlot` swings the special's class; only the client's own character has a queued special
     /// (FUN_10068aa3 reads +0x9c), the others swing the plain attack. The specials that take their own item (Brawl,
-    /// Dimach) find none here and swing the weapon's plain attack, as the original does when FUN_10068c19 has no item.
+    /// Dimach) swing that item's animation (`World::swing_item`; until 2026-12-22 they swung the weapon's plain attack).
+    /// FUN_1003c7a6 names the queued special over the one who makes it (`specials::Special::name`), and the special's
+    /// own look is this client's (`specials`): a gun's rounds are marked at their notes, a melee special's blow is
+    /// kept for its note, and Dimach's light starts with its swing.
     fn special_attack_told(&mut self, m: &Message) {
         if m.kind == 0x754f1115 {
             if let Ok(p) = mao_net::schema::Schema::global().parse_n3(m.kind, &m.data) {
@@ -139,18 +142,28 @@ impl World {
                 let stat = p.value.get("Stat").and_then(mao_net::schema::Value::as_int).unwrap_or(0) as u32;
                 // (the queued special's class: one's own queues its own, the others' come from the server's `CharSecSpecAttack`)
                 let queued = self.queued_specials.remove(&m.identity.1).or((m.identity.1 == self.own).then_some(stat));
-                let class = match queued.and_then(mao_formats::item::special_class) {
-                    Some((class, false)) => class,
-                    _ => 0xb,
-                };
+                let class = queued.and_then(mao_formats::item::special_class).map_or(0xb, |c| c.0);
+                let special = queued.and_then(crate::specials::Special::of_stat);
                 let n = self.swing_rand.next() as u32;
                 self.swings.insert(m.identity.1, (slot, Instant::now(), n, class));
+                if let Some(name) = special.and_then(crate::specials::Special::name) {
+                    self.combat_texts.push((m.identity.1, name.to_string(), crate::specials::NAME_COLOUR));
+                }
                 // (the line, FUN_1006af0e: a weapon hit's with the special's skill named for the damage type; the rounds
                 // left go to the weapon, FUN_10068869, and the hit is remembered as a weapon's is, for the `Stat` after it)
                 let amount = p.value.get("Amount").and_then(mao_net::schema::Value::as_int).unwrap_or(0);
                 let target = p.value.get("Target").and_then(|t| t.get("Instance")).and_then(mao_net::schema::Value::as_int).unwrap_or(0) as u32;
                 if let (Some(e), Some(left)) = (self.weapon_energy.get_mut(&(m.identity.1, slot as u8)), p.value.get("AmmoCount").and_then(mao_net::schema::Value::as_int)) {
                     *e = rounds_after(*e, left);
+                }
+                // (what the swing's notes show: whom it was at and whether it did damage, as a weapon's attack leaves it;
+                // a melee special's blow waits for its note, and Dimach's light gathers from now)
+                self.attacks.insert((m.identity.1, slot), (target, if amount != 0 { 3 } else { 0 }, amount));
+                if let Some(s) = special.filter(|s| s.melee()) {
+                    self.special_blows.insert(m.identity.1, (s, slot, target, amount, Instant::now(), 0));
+                    if s == crate::specials::Special::Dimach {
+                        self.special_charged.push((m.identity.1, n));
+                    }
                 }
                 self.hit_taken(target, amount);
                 if amount != 0 {

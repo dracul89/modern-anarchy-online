@@ -2351,3 +2351,24 @@ Checked offline only: the pass on the graphics card against its matrix (a test),
 - [ ] Walk or zone into a crowded place: no stutter as characters appear; each appears whole, a moment after its name at most
 - [ ] Someone in view changes clothes or weapon: they stay in sight while it changes
 - [ ] Leave a crowd and come back: everyone is there at once
+
+## Special attacks: names, swings and looks (2026-12-22)
+
+- [ ] **1** Use a weapon's special (Burst, Fling Shot, Aimed Shot, Full Auto, Fast Attack, Sneak Attack, Backstab): its name floats in green over your character as it goes off, once, with the damage number over the target as before; in first person no name over yourself
+- [ ] **1** Someone else's special near you: the name floats over them
+- [ ] **1** Brawl: the body throws two punches (the weapon stays in the hand), a blunt flash with a ring of dust on the target at each; no muzzle flash and no blade spark with it
+- [ ] **1** Dimach: a long wind-up with a light gathering on both hands, then a palm strike and a ring opening level round the target; the light is gone when the blow lands
+- [ ] **1** Burst: the animation's rounds each show a flash and a tracer and land close together on the target; Full Auto: a long run of rounds with the flash changing size, the hits spread over the target, a casing for every round
+- [ ] **1** Aimed Shot: a glint at the muzzle, one heavy tracer whose line hangs in the air a moment, a larger hit; Fling Shot: a quick short streak and a flick of light at the muzzle
+- [ ] **2** The bow's special attack: a heavier arrow with a pale trail and a glow at its head; no name over the archer
+- [ ] **2** Fast Attack: two cuts crossing on the target; Sneak Attack and Backstab: a dark cut with a red line that stays a moment, dark drops falling; with a two-handed blade the Sneak Attack's cut still shows (a little after the swing)
+- [ ] **2** A melee special that misses: the name and the swing, nothing on the target
+- [ ] **2** Effects options: with "Tracers" off no melee blow and no tracer of a special; with "Muzzle flash" off no glint, no flick and no light on Dimach's hands; the names stay
+- [ ] **3** A special's cooldown, its line in the Combat tab and its damage number are as before
+
+## Hiding ended by an attack (2026-12-22)
+
+- [ ] **1** Sneak, then launch a special attack on a creature: the character stands up out of the sneak, the tile reads "Sneak" again, and it walks or runs at its usual speed
+- [ ] **1** The same with an ordinary attack begun from hiding
+- [ ] **2** Sneak again after the Concealment lock has run out: it works as before
+- [ ] **2** Another player who attacks from hiding in view: they stand up out of the sneak

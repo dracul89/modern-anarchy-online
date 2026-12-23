@@ -8,13 +8,29 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ### Combat
 
+- An attack from hiding ends the hiding. When the server takes a character out of the sneak mode, as it does when
+  something the character did breaks its hiding, the character now stands up out of the sneak; until now it went
+  on sneaking, at sneaking speed, until the Sneak tile was pressed again.
 - Attacks are swung. A character's attack moved its legs and nothing else: the arms now swing the blade, club or
   fist and raise and fire the gun, in the right hand and the left, standing or running, as the original plays them.
 - A character turned into a creature (a polymorph) or riding a mech now takes its fighting stance and swings that
   body's own attack.
+- Special attacks are named. When a weapon's special goes off, its name floats in green over the one who made it,
+  as in the original: "Burst!", "Full Auto!", "Aimed Shot!", "Fling Shot!", "Fast Attack!", "Sneak Attack!",
+  "Backstab!", "Brawl!", "Dimach!".
+- Brawl and Dimach have their own moves: Brawl throws two punches and Dimach winds up for a palm strike, whatever
+  weapon is in the hand. They were swung as a plain attack.
 
 ### Effects
 
+- Every special attack has its own look. Aimed Shot: a glint at the muzzle, one heavy tracer whose line hangs in
+  the air a moment, a larger hit. Fling Shot: a quick short streak with a flick of light at the muzzle. Burst: the
+  rounds land close together. Full Auto: a long run of rounds, the flash changing with each, the hits spread over
+  the target. The bow's special: a heavier arrow with a pale trail. Fast Attack: two cuts crossing on the target.
+  Sneak Attack and Backstab: a dark cut that stays a moment, with dark drops falling. Brawl: a blunt flash and a
+  ring of dust at each punch. Dimach: a light gathers on both hands, and the strike opens a ring round the target.
+  These are the client's own, on by default; the Effects options "Muzzle flash" and "Tracers" switch them off with
+  the gun fire.
 - A nano deck casts. An attack with a Cyberdeck is no gunshot: a glow gathers at the hand, a bolt of light in the
   colour of the deck's damage flies to the target with motes winding behind it, and a hit opens into a ring of
   motes, wider on a critical hit. No muzzle flash and no casing.

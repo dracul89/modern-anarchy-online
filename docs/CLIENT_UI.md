@@ -11172,3 +11172,100 @@ Tests: `another_program_s_page_is_told_from_the_game_s`; `the_games_options_list
 also holds that no page and no row of the mod's is listed.
 
 Not done: an `AOR_` option put inside one of the game's own pages would still show (the mod puts none there).
+
+## Special attacks: their names, their swings, their looks (2026-12-22)
+
+**What.** What a weapon's special attack shows beyond its line in the Combat tab: its name over the one who makes
+it and Brawl's and Dimach's own swings (both ports), and a look of its own for each special (this client's own, at
+the user's word of 2026-12-22: "Build specials"). In `specials.rs`, `gunfire.rs` and `net/fight.rs`.
+
+**The name (a port).** Gamecode FUN_1003c7a6 picks the swing's class for an attack; when the attacker has a special
+queued (FUN_10068aa3: one's own from the queue, another's from its `CharSecSpecAttack`) it also floats the special's
+name over the attacker with FUN_10011171(attacker, text, 0xd), the floating text of the damage numbers (effect
+0x2f5a) in colour 0xd of the table at 0x10157b08, 0x00f000 (read from Gamecode.dll). The names, by the special's
+stat: Burst (148), Full Auto (167), Aimed Shot (151), Fling Shot (150), Fast Attack (147), Sneak Attack (146),
+Backstab (489), Brawl (142), Dimach (144), each with an exclamation mark; the bow's special (121) has none.
+`World::special_attack_told` pushes it to `combat_texts` as the `SpecialAttackInfo` arrives
+(`specials::Special::name`, `NAME_COLOUR`), so it is drawn as the damage numbers are, hidden over one's own
+character in first person as they are. FUN_1009d2b2 (the weapon's attack sound) floats "Sneak Attack!", "Fast
+Attack!" and "Backstab!" a second time when the sound plays: the client floats each name once.
+
+**The swings (a port for one's own character).** The swing's class is the special's (`item::special_class`): Brawl
+0x23, Dimach 0x24 and the bow's 0x87 keep theirs now (they were swung as the plain attack, 0xb). For Brawl, Dimach
+and the bow's special the original takes the animation from the special's own item (FUN_10068c19 by the stat, its
++0xe4) and not from the weapon in the hand; the item's action for the class (FUN_10045976), else its action for
+0xb. `World::swing_item` gives that item: one's own as the server listed it (`special_items`, from
+`SpecialAttackWeapon`), and for anyone else the item everyone has, Brawl's 0x11294 and Dimach's 0xa431
+(`Special::own_item`: the client's choice, the original has no item for another character and plays its plain
+attack). Neither item has an action for its own class and each has one for 0xb, which is then played: Brawl
+`unarmed-twopunch` (0x40c, two blows, attack notes at 0.2 and 0.53 s) and Dimach `unarmed-palmpunch-double` (0xa3,
+one blow late in a long wind-up). The weapon stays in the hand while the fists strike; no gun round and no blade
+spark is made for such a swing (`note_sounds`). The other specials' classes are in the weapons' own sets and were
+played already: Burst and Full Auto the pistols' and rifles' bursts (five and nine or ten rounds), Aimed Shot and
+Fling Shot the single shot, Fast Attack the slash, Sneak Attack the stab. Backstab (0x89) is in no weapon's set and
+plays the plain attack, as in the original: the game's `backstab` animation has no notes, no female file and one
+layer, and is left alone.
+
+**The looks (the client's own).** As the gun fire and the blades of light are: on by default, the guns' with the
+Effects options "Muzzle flash" and "Tracers", the melee blows with "Tracers", Dimach's gathering light with "Muzzle
+flash".
+
+- *A gun's rounds* are marked with the special and their number in the swing (`Fired::of_special`,
+  `World::swing_round`: counted from the swing's first attack note) and drawn by `gunfire`:
+  - Aimed Shot: a four-pointed glint at the muzzle for 0.14 s (two crossing lines, a metre and 0.7 m, and a flare),
+    a tracer 1.75 times as long and 1.7 times as wide whose line stays in the air 0.35 s after it got there, a hit
+    with twice the sparks, a ring of ten motes and a larger flash.
+  - Fling Shot: the round flies half as fast again, its streak short and wide, five motes flicked across the muzzle
+    for 0.09 s.
+  - Burst: every round of the animation lands within 12 cm of the chest, each in its own place; the flash 1.15
+    times its size.
+  - Full Auto: the rounds land up to 40 cm from the chest; the flash's size goes 0.8, 1.45, 1.0, 1.3 round by round;
+    every round throws its casing as any round does.
+  - The bow's special: a heavier shaft, a pale trail four metres long behind it, a glow at its head, the heavy hit.
+- *A melee special's blow* (`specials::struck`, only one that hit) is kept when it is told (`special_blows`) and
+  shown at the swing's attack note (Brawl's at both), placed on the target as a blade's hit is
+  (`specials::resolve`). A swing with no attack note (the two-handed Sneak Attack's `blade2h-downcut` has none)
+  shows it 0.7 s after it was told, Dimach's after 1.8 s (`World::late_special_blows`). `Strike::particles`:
+  - Fast Attack: two cuts of light crossing on the target 0.05 s apart, eight sparks; in the blade's colour when
+    the weapon is a blade of light.
+  - Sneak Attack and Backstab: a dark cut with a red line in it that stays half a second, dark drops falling from
+    it (eight; Backstab twelve, its cut steeper).
+  - Brawl: a blunt flash with four short rays and a ring of twelve dust motes.
+  - Dimach: a light on both hands from the swing's start (`specials::charge`, growing for 0.8 s, with motes drawn in
+    to it; gone when the blow lands or after 1.7 s), and at the blow a flash, a level ring of 24 motes opening to
+    1.5 m round the target and eight rising.
+
+  A melee special that missed shows nothing on the target.
+
+**Pictures.** `mao-client <game> gunshot <breed> <sex> <weapon> <mesh> out.png` with `MAO_SPECIAL=<the special's
+stat>`: with `MAO_GUNSHOT` the round is that special's (`MAO_GUNSHOT_ROUND=<n>` its number in the swing); with
+`MAO_STRIKE=<age>` the special's blow is drawn on the target; `MAO_CHARGE=<age>` draws Dimach's light on the hands;
+the body swings the special's class and, for Brawl and Dimach, their own item.
+
+Tests: `specials::` (the kinds by stat and class, the names, which blows strike, each strike's parts, Dimach's ring
+and light, and with `MAO_GAME` the two fists' items' animations); `gunfire::a_specials_round_has_its_look`,
+`a_bursts_rounds_land_together_and_a_full_autos_apart`;
+`net::tests::brawl_and_dimach_swing_their_own_item_and_keep_their_blow` and the name in the Fling Shot test.
+
+Not done: the sounds FUN_1003c7a6 plays with Brawl and Dimach (FUN_100111e6 with the attack part's +0x40 and +0x44:
+the ids were not read) and the special's own sound fields (CMB-033); a look for a melee special that missed; an
+animation of its own for Backstab.
+
+## The server ends a character's sneaking (2026-12-22)
+
+From the user's report: a special attack launched from hiding left the character sneaking. In the original neither
+the attack (`N3Msg_DefaultAttack`, FUN_1006817d) nor a special (`N3Msg_PerformSpecialAction` 0x10027479,
+`N3Msg_SecondarySpecialAttack` 0x100281fc) touches the sneak mode: they send their message and no more. The mode is
+left through FUN_1004507e alone: for a character whose vehicle is in mode 6 it asks the vehicle for the movement
+0x24 (the transition FUN_1006e4ca, which also says `Feedback_YouEndSneaking` for one's own). It has three callers:
+
+- **The server's word.** `CharacterAction` 0xad (FUN_1005d61f's case 0x3f, beside 0xac, case 0x3e, which ends fly
+  mode by FUN_10045020). The client took 0xac and not 0xad: whatever the server ended a hiding for, the character
+  went on sneaking here. Now `World::leave_sneak` takes the character out of `sneaking`; for one's own the play loop
+  sends the movement 0x24 (`sneak_left`), as the original's vehicle tells the server of its own transitions. One
+  that is not sneaking has nothing done. No capture has a 0xad: the handling is the code's.
+- **Using an item on the fighting target** (FUN_10081767 at 0x100818ec, an item whose flags have 0x400000 and no
+  target given). The 16:55 capture has it: the movement 0x24 sent a millisecond before the item's use, then the
+  server locking the Concealment skill for ten seconds. Not ported here.
+- **Leaving certain movement states** (FUN_1006edbe, the third entry of nine of the vehicle's state classes, called
+  by FUN_100708b9). Not ported here.

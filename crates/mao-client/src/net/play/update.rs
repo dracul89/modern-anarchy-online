@@ -125,6 +125,8 @@ impl Play {
             landings: std::mem::take(&mut self.state.landings),
             gun_fired: std::mem::take(&mut self.state.gun_fired),
             blade_struck: std::mem::take(&mut self.state.blade_struck),
+            special_struck: std::mem::take(&mut self.state.special_struck),
+            special_charged: std::mem::take(&mut self.state.special_charged),
             sky_frame: self.state.sky_frame.take(),
             placed_gone: {
                 let gone = self.scripts.universal.iter().filter(|u| !u.1.alive()).map(|u| u.0).collect();

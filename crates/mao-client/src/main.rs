@@ -165,6 +165,7 @@ mod gear;
 mod gridfit;
 mod gunfire;
 mod blade;
+mod specials;
 mod invwindows;
 mod mailbox;
 mod mailmessage;

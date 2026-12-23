@@ -315,6 +315,16 @@ impl App {
         if shown(crate::prefs::TRACERS) {
             self.blade_struck.extend(struck);
         }
+        // (the melee specials' blows go with the tracers too, Dimach's gathering light with the muzzle flashes)
+        let blows = std::mem::take(&mut u.special_struck);
+        if shown(crate::prefs::TRACERS) {
+            self.special_struck.extend(blows);
+        }
+        let lights = std::mem::take(&mut u.special_charged);
+        if shown(crate::prefs::MUZZLE) {
+            let now = std::time::Instant::now();
+            self.special_charges.extend(lights.into_iter().map(|(id, seed)| (now, id, seed)));
+        }
         for at in std::mem::take(&mut u.landings) {
             if shown(crate::prefs::OTHERS) {
                 self.sky.landing(at, &|x, z| ground.as_ref().map(|(t, o)| t.height_at(x, z, t.height_scale) + o));

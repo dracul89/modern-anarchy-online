@@ -160,6 +160,10 @@ impl Play {
     /// (by the places the server has agreed to, not by a move still asked: `worn_flight`)
     pub(super) fn flight(&mut self) -> bool {
         self.state.tower_flight_ends(self.position);
+        // (the server took the own character out of the sneak mode, `World::leave_sneak`: the movement that leaves it)
+        if std::mem::take(&mut self.state.sneak_left) {
+            self.send_move(0x24);
+        }
         let worn_flight = worn_flight(&self.state.worn, &self.state.moves_asked, &mut |template| {
             *self.flight_items.entry(template).or_insert_with(|| self.db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: template }).ok().flatten().is_some_and(|d| mao_formats::item::worn_grants_flight(&d)))
         });
