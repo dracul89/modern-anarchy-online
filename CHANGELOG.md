@@ -4,6 +4,15 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Fixes
+
+- The options window no longer shows an "AOReloaded" page. Where the game's folder has the AOReloaded mod for the
+  original client, the mod adds a page of its own settings to the game's options file; those settings are the
+  mod's and do nothing here, so the page and its entries in the search bar are left out. The game's file is not
+  changed.
+
 ## 0.1.31 (2026-12-21)
 
 Loot windows are never smaller than three slots by three, lists of items show each item in its rarity's colour, and
