@@ -37,6 +37,15 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
   an arc of that colour behind the blade, and a hit with a melee energy weapon flashes on the target with a cut
   of light and sparks, larger on a critical hit. The glows and arcs are the client's own drawing. On by default;
   the Effects option "Environment effects" switches the glow off and "Tracers" the arc and the hit.
+- The rings of a running nano on a character turned into a creature (a leet, a wolf, a sabretooth, any polymorph), and
+  on pets and creatures, fit the creature: they circle its body, level, as wide and as long as it is, from its feet to
+  its head, with thinner ribbons on a small one. They hung in the air at a person's heights, far above a leet. (The
+  original hangs them all at the creature's head, where a dozen running nanos make a knot of ribbons; these are our
+  own.) A creature with a person's skeleton carries them on its limbs, as a person does.
+- A buff that covers the whole body (Coalescing Energy Cascade's lattice, the shields) lies on the body again: it
+  follows your own character's limbs as they are drawn instead of the pose a moment ahead, stands off a polymorph's
+  body by the body's size (it sank into the fur of a leet drawn larger than its model), and covers the body's own
+  mesh as the original's does, so wearing a helmet, pads and weapons no longer takes it away.
 
 ## 0.1.31 (2026-12-21)
 

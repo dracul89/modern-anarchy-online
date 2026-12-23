@@ -354,6 +354,12 @@ pub struct Helix {
     /// 0.15). The original overrides both per body from `table`.
     pub offset: f32,
     pub radius: f32,
+    /// The turn of the ring's frame on its bone or attractor (words 4 to 6, radians about the frame's three axes: the
+    /// locator's, FUN_10106be2), applied in the reverse order with flag 4 of word 0. The ring lies in the turned frame's
+    /// first two axes and the offset runs along its third: (0, π/2, 0) in sixteen of the twenty placeholders, which lays the
+    /// ring across the bone. The cord that draws the ring (word 11) has the same words in every one.
+    pub turn: [f32; 3],
+    pub turn_reversed: bool,
     /// The kind-0 table (word 26): a pair `(offset, radius)` for each breed (1-4), sex (male, female) and fatness (0-2), in that
     /// order of nesting; see [`Helix::fit`].
     pub table: Vec<(f32, f32)>,
@@ -428,6 +434,8 @@ impl Gfx {
                     attach: c.int(7),
                     offset: c.float(3),
                     radius: c.float(21).abs().max(0.02),
+                    turn: [c.float(4), c.float(5), c.float(6)],
+                    turn_reversed: c.int(0) & 4 != 0,
                     table: self.get(c.int(26)).filter(|t| t.kind == 0).map(|t| t.payload.chunks_exact(2).map(|p| (f32::from_bits(p[0] as u32), f32::from_bits(p[1] as u32))).collect()).unwrap_or_default(),
                     life: if (0.2..10.0).contains(&c.float(8)) { c.float(8) } else { 1.5 },
                     ribbon_width: cord.map_or(0.05, |r| r.float(12)),

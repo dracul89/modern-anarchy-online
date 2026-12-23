@@ -11012,3 +11012,101 @@ swing's entry plays layers 3).
 **A polymorphed character swings too.** The scene builder posed a character in a creature's body (a polymorph, a
 craft, a mech) with no swing and no fighting stance. It now gives it both (`World::body_swing`): the body's own
 attack animation, as Gamecode's FUN_1006a782 picks for a body without weapon attachment points (action 0x40a).
+
+## Buff rings on a creature's body
+
+Reported 2026-12-22: the nano auras of polymorphed players do not fit. The rings of a running program (kind 1001, the
+effect of 486 programs) were laid level at a standing person's heights over the feet (`effects::anchor`: the head's
+ring 1.6 m up), whatever the body: over a leet 0.4 m tall the head's ring hung 1.3 m in the air.
+
+**The original.** A ring is a `_GfxControlBuffPlaceHolder_t` (kind 1002; Gamecode FUN_100d5d13) that hands its cord
+(kind 1003, word 11; FUN_100d67a4) a point each 0.45 radians (FUN_100d52c3): `(cos, sin, 0)` times the radius, in the
+frame of the cord's locator. The locator is made from the template's words (FUN_10106be2): the attach point (word 7),
+the offset (word 3, or the breed table's), a turn (words 4 to 6, about the frame's axes, in the reverse order with flag 4
+of word 0). The attach point's frame is the posed body's (FUN_10105e6d): for 1000 to 1018 the bone of that name
+(`Bip01 Head_ac` and the rest, `RCATMesh_t::GetBoneMatrix`), else the attractor `Attractor01_head`, else none, and
+then the ring is not shown; the frame is the turn times the bone's times the body's (FUN_10106193), its rows as long as
+the body's scale. So a ring lies in the turned frame's first two axes, with its offset along the third. All twenty
+placeholders of the game's file have the same words as their cords; sixteen turn a quarter about the second axis,
+which lays the ring across the bone it is on.
+
+**What the bodies have.** Of the 62 creature bodies the polymorph programs name, the human-shaped ones (the
+skeleton, the costumes) have all the `_ac` bones; the leets, the wolf, the sabretooth, the parrot and the reptile have
+none, only the head's attractor; a few have neither. So the original hangs every ring of a wolf or a leet at the
+creature's head attractor, turned as the template says: a ring standing beside the head, not a level one over it.
+
+**The client.** `mao_formats::gfx::Helix` keeps the turn (`turn`, `turn_reversed`). `effects::ring_frame` gives the
+ring's centre and its two axes from a `Locator`, and `ring_in` lays the ring in them. `pulse_particles_on` takes the
+body's frames (`RingFrames`, a `CreatureRings`): a ring whose bone or attractor the body has by its own name
+(`Locator::named`) lies in that frame, as the original's. `viewer::effects::running_programs` gives them for a body
+marked `blobshadow::Caster::creature`, which the scene builder sets for every body drawn from an NPC template:
+creatures, pets, and what a polymorph, a craft or a mech makes of a character. A player's own human body keeps the
+standing figures (RND-022 stays open for them: its rings were tuned against pictures of the original).
+
+**Where the body has no such bone: our own rule (2026-12-22).** The first build of this went by the original to the end
+and hung every ring a leet or a wolf has no bone for at its head's attractor. With a dozen programs running that is a
+collar round the neck and a knot of ribbons over the head, each turned its own way, and the user's test said so:
+"polymorph aura isn't right". So those rings wrap the body instead (`effects::BodyFit`, made of the posed body's points
+each frame): each lies level round the body's middle, an oval as wide and as long as the body (its reach is twice the
+points' mean distance from the middle along its right and its forward, so a tail or a wing does not widen it; the ring
+starts at 1 to 1.2 times that by the template's radius and widens as it fades, as every ring does), as high up the body
+as its bone is up a standing person (`anchor`'s figure with the template's offset, over 1.8 m), with a ribbon thinner
+on a small body (the root of its height over a person's, from a half to twice). The ribbon follows the oval's curve
+between its links and its sprites lie closer than a small ring's (`ring_laid`), since the links of a ring round a wolf
+are most of a metre apart. A body with a person's skeleton (the skeleton, the costumes) is not touched by this. The
+head's attractor still stands in for a missing bone for the effect meshes and trails (`Locator::attractor`).
+
+**Tools.** `mao-client <game> creature <hex template> out.png` with `MAO_AURA=<effect>` draws the rings on the
+creature's body as the world does (`MAO_AURA=a,b,c`: several effects' at once, as a body with several programs
+running); `MAO_AURA_STANDING=1` draws them by the standing figures (the first fault's picture);
+`MAO_CREATURE_PARTS=1` prints the posed body's box, its bones' names and its attractors' frames.
+
+**Tests.** `a_creature_s_rings_lie_in_its_own_frames` (effects): a body with only a head attractor carries the head's
+ring at that attractor, in the turned plane, at the body's scale; a body with neither bone nor attractor shows none;
+a player's body is unchanged.
+
+**What is not done.** The character's `Scale` stat over 100, which the original also grows the ring by (the
+placeholder's +0x94). The breed table's offset and radius are still the character's own breed's, as the original reads
+them from the character's stats. The ring of a hit or a tracer (`visual_particles_on`) is still laid level.
+
+## A buff's shell over the body (2026-12-22)
+
+Reported 2026-12-22 after the first try-out of the rings above: "the buffs that show all over the body are hidden
+inside the fur when polymorphed", and "the coalescing energy cascade effect looks off on non polymorphed characters
+now". The program (293685) runs effect 96116: two looping kind-3034 shells (`GfxControlShield2`, templates 96111 and
+96113: the cyan lattice of material 77 added over the body, pushed 0.01 off it, its alpha by three sines of the place
+and the time) and no rings.
+
+**The original** (DisplaySystem `GfxVisualShield2`; the drop-in's `gfxshield2.rs`). The shell is a vertex callback of
+the target's CAT mesh renderer (Gamecode FUN_10111877 takes `n3VisualDynel_t::GetCatMesh`, FUN_10111698 makes the
+visual on its `RCATMesh_t`): it is filled from the CAT mesh's posed vertices of the very frame that is drawn, in the
+mesh's own measure, `(position + normal x push) x scale` with the renderer's scale (+0x78), the alpha's sines by the
+unscaled position (FUN_1001d569). The head, a helmet, shoulder pads and what the hands hold are meshes of their own
+and get no shell; the 1000 vertices past which flag 0x40000 draws none (FUN_1001d3ee, RND-131) are the CAT mesh's.
+
+**What the client did, and does now.**
+
+* *The body of the frame.* The shell was made of the caster's surface (`blobshadow::Caster`), the newest network
+  update's pose. The player's own body is drawn on its way from one update's pose to the next since 0.1.30
+  (`owntween`), turned and moved on between updates (`Scene::move_follow_turned`): the shell stood a hundredth of a
+  unit off a body up to a network step ahead of the one drawn, not turned with it, and half of it lay inside the
+  limbs and the tail of a body that moves. Now `App::own_shown` (viewer/effects.rs) gives the shells the body as the
+  window shows it: `blobshadow::Posed::shown` of the tween's shown model (`Tween::shown`), moved by
+  `blobshadow::shown_move` (the frame's shift, and the turn about the feet). Other characters are drawn in the
+  update's pose, which is the caster's.
+* *The scale.* The push was 0.01 in the world whatever the body's size, and the sines went by the world's distances.
+  `shield2_shell` takes the scale the body is drawn at (`Posed::scale`, the length of the CAT mesh's frame along x):
+  a leet a polymorph draws at three times its template's size has its shell three times as far off its fur, and the
+  lattice is lit in the same patches of the body as at the template's size.
+* *The CAT mesh alone.* The surface was every mesh of the character. `Posed::skin_surface` is the CAT mesh's pieces
+  only (`visual_shells` uses it for both shields): no shell over the head mesh, a helmet or a weapon, and a body
+  that wore more than 1000 vertices in all (a geared player easily does) has its shell again.
+
+Tests: `a_shell_is_made_in_the_meshs_measure_and_over_the_skin_alone` (effects), `a_shells_surface_is_the_bodys_alone`,
+`a_bodys_scale_is_its_frames`, `the_shown_body_is_turned_and_moved_as_it_is_drawn` (blobshadow). Pictures:
+`MAO_AURA=96116 MAO_GFX=<gfxtweak.bin> MAO_AURA_TIME=<s>` with `creature 0x44f7` now draws the shells too
+(`MAO_AURA_NORMALS=1` prints the effect's parse and the body's point counts).
+
+**What is not known.** The live picture cannot be made headless: the three causes above are each a departure from the
+original that puts a shell inside or off a moving body, and which of them the user saw was not told apart. A CAT mesh
+of more than 1000 vertices (the wolf's 1127) has no shell, as in the original.

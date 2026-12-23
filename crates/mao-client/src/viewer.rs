@@ -393,6 +393,9 @@ pub static PREVIEW_INTERIOR: std::sync::atomic::AtomicBool = std::sync::atomic::
 /// headless picture as the live view's [`indoor_lighting`] does.
 pub static PREVIEW_AMBIENT: std::sync::Mutex<Option<[f32; 3]>> = std::sync::Mutex::new(None);
 
+/// Set by the `creature` command: the headless picture's body is a creature's, so `MAO_AURA`'s rings go by its own frames.
+pub static PREVIEW_CREATURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&Hud, bool)>, attractors: &[(String, mao_formats::model::Matrix)], atrox: bool) -> Result<(), String> {
     let gpu = Gpu::headless()?;
     eprintln!("adapter: {:?}", gpu.adapter.get_info());
@@ -487,8 +490,35 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         let at: Vec<f32> = std::env::var("MAO_AURA_AT").unwrap_or_default().split(',').filter_map(|n| n.trim().parse().ok()).collect();
         let feet = if let [x, y, z] = at[..] { [x, y, z] } else { [0.0, 0.0, 0.0] };
         let time: f32 = std::env::var("MAO_AURA_TIME").ok().and_then(|t| t.parse().ok()).unwrap_or(0.8);
-        if let Some(visual) = gfx.and_then(|g| g.visual(id.parse().unwrap_or(0))) {
-            scene.particles = crate::effects::pulse_particles(&visual, feet, 0.0, time, None);
+        // (`MAO_AURA=a,b,c`: the first effect with the rings of the others too, each a tenth of a second behind the one
+        // before, as a body with several programs running shows them)
+        let mut ids = id.split(',').filter_map(|i| i.trim().parse::<i32>().ok());
+        let others: Vec<i32> = ids.clone().skip(1).collect();
+        let first = ids.next().unwrap_or(0);
+        if let Some((gfx, visual)) = gfx.and_then(|g| Some((g.visual(first)?, g))).map(|(v, g)| (g, v)) {
+            // (a creature's body carries the rings on its own frames and round itself, as the live view's
+            // `running_programs` has it: the points are the posed parts' vertices, Z up)
+            let frame = |attach: i32| crate::effects::Locator::named(attach, attractors);
+            let points: Vec<[f32; 3]> = model
+                .parts
+                .iter()
+                .flat_map(|p| {
+                    p.vertices.iter().map(|v| {
+                        let (m, q) = (&p.world, v.position);
+                        let at = [0, 1, 2].map(|k| q[0] * m[k] + q[1] * m[4 + k] + q[2] * m[8 + k] + m[12 + k]);
+                        [at[0], at[2], at[1]]
+                    })
+                })
+                .collect();
+            let creature = PREVIEW_CREATURE.load(std::sync::atomic::Ordering::Relaxed);
+            let frames: crate::effects::RingFrames = creature.then(|| crate::effects::CreatureRings { bone: &frame, fit: crate::effects::BodyFit::of(&points, feet, 0.0) });
+            let place = |attach: i32| crate::effects::body_place(attach, attractors, feet);
+            scene.particles = crate::effects::pulse_particles_on(&visual, feet, 0.0, time, None, &place, frames);
+            for (k, other) in others.iter().enumerate() {
+                if let Some(v) = gfx.visual(*other) {
+                    scene.particles.extend(crate::effects::pulse_particles_on(&v, feet, 0.0, (time - 0.1 * (k + 1) as f32).max(0.0), None, &place, frames));
+                }
+            }
             eprintln!("aura: {} sparks", scene.particles.len());
             // (and its effect meshes, their textures made sheets from 0xa000)
             let mut sheets: std::collections::HashMap<(u32, u32), u16> = std::collections::HashMap::new();
@@ -557,6 +587,33 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
             }
             for (state, (trail, _, _)) in trails.iter().zip(&last) {
                 scene.shells.extend(state.shells(trail));
+            }
+            // (and the shells over the body itself, a shield's: of the posed parts as the live view's `running_programs`
+            // has them from the body's caster)
+            let stood = model.instances.first().map_or(mao_formats::model::IDENTITY, |i| i.1);
+            let caster = crate::blobshadow::Caster::new(&model.parts, &stood, false, 0);
+            scene.shells.extend(crate::effects::visual_shells(&visual, &caster.surface, feet, 0.0, time));
+            if std::env::var_os("MAO_AURA_NORMALS").is_some() {
+                let text = format!("{visual:?}");
+                eprintln!("aura: timing {:?}; {}", crate::effects::pulse_timing(&visual), &text[..text.len().min(1800)]);
+                // (how the body's normals lie: by each triangle's own facing, and away from the body's middle)
+                let s = caster.surface.surface();
+                let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+                let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+                let n = s.positions.len().max(1) as f32;
+                let middle = [0, 1, 2].map(|k| s.positions.iter().map(|p| p[k]).sum::<f32>() / n);
+                let away = s.positions.iter().zip(&s.normals).filter(|(p, nrm)| dot(sub(**p, middle), **nrm) > 0.0).count();
+                let (mut with, mut against, mut none) = (0, 0, 0);
+                for t in s.indices.chunks_exact(3) {
+                    let [a, b, c] = [t[0] as usize, t[1] as usize, t[2] as usize];
+                    let (e1, e2) = (sub(s.positions[b], s.positions[a]), sub(s.positions[c], s.positions[a]));
+                    let face = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+                    for i in [a, b, c] {
+                        let d = dot(face, s.normals[i]);
+                        if d > 0.0 { with += 1 } else if d < 0.0 { against += 1 } else { none += 1 }
+                    }
+                }
+                eprintln!("aura: {} body points, {away} with normals away from the middle; by the triangles' facing {with} with, {against} against, {none} neither", s.positions.len());
             }
             eprintln!("aura: {} shells", scene.shells.len());
             for shell in &scene.shells {

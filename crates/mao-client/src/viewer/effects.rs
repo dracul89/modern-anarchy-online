@@ -142,6 +142,7 @@ impl App {
         // (a character's posed mesh: the caster standing nearest a point, and the feet it stands on)
         let follow = self.follow_shift;
         let body_at = |point: [f32; 3]| posed_body(&self.casters, follow, point);
+        let own_shown = self.own_shown();
         self.pulses.begin_frame();
         let mut tints = Tints::new();
         let terrain = self.ground.clone();
@@ -166,7 +167,9 @@ impl App {
                     let aura = &resolved;
                     let c = posed.get_or_insert_with(|| body_at(feet));
                     if let Some(c) = c {
-                        drawn.shells.extend(crate::effects::visual_shells(aura, &c.surface, c.translation, heading, age));
+                        // (over the own body as this frame draws it: `own_shown`)
+                        let surface = own_shown.as_ref().filter(|_| c.own).unwrap_or(&c.surface);
+                        drawn.shells.extend(crate::effects::visual_shells(aura, surface, c.translation, heading, age));
                     }
                     let attractors = c.as_ref().map_or(&[][..], |c| c.attractors.as_slice());
                     // (an Atrox's hoverbike circles are its own meshes: FUN_1010d457 with the breed 4)
@@ -188,7 +191,11 @@ impl App {
                     }
                     // (made at their attach points where they are on the posed body)
                     let place = |attach: i32| c.as_ref().and_then(|c| crate::effects::body_place(attach, &c.attractors, c.translation));
-                    drawn.sparks.extend(crate::effects::pulse_particles_on(aura, feet, heading, age, *body, &place));
+                    // (a creature's body carries the rings on its own bones and attractors, and round itself where it
+                    // has none by their names: a polymorph's, a pet's)
+                    let frame = |attach: i32| crate::effects::Locator::named(attach, attractors);
+                    let frames: crate::effects::RingFrames = c.as_ref().filter(|c| c.creature).map(|c| crate::effects::CreatureRings { bone: &frame, fit: crate::effects::BodyFit::of(&c.points, feet, heading) });
+                    drawn.sparks.extend(crate::effects::pulse_particles_on(aura, feet, heading, age, *body, &place, frames));
                     // (a highlight tints the body itself: the last one running on it is the one seen, as the original's
                     // controls set the frame in turn; a sustained one is remembered for its fade-out)
                     for (k, (h, local)) in crate::effects::visual_highlights(aura, age).into_iter().enumerate() {
@@ -440,6 +447,7 @@ impl App {
 
     /// The shots under way, the tracers between two bodies and the hits.
     pub(super) fn shots_and_hits(&mut self, drawn: &mut Drawn) {
+        let own_shown = self.own_shown();
         let Some(w) = self.state.as_mut() else { return };
         let follow = self.follow_shift;
         let body_at = |point: [f32; 3]| posed_body(&self.casters, follow, point);
@@ -480,7 +488,8 @@ impl App {
                     let c = &target;
                     if let Some(c) = &c {
                         // (the target's facing is not known here: the shell's model frame unturned, as the hit's meshes)
-                        drawn.shells.extend(crate::effects::visual_shells(hit, &c.surface, c.translation, 0.0, landed));
+                        let surface = own_shown.as_ref().filter(|_| c.own).unwrap_or(&c.surface);
+                        drawn.shells.extend(crate::effects::visual_shells(hit, surface, c.translation, 0.0, landed));
                     }
                     let attractors = c.as_ref().map_or(&[][..], |c| c.attractors.as_slice());
                     drawn.meshes.extend(crate::effects::visual_meshes(hit, crate::effects::Locator::feet(shot.to, 0.0), landed, &|attach| crate::effects::Locator::attractor(attach, attractors)).into_iter().map(|(m, l, t)| (m, l, t, false)));
@@ -582,6 +591,24 @@ fn forward_motion(entry: &mut ([f32; 3], f32, crate::effects::Motion), feet: [f3
         (entry.0, entry.1) = (feet, time);
     }
     entry.2
+}
+
+impl App {
+    /// The player's own body as the window shows it this frame, for the shells drawn over it (a shield's, a buff's
+    /// that covers the body): the pose the body is drawn in on its way to the newest update's (`owntween`), turned and
+    /// moved on as `glide` moves the drawn parts. The casters hold the newest update's pose, up to a network step
+    /// ahead of the picture and not turned: a shell made of that stood a hundredth of a unit off a body that was not
+    /// there, half of it inside the limbs and the tail of a body that moves (2026-12-22, the user's Coalescing Energy
+    /// Cascade "hidden inside the fur" of a polymorph and "off" on a person). None where the body shown is not laid
+    /// out as the caster's (the caster's own surface is used then).
+    pub(super) fn own_shown(&self) -> Option<crate::blobshadow::Posed> {
+        self.hud.position?;
+        let caster = self.casters.iter().find(|c| c.own)?;
+        let [x, y, z] = self.own_base;
+        let moved = crate::blobshadow::shown_move(self.follow_shift, [x, z, y], -self.follow_turn);
+        let shown = crate::blobshadow::Posed::shown(self.own_tween.shown()?, caster.surface.skin_len(), &moved);
+        (shown.len() == caster.surface.len()).then_some(shown)
+    }
 }
 
 /// The posed body of the character standing nearest `point`, the own one moved on by `follow`.

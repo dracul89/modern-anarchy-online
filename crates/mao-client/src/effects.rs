@@ -985,7 +985,14 @@ fn shield2_pulse(q: f32) -> f32 {
 /// doubled (the states' `MODULATE2X`); drawn once a pass, each pass scaled one more step of the push (and lowered with flag
 /// 0x1000). The model frame (Y up, its origin the feet) is turned by the character's `heading` ([`Locator::feet`]). Not
 /// drawn: the EP03 mechs' meshes (word 20 from 0), the mesh's own material (flag 0x10000), the depth modes.
-pub fn shield2_shell(s: &Shield2, surface: &crate::blobshadow::Surface, origin: [f32; 3], heading: f32, t: f32) -> Option<Shell> {
+///
+/// `surface` is the CAT mesh alone (`blobshadow::Posed::skin_surface`) and `scale` the scale it is drawn at: the original
+/// fills the shell in the mesh's own measure (the push along the normals, the places the alpha's sines go by) and scales
+/// it by the renderer's scale (FUN_1001dc74's `fill(.., renderer +0x78)`), so the shell of a body drawn at three times
+/// its size stands three times as far off it. Until 2026-12-22 the push was a hundredth of a unit in the world whatever
+/// the size, and the surface was every mesh of the character: with a helmet, pads and weapons a body went past the 1000
+/// vertices of flag 0x40000 and had no shell at all.
+pub fn shield2_shell(s: &Shield2, surface: &crate::blobshadow::Surface, scale: f32, origin: [f32; 3], heading: f32, t: f32) -> Option<Shell> {
     // (the run stops it two seconds before its duration and it fades out over those two: it ends at the duration)
     if s.mesh >= 0 || t < 0.0 || (s.duration > 0.0 && t >= s.duration) {
         return None;
@@ -997,6 +1004,7 @@ pub fn shield2_shell(s: &Shield2, surface: &crate::blobshadow::Surface, origin: 
     let time = if s.duration > 0.0 { t / s.duration } else { 0.0 };
     let colour = s.colour_at(time);
     let push = s.push_at(time);
+    let scale = if scale.is_finite() && scale > 1.0e-6 { scale } else { 1.0 };
     let channel = |shift: u32| ((colour >> shift) & 0xff) as f32 / 255.0;
     let rgb = [channel(16), channel(8), channel(0)].map(|c| 2.0 * c);
     let top = (colour >> 24) as f32;
@@ -1008,12 +1016,13 @@ pub fn shield2_shell(s: &Shield2, surface: &crate::blobshadow::Surface, origin: 
         let p = surface.positions[i];
         let nrm = surface.normals[i];
         // (the model frame: x, y up, z)
-        let [x, y, z] = frame.model([p[0] - origin[0], p[2] - origin[2], p[1] - origin[1]]);
+        // (in the mesh's own measure)
+        let [x, y, z] = frame.model([p[0] - origin[0], p[2] - origin[2], p[1] - origin[1]]).map(|c| c / scale);
         let out = match s.wobble {
             1 => (2.0 * x + 3.0 * y + z + 30.0 * time).sin().powi(2) * push,
             _ => push,
         };
-        let position = [0, 1, 2].map(|k| p[k] + nrm[k] * out);
+        let position = [0, 1, 2].map(|k| p[k] + nrm[k] * out * scale);
         let uv0 = surface.uvs[i];
         let uv = match s.mapping {
             0 => [(uv0[0] + b) * s.scale.0, (uv0[1] + d) * s.scale.1],
@@ -1048,7 +1057,7 @@ pub fn shield2_shell(s: &Shield2, surface: &crate::blobshadow::Surface, origin: 
         vertices.extend(posed.iter().map(|v| {
             let mut v = *v;
             v.position = [0, 1, 2].map(|c| origin[c] + (v.position[c] - origin[c]) * (1.0 + step));
-            v.position[2] -= lower;
+            v.position[2] -= lower * scale;
             v
         }));
     }
@@ -1147,12 +1156,25 @@ impl Locator {
     /// else the head's (`Attractor01_head`), else none (the control is then not shown). The weapon (3000) and the mesh's
     /// own attractors (3001) are not given here.
     pub fn attractor(attach: i32, attractors: &[(String, mao_formats::model::Matrix)]) -> Option<Locator> {
-        let name = match attach {
-            1000..=1018 => BONE_NAMES[(attach - 1000) as usize],
-            _ => ATTRACTOR_NAMES.get(usize::try_from(attach.checked_sub(2000)?).ok()?)?,
-        };
+        let name = Self::attach_name(attach)?;
         let find = |wanted: &str| attractors.iter().find(|(n, _)| n == wanted).map(|(_, m)| Locator::from_matrix(m));
         find(name).or_else(|| find("Attractor01_head"))
+    }
+
+    /// [`Locator::attractor`] without the head's attractor standing in: the bone or attractor of the attach point's own
+    /// name, or none. For the buff rings on a creature's body, which wrap the body where it has no such bone
+    /// ([`BodyFit`]).
+    pub fn named(attach: i32, attractors: &[(String, mao_formats::model::Matrix)]) -> Option<Locator> {
+        let name = Self::attach_name(attach)?;
+        attractors.iter().find(|(n, _)| n == name).map(|(_, m)| Locator::from_matrix(m))
+    }
+
+    /// The bone's or attractor's name an attach point stands for (`BONE_NAMES`, `ATTRACTOR_NAMES`).
+    fn attach_name(attach: i32) -> Option<&'static str> {
+        match attach {
+            1000..=1018 => Some(BONE_NAMES[(attach - 1000) as usize]),
+            _ => ATTRACTOR_NAMES.get(usize::try_from(attach.checked_sub(2000)?).ok()?).copied(),
+        }
     }
 
     /// An offset `d` from the origin in the server's frame (Y up) in the frame's own axes.
@@ -2615,8 +2637,9 @@ pub fn effect_mesh_shells(m: &EffectMesh, model: &mao_formats::model::Model, she
 /// child's for each copy alive (on the body: their places unused). `origin` and `heading` are the character's feet and facing.
 pub fn visual_shells(v: &Visual, body: &crate::blobshadow::Posed, origin: [f32; 3], heading: f32, t: f32) -> Vec<Shell> {
     match v {
-        Visual::Shield(s) => shield_shell(s, body.surface(), origin, heading, t).into_iter().collect(),
-        Visual::Shield2(s) => shield2_shell(s, body.surface(), origin, heading, t).into_iter().collect(),
+        // (the CAT mesh alone: the original's shields are its renderer's callback, `blobshadow::Posed::skin_surface`)
+        Visual::Shield(s) => shield_shell(s, body.skin_surface(), origin, heading, t).into_iter().collect(),
+        Visual::Shield2(s) => shield2_shell(s, body.skin_surface(), body.scale(), origin, heading, t).into_iter().collect(),
         Visual::Scatter { child, children, looping } => {
             let life = pulse_timing(child).1.max(0.05);
             let round = children.iter().map(|c| c.0).fold(0.0, f32::max) + life;
@@ -3447,12 +3470,31 @@ const RING_LINKS: u32 = 32;
 /// step (so the ring widens as it fades) and sets its alpha to `life left / life`; `GfxVisualCord4` draws a ribbon twice the
 /// link width through the newest 32 links. The placeholder ends with its duration (word 8) and takes its children with it.
 fn ring(out: &mut Vec<Particle>, centre: [f32; 3], radius: f32, helix: &Helix, colour: [f32; 3], t: f32) {
+    ring_in(out, centre, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], radius, helix, colour, t)
+}
+
+/// [`ring`] in the plane of `axes` about `centre` (world, Z up): the two directions its angle runs from and to, each as
+/// long as a metre of the ring's frame is in the world (a standing body's level ring: east and north, a metre each).
+fn ring_in(out: &mut Vec<Particle>, centre: [f32; 3], axes: [[f32; 3]; 2], radius: f32, helix: &Helix, colour: [f32; 3], t: f32) {
+    ring_laid(out, centre, axes, radius, helix, colour, t, false)
+}
+
+/// [`ring_in`]; `round` for a ring round a whole creature's body ([`BodyFit`]), whose links lie far apart: the ribbon
+/// follows the ring's curve between them, where a small ring's runs straight from link to link as the original's cord
+/// does, and its sprites lie closer, so the long ribbon reads as one.
+#[allow(clippy::too_many_arguments)]
+fn ring_laid(out: &mut Vec<Particle>, centre: [f32; 3], axes: [[f32; 3]; 2], radius: f32, helix: &Helix, colour: [f32; 3], t: f32, round: bool) {
     if helix.spin <= 0.0 || t < 0.0 || t >= helix.life {
         return;
     }
     let now = (t * helix.spin / RING_STEP).floor() as u32;
     let (width, life) = (helix.ribbon_width.max(0.005), helix.ribbon_life.max(0.05));
-    let mut links: Vec<([f32; 3], f32)> = Vec::new();
+    let place = |angle: f32, out_by: f32| {
+        let (along, across) = (out_by * angle.cos(), out_by * angle.sin());
+        [0, 1, 2].map(|k| centre[k] + axes[0][k] * along + axes[1][k] * across)
+    };
+    // (each link: where it is, how much of its life is left, and its angle and distance from the centre)
+    let mut links: Vec<([f32; 3], f32, (f32, f32))> = Vec::new();
     for n in (1..=now).rev().take(RING_LINKS as usize) {
         // (the cord's clock when this link was laid, and the link's age, both in steps of a frame)
         let clock = n as f32 * RING_FRAME;
@@ -3466,24 +3508,110 @@ fn ring(out: &mut Vec<Particle>, centre: [f32; 3], radius: f32, helix: &Helix, c
         }
         let angle = helix.phase + n as f32 * RING_STEP;
         let out_by = radius * (1.0 + RING_DRIFT * steps as f32);
-        links.push(([centre[0] + out_by * angle.cos(), centre[1] + out_by * angle.sin(), centre[2]], (life - age) / life));
+        links.push((place(angle, out_by), (life - age) / life, (angle, out_by)));
     }
     // (the ribbon: sprites along each segment, as wide as the ribbon, close enough to join)
     for pair in links.windows(2) {
-        let ((a, fa), (b, fb)) = (pair[0], pair[1]);
+        let ((a, fa, (angle_a, out_a)), (b, fb, (angle_b, out_b))) = (pair[0], pair[1]);
         let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
-        let pieces = ((length / width).ceil() as u32).clamp(1, 8);
+        let pieces = if round { ((length / (width * 0.5)).ceil() as u32).clamp(1, 64) } else { ((length / width).ceil() as u32).clamp(1, 8) };
         for i in 0..pieces {
             let u = i as f32 / pieces as f32;
-            let at = [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * u);
+            let at = if round { place(angle_a + (angle_b - angle_a) * u, out_a + (out_b - out_a) * u) } else { [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * u) };
             let alpha = fa + (fb - fa) * u;
             out.push(sprite(helix.ribbon_material, 0.0, at, width * 2.0, [colour[0], colour[1], colour[2], alpha]));
         }
     }
-    if let [(only, alpha)] = links.as_slice() {
+    if let [(only, alpha, _)] = links.as_slice() {
         out.push(sprite(helix.ribbon_material, 0.0, *only, width * 2.0, [colour[0], colour[1], colour[2], *alpha]));
     }
 }
+
+/// Where a placeholder's ring lies on a posed body whose bone or attractor frame is `at` ([`Locator::attractor`]), as the
+/// original's cord takes it (FUN_100d67a4 makes the cord's locator from the template's words, FUN_10106193 its frame each
+/// frame): the frame is the template's turn times the bone's, its rows as long as the bone's (a grown body's ring grows with
+/// it); the centre is the bone's origin and `offset` along the turned frame's third axis; the ring's angle runs from the
+/// first axis to the second (FUN_100d52c3 hands the cord `(cos, sin, 0)` times the radius in that frame). Gives the centre
+/// (world, Z up) and those two axes at the frame's scale, for [`ring_in`]. Not: the character's `Scale` stat over 100 the
+/// original also grows the ring by (+0x94).
+pub fn ring_frame(helix: &Helix, offset: f32, at: &Locator) -> ([f32; 3], [[f32; 3]; 2]) {
+    let turn = locator_turn(helix.turn, helix.turn_reversed);
+    // (a row of the turned frame in the world, Z up, at the frame's scale)
+    let row = |i: usize| {
+        let r = [0, 1, 2].map(|j| turn[i][0] * at.axes[0][j] + turn[i][1] * at.axes[1][j] + turn[i][2] * at.axes[2][j]);
+        [r[0] * at.scale, r[2] * at.scale, r[1] * at.scale]
+    };
+    let third = row(2);
+    ([0, 1, 2].map(|k| at.origin[k] + third[k] * offset), [row(0), row(1)])
+}
+
+/// A person's height, in metres: what the standing figures of [`anchor`] are measured against, for [`BodyFit`].
+const PERSON_HEIGHT: f32 = 1.8;
+
+/// A posed creature's body as the buff rings wrap it where it has no bone by the name a ring is made at. Our own, not
+/// the original's: its locator (FUN_10105e6d) takes the head's attractor for every bone a body lacks, and a creature's
+/// skeleton has none by a person's names (a leet's bones are `Bone01` to `Bone25`), so every ring of every running
+/// program lay at the head, each turned its own way: a collar and a knot of ribbon over it (the user's test of
+/// 2026-12-22, "polymorph aura isn't right"). Here each such ring lies level round the body's middle, an oval as wide and
+/// as long as the body, as high up the body as its bone is up a standing person.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyFit {
+    /// The middle of the body, on the ground it stands on (world, Z up).
+    pub centre: [f32; 3],
+    /// How high the body reaches above that.
+    pub height: f32,
+    /// The body's right and its forward (world, level, unit).
+    pub axes: [[f32; 3]; 2],
+    /// How far the body reaches from its middle along each.
+    pub half: [f32; 2],
+}
+
+impl BodyFit {
+    /// Of a posed body's points (world, Z up) standing at `feet` and facing `heading`; none without points. The middle
+    /// is the points' mean and the reach twice their mean distance from it along each axis (a body filled evenly reaches
+    /// that far), so a thin tail or a lifted wing does not move or widen the rings as the far ends of a box would.
+    pub fn of(points: &[[f32; 3]], feet: [f32; 3], heading: f32) -> Option<BodyFit> {
+        if points.is_empty() {
+            return None;
+        }
+        let n = points.len() as f32;
+        let (right, forward) = ([heading.cos(), -heading.sin(), 0.0], [heading.sin(), heading.cos(), 0.0]);
+        let mean = [0, 1].map(|k| points.iter().map(|p| p[k]).sum::<f32>() / n);
+        let reach = |axis: [f32; 3]| {
+            let along = |p: &[f32; 3]| (p[0] - mean[0]) * axis[0] + (p[1] - mean[1]) * axis[1];
+            (points.iter().map(|p| along(p).abs()).sum::<f32>() / n * 2.0).max(0.05)
+        };
+        let height = points.iter().map(|p| p[2] - feet[2]).fold(0.0, f32::max).max(0.1);
+        Some(BodyFit { centre: [mean[0], mean[1], feet[2]], height, axes: [right, forward], half: [reach(right), reach(forward)] })
+    }
+
+    /// Where the ring of a placeholder made at `attach` lies round this body: its centre and its two axes for
+    /// [`ring_in`] at radius 1, and how much thinner or wider than a person's its ribbon is. `offset` and `radius` are
+    /// the template's for a person ([`Helix::fit`]): the height is the standing figure's of [`anchor`] with the offset
+    /// along its bone, as a share of a person's height; a wider ring stands further off the body (from its reach to
+    /// 1.2 times it; the ring widens by three eighths more as it fades, [`ring_in`]); the ribbon goes by the root of the
+    /// body's height over a person's, so a small body's rings stay ribbons.
+    fn ring(&self, attach: i32, offset: f32, radius: f32) -> ([f32; 3], [[f32; 3]; 2], f32) {
+        let (height, _, dir) = anchor(attach);
+        let up = ((height - dir * offset) / PERSON_HEIGHT).clamp(0.05, 1.0);
+        let out = 1.0 + 0.2 * (radius / 0.5).clamp(0.0, 1.0);
+        let axis = |k: usize| self.axes[k].map(|c| c * self.half[k] * out);
+        ([self.centre[0], self.centre[1], self.centre[2] + up * self.height], [axis(0), axis(1)], (self.height / PERSON_HEIGHT).sqrt().clamp(0.5, 2.0))
+    }
+}
+
+/// How a posed creature's body takes the buff rings: `bone` gives the frame of the bone or attractor a ring is made at
+/// when the body has it ([`Locator::named`]; the ring lies in it, [`ring_frame`]), and `fit` is the body the others
+/// wrap ([`BodyFit`]); with neither, no ring.
+#[derive(Clone, Copy)]
+pub struct CreatureRings<'a> {
+    pub bone: &'a dyn Fn(i32) -> Option<Locator>,
+    pub fit: Option<BodyFit>,
+}
+
+/// A posed creature body's own frames for the buff rings ([`CreatureRings`]); none for a body whose rings sit by the
+/// standing figures of [`anchor`] (a player's own body).
+pub type RingFrames<'a> = Option<CreatureRings<'a>>;
 
 /// A spell's flight and landing: the tracer's spiral travels from the caster to the target, then the hit effect's spiral stands at the
 /// target (the effects are spirals of their own, tinted: see `Gfx::aura`).
@@ -4015,14 +4143,19 @@ pub fn attach_point(attach: i32, offset: f32, feet: [f32; 3], heading: f32) -> [
 /// The sparks of one running effect `age` seconds into its pulse (from `pulses::Pulses::tick`), round a character whose feet are at `feet`
 /// (world, Z up) facing `heading`, and whose body is `(breed, sex, fatness)` when known. `Visual::Spiral` is the kind-1001 pair of placeholders; a
 /// shield is drawn as a shell (`shield_shell`).
+#[cfg(test)]
 pub fn pulse_particles(v: &Visual, feet: [f32; 3], heading: f32, age: f32, body: Option<(i32, i32, i32)>) -> Vec<Particle> {
-    pulse_particles_on(v, feet, heading, age, body, &|_| None)
+    pulse_particles_on(v, feet, heading, age, body, &|_| None, None)
 }
 
 /// [`pulse_particles`] on a body whose attach points' places are known (`place`, see [`body_place`]): the effects made at an
 /// attach point are made where it is on the posed body, as the original's locator finds it each frame (FUN_10106591), rather
-/// than at the standing figures of [`anchor`]. (The buff rings still sit by their standing figures and the template's table.)
-pub fn pulse_particles_on(v: &Visual, feet: [f32; 3], heading: f32, age: f32, body: Option<(i32, i32, i32)>, place: &dyn Fn(i32) -> Option<[f32; 3]>) -> Vec<Particle> {
+/// than at the standing figures of [`anchor`]. The buff rings of a player's own body still sit by their standing figures and
+/// the template's table; those of a creature's body (`frames`: what a polymorph turns a character into, a pet, a creature)
+/// lie in its own bones' or attractors' frames ([`ring_frame`]) where it has them and wrap the body where it has not
+/// ([`BodyFit`]), where standing figures of a person's height put them in the air over a leet and inside a dragon (the
+/// user's report of 2026-12-22).
+pub fn pulse_particles_on(v: &Visual, feet: [f32; 3], heading: f32, age: f32, body: Option<(i32, i32, i32)>, place: &dyn Fn(i32) -> Option<[f32; 3]>, frames: RingFrames) -> Vec<Particle> {
     let mut out = Vec::new();
     match v {
         Visual::Spiral(aura) => {
@@ -4031,20 +4164,37 @@ pub fn pulse_particles_on(v: &Visual, feet: [f32; 3], heading: f32, age: f32, bo
                     continue;
                 }
                 let (offset, radius) = body.map_or((helix.offset, helix.radius), |(b, s, f)| helix.fit(b, s, f));
-                let at = attach_point(helix.attach, offset, feet, heading);
-                ring(&mut out, at, radius.max(0.03), helix, aura.colour, age);
+                match frames {
+                    // (on a creature's body: at the bone or attractor of the ring's own name when the body has it, as
+                    // the original's locator finds it, FUN_10105e6d; else round the body itself, and not shown without
+                    // either)
+                    Some(on) => {
+                        if let Some(at) = (on.bone)(helix.attach) {
+                            let (centre, axes) = ring_frame(helix, offset, &at);
+                            ring_in(&mut out, centre, axes, radius.max(0.03), helix, aura.colour, age);
+                        } else if let Some(fit) = on.fit {
+                            let (centre, axes, ribbon) = fit.ring(helix.attach, offset, radius);
+                            let helix = Helix { ribbon_width: helix.ribbon_width.max(0.005) * ribbon, ..helix.clone() };
+                            ring_laid(&mut out, centre, axes, 1.0, &helix, aura.colour, age, true);
+                        }
+                    }
+                    None => {
+                        let at = attach_point(helix.attach, offset, feet, heading);
+                        ring(&mut out, at, radius.max(0.03), helix, aura.colour, age);
+                    }
+                }
             }
         }
         Visual::Meta(children) => {
             for c in children.iter().filter(|c| age < pulse_timing(c).1) {
-                out.extend(pulse_particles_on(c, feet, heading, age, body, place));
+                out.extend(pulse_particles_on(c, feet, heading, age, body, place, frames));
             }
         }
         // (a fire's disc and flight are in the body's frame)
         Visual::Fire(f) => out.extend(fire_particles(f, feet, heading, age)),
         Visual::Delayed(child, start) => {
             if age >= *start && age - start < pulse_timing(child).1 {
-                out.extend(pulse_particles_on(child, feet, heading, age - start, body, place));
+                out.extend(pulse_particles_on(child, feet, heading, age - start, body, place, frames));
             }
         }
         other => return visual_particles_on(other, feet, age, Reach::Body, place),
@@ -4822,7 +4972,7 @@ mod tests {
 
     #[test]
     fn a_pulse_rides_a_ring_at_the_body_s_place() {
-        let helix = mao_formats::gfx::Helix { spin: 12.6, phase: 0.0, size: 0.13, count: 10, colour: [0.5, 0.4, 1.0], material: 15, attach: 1006, offset: -0.1, radius: 0.13, table: vec![(-0.5, 0.2); 24], life: 1.5, ribbon_width: 0.05, ribbon_life: 0.5, ribbon_duration: 1.5, ribbon_material: 8, sparkle_rate: 0.0 };
+        let helix = mao_formats::gfx::Helix { spin: 12.6, phase: 0.0, size: 0.13, count: 10, colour: [0.5, 0.4, 1.0], material: 15, attach: 1006, offset: -0.1, radius: 0.13, turn: [0.0, std::f32::consts::FRAC_PI_2, 0.0], turn_reversed: true, table: vec![(-0.5, 0.2); 24], life: 1.5, ribbon_width: 0.05, ribbon_life: 0.5, ribbon_duration: 1.5, ribbon_material: 8, sparkle_rate: 0.0 };
         let aura = Visual::Spiral(mao_formats::gfx::Aura { colour: [0.99, 0.99, 0.2], end: [0.99, 0.99, 0.2], helices: vec![helix], period: 4.0, plays: -1 });
         // without a body: the template's own place; with one: the table's
         // the head bone at 1.62 m: the offset climbs toward the crown
@@ -4845,7 +4995,7 @@ mod tests {
     use mao_formats::gfx::{Aura, Helix};
 
     fn aura() -> Aura {
-        let helix = |spin: f32| Helix { spin, phase: 0.0, size: 0.15, count: 10, colour: [0.5, 0.4, 1.0], material: 15, attach: 1006, offset: -0.25, radius: 0.15, table: Vec::new(), life: 1.5, ribbon_width: 0.05, ribbon_life: 0.5, ribbon_duration: 1.5, ribbon_material: 8, sparkle_rate: 0.0 };
+        let helix = |spin: f32| Helix { spin, phase: 0.0, size: 0.15, count: 10, colour: [0.5, 0.4, 1.0], material: 15, attach: 1006, offset: -0.25, radius: 0.15, turn: [0.0, std::f32::consts::FRAC_PI_2, 0.0], turn_reversed: true, table: Vec::new(), life: 1.5, ribbon_width: 0.05, ribbon_life: 0.5, ribbon_duration: 1.5, ribbon_material: 8, sparkle_rate: 0.0 };
         Aura { colour: [0.2, 0.2, 0.99], end: [0.2, 0.2, 0.99], helices: vec![helix(-12.566), helix(12.566)], period: 4.0, plays: -1 }
     }
 
@@ -5606,6 +5756,50 @@ mod tests {
         assert!((v[1] - (0.5 - 9.5 * 1.2)).abs() < 1e-3, "{v:?}");
     }
 
+    /// The Coalescing Energy Cascade's shell (effect 96111, GfxControlShield2) as the original's `fill` makes it: in the
+    /// CAT mesh's own measure and scaled by the scale the body is drawn at, and over the CAT mesh alone.
+    #[test]
+    fn a_shell_is_made_in_the_meshs_measure_and_over_the_skin_alone() {
+        let s = Shield2 {
+            flags: 0x61400,
+            duration: 15.0,
+            wobble: 0,
+            mapping: 0,
+            alpha: 2,
+            material: 77,
+            scale: (2.0, 2.0),
+            speed: (15.0, 1.0),
+            rate: 10.0,
+            passes: 1,
+            mesh: -1,
+            colours: vec![(0.0, 0), (0.45, 0xffff_ffff), (1.0, 0)],
+            pushes: vec![(0.0, 0.01), (1.0, 0.01)],
+        };
+        let points = [[0.1, 0.05, 0.3], [0.2, -0.1, 0.9], [-0.15, 0.1, 1.4]];
+        let small = crate::blobshadow::Surface { positions: points.to_vec(), normals: vec![[1.0, 0.0, 0.0]; 3], uvs: vec![[0.25, 0.5]; 3], indices: vec![0, 1, 2] };
+        let grown = crate::blobshadow::Surface { positions: points.iter().map(|p| p.map(|c| c * 3.0)).collect(), ..small.clone() };
+        let one = shield2_shell(&s, &small, 1.0, [0.0; 3], 0.0, 6.0).unwrap();
+        let three = shield2_shell(&s, &grown, 3.0, [0.0; 3], 0.0, 6.0).unwrap();
+        for (a, b) in one.vertices.iter().zip(&three.vertices) {
+            // (three times as far off the skin, lit where the same point of the mesh is lit at its own size)
+            for k in 0..3 {
+                assert!((b.position[k] - 3.0 * a.position[k]).abs() < 1e-5, "{:?} {:?}", a.position, b.position);
+            }
+            assert!((a.colour[3] - b.colour[3]).abs() < 1e-4, "{:?} {:?}", a.colour, b.colour);
+        }
+        assert!((three.vertices[0].position[0] - (0.3 + 0.03)).abs() < 1e-6);
+        // (a body of 3 points that wears a helmet of 1200: the 1000 points past which flag 0x40000 draws no shell are the
+        // CAT mesh's, and the helmet gets none)
+        let vertex = |position: [f32; 3]| mao_formats::model::Vertex { position, normal: [1.0, 0.0, 0.0], ..Default::default() };
+        let part = |n: usize| mao_formats::model::Part { name: "p".into(), world: mao_formats::model::IDENTITY, vertices: (0..n).map(|k| vertex([0.1, 0.5 + 0.001 * k as f32, 0.2])).collect::<Vec<_>>().into(), indices: vec![0, 1, 2].into(), material: Default::default() };
+        let worn = crate::blobshadow::Caster::new(&[part(3), part(1200)], &mao_formats::model::IDENTITY, false, 1);
+        let shells = visual_shells(&Visual::Shield2(s.clone()), &worn.surface, [0.0; 3], 0.0, 6.0);
+        assert_eq!(shells.iter().map(|shell| shell.vertices.len()).collect::<Vec<_>>(), vec![3]);
+        // (a CAT mesh past the 1000 itself still has none)
+        let big = crate::blobshadow::Caster::new(&[part(1200)], &mao_formats::model::IDENTITY, false, 1);
+        assert!(visual_shells(&Visual::Shield2(s), &big.surface, [0.0; 3], 0.0, 6.0).is_empty());
+    }
+
     #[test]
     fn a_second_shield_follows_its_curves_over_the_duration() {
         // (template 72274: thin smoke added, red in from 0 to 0.4, out from 0.6, pushed 0.01, the alpha by sines and time)
@@ -5631,19 +5825,19 @@ mod tests {
         assert_eq!(s.colour_at(1.5), 0);
         assert!((s.push_at(0.3) - 0.01).abs() < 1e-6);
         let surface = crate::blobshadow::Surface { positions: vec![[0.0, 0.0, 1.0], [0.5, 0.0, 1.0], [0.0, 0.5, 1.2]], normals: vec![[1.0, 0.0, 0.0]; 3], uvs: vec![[0.25, 0.5]; 3], indices: vec![0, 1, 2] };
-        let shell = shield2_shell(&s, &surface, [0.0; 3], 0.0, 10.0).unwrap();
+        let shell = shield2_shell(&s, &surface, 1.0, [0.0; 3], 0.0, 10.0).unwrap();
         assert!(shell.additive && shell.vertices.len() == 3);
         let v = shell.vertices[0];
         assert!((v.position[0] - 0.01).abs() < 1e-6);
         // (the texture (uv + speed × time) × scale at half the duration; the colour doubled)
         assert!((v.uv[0] - (0.25 + 1.5) * 2.0).abs() < 1e-5 && (v.uv[1] - (0.5 + 0.5) * 2.0).abs() < 1e-5);
         assert!((v.colour[0] - 2.0).abs() < 1e-6 && v.colour[3] >= 0.0 && v.colour[3] <= 2.0);
-        assert!(shield2_shell(&s, &surface, [0.0; 3], 0.0, 20.0).is_none());
+        assert!(shield2_shell(&s, &surface, 1.0, [0.0; 3], 0.0, 20.0).is_none());
         // (a mech's mesh is not drawn; nor past 1000 vertices with flag 0x40000)
-        assert!(shield2_shell(&Shield2 { mesh: 0, ..s.clone() }, &surface, [0.0; 3], 0.0, 10.0).is_none());
+        assert!(shield2_shell(&Shield2 { mesh: 0, ..s.clone() }, &surface, 1.0, [0.0; 3], 0.0, 10.0).is_none());
         let big = crate::blobshadow::Surface { positions: vec![[0.0; 3]; 1001], normals: vec![[0.0; 3]; 1001], uvs: vec![[0.0; 2]; 1001], indices: vec![0, 1, 2] };
-        assert!(shield2_shell(&s, &big, [0.0; 3], 0.0, 10.0).is_none());
-        assert!(shield2_shell(&Shield2 { flags: 0x1400, ..s.clone() }, &big, [0.0; 3], 0.0, 10.0).is_some());
+        assert!(shield2_shell(&s, &big, 1.0, [0.0; 3], 0.0, 10.0).is_none());
+        assert!(shield2_shell(&Shield2 { flags: 0x1400, ..s.clone() }, &big, 1.0, [0.0; 3], 0.0, 10.0).is_some());
     }
 
     #[test]
@@ -5784,7 +5978,7 @@ mod tests {
         let shot = Shot { from: origin, to: [origin[0], origin[1], origin[2] + 1.2], tracer: None, hit: Some(Visual::Stars(s.clone())) };
         let hit = shot.particles_on(FLIGHT + 0.3, None, &place);
         assert!(!hit.is_empty() && hit.iter().all(|p| ((p.position[0] - 3.5).powi(2) + (p.position[1] - 5.0).powi(2) + (p.position[2] - 1.8).powi(2)).sqrt() <= 0.2 + 1e-3));
-        let running = pulse_particles_on(&Visual::Stars(s.clone()), origin, 0.0, 0.3, None, &place);
+        let running = pulse_particles_on(&Visual::Stars(s.clone()), origin, 0.0, 0.3, None, &place, None);
         assert_eq!(running, visual_particles_on(&Visual::Stars(s.clone()), origin, 0.3, Reach::Body, &place));
         assert!(!running.is_empty() && running.iter().all(|p| (p.position[2] - 1.8).abs() <= 0.2 + 1e-3));
         assert_eq!(visual_particles_on(&Visual::Stars(s.clone()), origin, 0.3, Reach::Small, &place), visual_particles(&Visual::Stars(s), origin, 0.3, Reach::Small));
@@ -5805,6 +5999,98 @@ mod tests {
         // no more than the 32 newest links, and a life of 0.5 s at 30 a second is 15 of them
         let steps = (0.7f32 * 12.566 / 0.45).floor() as usize;
         assert!(steps > 15);
+    }
+
+    /// A creature's rings on the bones it has (a pet or a polymorph with a person's skeleton; the user's report of
+    /// 2026-12-22: on a leet they hung in the air at a person's height): each ring lies in its bone's frame turned by
+    /// the template, at the body's scale. The bone must be the body's own: the head attractor the original's locator
+    /// falls back to does not stand in for it (`a_creature_s_rings_wrap_a_body_without_their_bones`).
+    #[test]
+    fn a_creature_s_rings_lie_in_its_own_frames() {
+        let a = aura();
+        let helix = &a.helices[1];
+        // (the head's bone at (3, 1.4, 5) in the server's frame, the body twice its size)
+        let head = ("Bip01 Head_ac".to_string(), [2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 3.0, 1.4, 5.0, 1.0]);
+        let frames = [head];
+        let at = Locator::named(helix.attach, &frames).unwrap();
+        assert_eq!((at.origin, at.scale), ([3.0, 5.0, 1.4], 2.0));
+        // the turn of a quarter about the second axis: the ring stands across the frame's first axis, the offset along it
+        let (centre, axes) = ring_frame(helix, -0.25, &at);
+        let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+        assert!(near(centre, [2.5, 5.0, 1.4]) && near(axes[0], [0.0, -2.0, 0.0]) && near(axes[1], [0.0, 0.0, 2.0]), "{centre:?} {axes:?}");
+        let v = Visual::Spiral(a.clone());
+        let find = |attach: i32| Locator::named(attach, &frames);
+        let on = pulse_particles_on(&v, [3.0, 5.0, 0.0], 0.0, 0.7, None, &|_| None, Some(CreatureRings { bone: &find, fit: None }));
+        assert!(!on.is_empty());
+        // (the sprites lie along the chords between the links, a step of 0.45 apart: a little inside the ring)
+        for p in &on {
+            let r = (p.position[1] - 5.0).hypot(p.position[2] - 1.4);
+            assert!((p.position[0] - 2.5).abs() < 1e-5 && (0.3 * 0.97..=0.3 * (1.0 + 0.025 * 15.0) + 1e-3).contains(&r), "{:?} {r}", p.position);
+        }
+        // the same pulse on a player's body: level, at the standing figure's height
+        let standing = pulse_particles_on(&v, [3.0, 5.0, 0.0], 0.0, 0.7, None, &|_| None, None);
+        // (fewer sprites: the ring on the body of twice the size is twice as long)
+        assert!(!standing.is_empty() && standing.len() < on.len() && standing.iter().all(|p| (p.position[2] - 1.87).abs() < 1e-4));
+        // a body with neither the bone nor points to wrap shows no ring, and the head's attractor is no head bone
+        let none = |attach: i32| Locator::named(attach, &[]);
+        assert!(pulse_particles_on(&v, [3.0, 5.0, 0.0], 0.0, 0.7, None, &|_| None, Some(CreatureRings { bone: &none, fit: None })).is_empty());
+        let attractor = [("Attractor01_head".to_string(), frames[0].1)];
+        assert!(Locator::named(1006, &attractor).is_none() && Locator::named(2002, &attractor).is_some() && Locator::attractor(1006, &attractor).is_some());
+    }
+
+    /// A polymorphed character's rings (the user's test of 2026-12-22: on a leet every ring of every buff lay at the
+    /// head's attractor, a collar and a knot over the head): a creature's skeleton has no bone by a person's names, so
+    /// the rings wrap the body it has. Each lies level round the body's middle, as wide and as long as the body is there
+    /// and a little more, as high up the body as its bone is up a person, its ribbon thinner on a smaller body.
+    #[test]
+    fn a_creature_s_rings_wrap_a_body_without_their_bones() {
+        // (a body 0.8 m wide, 3 m long and 1.2 m high standing at (3, 5, 0), facing `heading`)
+        let body = |heading: f32| {
+            let (right, forward) = ([heading.cos(), -heading.sin()], [heading.sin(), heading.cos()]);
+            let mut points = Vec::new();
+            for i in 0..=8 {
+                for j in 0..=30 {
+                    for k in 0..=6 {
+                        let (x, y) = (-0.4 + 0.1 * i as f32, -1.5 + 0.1 * j as f32);
+                        points.push([3.0 + right[0] * x + forward[0] * y, 5.0 + right[1] * x + forward[1] * y, 0.2 * k as f32]);
+                    }
+                }
+            }
+            points
+        };
+        let fit = BodyFit::of(&body(0.0), [3.0, 5.0, 0.0], 0.0).unwrap();
+        let near = |a: f32, b: f32| (a - b).abs() < 0.15 * b.abs().max(0.1);
+        assert!(near(fit.centre[0], 3.0) && near(fit.centre[1], 5.0) && fit.centre[2] == 0.0 && near(fit.height, 1.2), "{fit:?}");
+        assert!(near(fit.half[0], 0.4) && near(fit.half[1], 1.5) && near(fit.axes[0][0], 1.0) && near(fit.axes[1][1], 1.0), "{fit:?}");
+        assert!(BodyFit::of(&[], [3.0, 5.0, 0.0], 0.0).is_none());
+        let a = aura();
+        let none = |_: i32| None;
+        let rings = |a: &Aura, fit: BodyFit| pulse_particles_on(&Visual::Spiral(a.clone()), [3.0, 5.0, 0.0], 0.0, 0.7, None, &|_| None, Some(CreatureRings { bone: &none, fit: Some(fit) }));
+        // the head's ring: level, near the top of the body, round it outside its sides and ends
+        let head = rings(&a, fit);
+        assert!(!head.is_empty());
+        let z = head[0].position[2];
+        assert!(z > 0.85 * 1.2 && z <= 1.1 * 1.2, "{z}");
+        for p in &head {
+            let (x, y) = ((p.position[0] - 3.0) / 0.4, (p.position[1] - 5.0) / 1.5);
+            let out = x.hypot(y);
+            assert!(p.position[2] == z && (1.0..1.9).contains(&out), "{:?} {out}", p.position);
+            // (the ribbon of a body two thirds of a person's height: the root of two thirds as wide)
+            assert!((p.size - 0.1 * (1.2f32 / 1.8).sqrt()).abs() < 0.005, "{}", p.size);
+        }
+        // (round the whole body: sprites before it, behind it and at both sides)
+        assert!(head.iter().any(|p| p.position[1] > 6.4) && head.iter().any(|p| p.position[1] < 3.6));
+        assert!(head.iter().any(|p| p.position[0] > 3.35) && head.iter().any(|p| p.position[0] < 2.65));
+        // a calf's ring lies low on it, a spine's between
+        let on = |attach: i32| {
+            let mut b = a.clone();
+            b.helices.iter_mut().for_each(|h| h.attach = attach);
+            rings(&b, fit)[0].position[2]
+        };
+        assert!(on(1014) < 0.4 * 1.2 && on(1014) > 0.0 && on(1002) > on(1014) && on(1002) < z, "{} {} {z}", on(1014), on(1002));
+        // the body turned a quarter: the ring's long way turns with it
+        let turned = rings(&a, BodyFit::of(&body(std::f32::consts::FRAC_PI_2), [3.0, 5.0, 0.0], std::f32::consts::FRAC_PI_2).unwrap());
+        assert!(turned.iter().any(|p| p.position[0] > 4.4) && turned.iter().all(|p| (p.position[1] - 5.0).abs() < 0.9));
     }
 
     #[test]
