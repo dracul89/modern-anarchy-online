@@ -40,6 +40,8 @@ impl App {
         self.environment_effects(&mut drawn);
         self.standing_wrecks(&mut drawn);
         self.shots_and_hits(&mut drawn);
+        self.gun_fire(&mut drawn);
+        self.blades(&mut drawn);
         self.effect_mesh_shells(&mut drawn);
         let Some(w) = self.state.as_mut() else { return };
         // (the shells' sheets too)
@@ -361,6 +363,78 @@ impl App {
         self.wrecks.retain(|(began, _, m)| began.elapsed().as_secs_f32() < m.duration);
         for (began, place, m) in &self.wrecks {
             drawn.meshes.push((m.clone(), crate::effects::Locator::feet(*place, 0.0), began.elapsed().as_secs_f32(), false));
+        }
+    }
+
+    /// The guns' rounds (`gunfire`, this client's own): each new one's ends found on the posed bodies now, as it is
+    /// fired, and every one under way drawn from its age. A round whose shooter is not drawn is not made.
+    pub(super) fn gun_fire(&mut self, drawn: &mut Drawn) {
+        let follow = self.follow_shift;
+        let terrain = self.ground.clone();
+        let now = std::time::Instant::now();
+        for f in std::mem::take(&mut self.gun_fired) {
+            let body = |id: u32| self.casters.iter().find(|c| c.id == id && id != 0).map(|c| if c.own { c.shifted(follow) } else { c.clone() });
+            let (shooter, target) = (body(f.attacker), body(f.target));
+            fn end(c: &crate::blobshadow::Caster) -> crate::gunfire::End<'_> {
+                crate::gunfire::End { frames: &c.attractors, at: c.translation, top: c.size.top, reach: c.size.reach }
+            }
+            // (a target that is not drawn: where the server has it)
+            let aim = target.as_ref().map(end).or(f.at.map(|at| crate::gunfire::End { frames: &[], at, top: 0.0, reach: 0.0 }));
+            let Some(from) = shooter.as_ref() else { continue };
+            // (a casing falls to the ground under the shooter, or to its feet where there is no terrain)
+            let ground = terrain.as_ref().map_or(from.translation[2], |(t, o)| t.height_at(from.translation[0], from.translation[1], t.height_scale) + o);
+            self.gunshots.extend(crate::gunfire::resolve(&f, Some(end(from)), aim, ground.max(from.translation[2] - 0.5)).map(|s| (now, s)));
+        }
+        crate::gunfire::keep(&mut self.gunshots, crate::gunfire::MOST_CASINGS);
+        let parts = crate::gunfire::Parts { flash: crate::prefs::effect_category_active(crate::prefs::MUZZLE), tracer: crate::prefs::effect_category_active(crate::prefs::TRACERS) };
+        for (began, shot) in &self.gunshots {
+            drawn.sparks.extend(shot.particles(began.elapsed().as_secs_f32(), parts));
+        }
+    }
+
+    /// The blades of light (`blade`, this client's own): the glow of each blade the posed bodies hold, the arc a swift
+    /// one leaves behind it, and the sparks of the melee energy weapons' hits. The glow goes with the environment's
+    /// effects (the meshes' connector effects are its), the arcs and the sparks with the tracers.
+    pub(super) fn blades(&mut self, drawn: &mut Drawn) {
+        let follow = self.follow_shift;
+        let time = self.fx_clock.elapsed().as_secs_f32();
+        let (glow, arcs) = (crate::prefs::effect_category_active(crate::prefs::ENVIRONMENT), crate::prefs::effect_category_active(crate::prefs::TRACERS));
+        let mut swung = std::collections::HashSet::new();
+        for c in self.casters.iter().filter(|c| c.id != 0 && (glow || arcs)) {
+            let shift = if c.own { follow } else { [0.0; 3] };
+            let mut place = c.body.place;
+            (place[12], place[13], place[14]) = (place[12] + shift[0], place[13] + shift[1], place[14] + shift[2]);
+            for held in crate::blade::blades(&c.attractors) {
+                let held = crate::blade::Blade { base: crate::gunfire::add(held.base, shift), tip: crate::gunfire::add(held.tip, shift), ..held };
+                if glow {
+                    drawn.sparks.extend(held.glow(time));
+                }
+                // (while the body swings, and in its own frame, so that neither a step nor a turn leaves an arc)
+                let ends = crate::blade::into_body(&place, held.base).zip(crate::blade::into_body(&place, held.tip));
+                if let (true, Some((base, tip))) = (arcs && held.swinging && held.long() >= crate::blade::LEAST_ARC, ends) {
+                    let key = (c.id, held.left, held.index);
+                    let trail = self.blade_trails.entry(key).or_default();
+                    trail.step(time, base, tip);
+                    drawn.shells.extend(trail.shell(time, &place, held.look.colour));
+                    swung.insert(key);
+                }
+            }
+        }
+        self.blade_trails.retain(|key, _| swung.contains(key));
+        let now = std::time::Instant::now();
+        for s in std::mem::take(&mut self.blade_struck) {
+            let body = |id: u32| self.casters.iter().find(|c| c.id == id && id != 0).map(|c| if c.own { c.shifted(follow) } else { c.clone() });
+            let (attacker, target) = (body(s.attacker), body(s.target));
+            fn end(c: &crate::blobshadow::Caster) -> crate::gunfire::End<'_> {
+                crate::gunfire::End { frames: &c.attractors, at: c.translation, top: c.size.top, reach: c.size.reach }
+            }
+            // (a target that is not drawn: where the server has it)
+            let aim = target.as_ref().map(end).or(s.at.map(|at| crate::gunfire::End { frames: &[], at, top: 0.0, reach: 0.0 }));
+            self.blade_sparks.extend(crate::blade::resolve(&s, attacker.as_ref().map(end), aim).map(|spark| (now, spark)));
+        }
+        crate::blade::keep(&mut self.blade_sparks);
+        for (began, spark) in &self.blade_sparks {
+            drawn.sparks.extend(spark.particles(began.elapsed().as_secs_f32()));
         }
     }
 

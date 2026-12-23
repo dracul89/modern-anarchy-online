@@ -577,6 +577,10 @@ struct World {
     jolts: Vec<f32>,
     /// The landings' places (Y up) for their effect 0x2c, for the viewer.
     landings: Vec<[f32; 3]>,
+    /// The rounds guns fired at their attacks' notes (`gunfire`), for the viewer.
+    gun_fired: Vec<crate::gunfire::Fired>,
+    /// The melee energy weapons' hits at their attacks' notes (`blade`), for the viewer.
+    blade_struck: Vec<crate::blade::Struck>,
     /// The effect scripts' visuals this frame (the sky), for the viewer.
     sky_frame: Option<crate::fxs::visuals::Frame>,
     /// Each character's last attack (`AttackInfo`, `MissedAttackInfo`, `SpecialAttackInfo`): the weapon's place, when, a number
@@ -895,6 +899,20 @@ fn template_stat(template: u32, stat: u32) -> Option<i64> {
     let data = db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: template }).ok().flatten();
     let value = data.and_then(|d| mao_formats::item::Item::parse(&d)?.stat(stat)).map(|v| v as i64);
     KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert((template, stat), value);
+    value
+}
+
+/// The colour a weapon template's blade glows in when it is a melee energy weapon's (`blade::tint`), kept once read: it
+/// is asked for every armed character with each update.
+fn blade_tint(template: u32) -> Option<[u8; 3]> {
+    static KEPT: std::sync::Mutex<BTreeMap<u32, Option<[u8; 3]>>> = std::sync::Mutex::new(BTreeMap::new());
+    let db = ITEM_DB.get()?;
+    if let Some(&value) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).get(&template) {
+        return value;
+    }
+    let data = db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: template }).ok().flatten();
+    let value = data.and_then(|d| crate::blade::tint(&d));
+    KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert(template, value);
     value
 }
 
@@ -3588,6 +3606,15 @@ impl World {
         }
     }
 
+    /// The swing of a character drawn as another body (a polymorph's creature, a mech): its attack's, with no weapon
+    /// item named, so that the body swings as its kind does with none (`creature_parts`' template 0: 0x40a, the
+    /// action the original's FUN_1006a782 takes when FUN_10067ee9 says the body has no weapon attachment points).
+    /// Until 2026-12-22 such a character was given no swing: polymorphed, it hit and shot standing still, and no round
+    /// left it, the round waiting on the swing's note.
+    fn body_swing(&self, id: u32) -> Option<(u32, u32, Instant, u32, u32)> {
+        self.swings.get(&id).map(|&(slot, began, pick, class)| (0, slot, began, pick, class))
+    }
+
     /// The action a character's body holds: its death's, else lying down's while sleeping (0xed `sleep-ground`, FUN_1006ec48)
     /// or lounging (0xef `lounging`, FUN_1006edf2), else sitting down's (0xd5) while seated.
     fn held_action(&self, id: u32) -> Option<u32> {
@@ -4474,6 +4501,13 @@ struct Characters {
     /// Each character's attractors on its last posed body, by name: frames in its local space (Y up, the body's scale
     /// applied), for the effects attached to them (`effects::Locator`).
     frames: std::collections::HashMap<u32, Vec<(String, model::Matrix)>>,
+    /// A held mesh's fire point, by its mesh: its `Attractor01_weaponfire` connector (`fire_frames`); none without one.
+    fire_points: std::collections::HashMap<u32, Option<model::Matrix>>,
+    /// A held mesh's blades of light, by its mesh and the colour its weapon glows in (`blade_frames`).
+    blade_shapes: std::collections::HashMap<(u32, Option<[u8; 3]>), Vec<crate::blade::Shape>>,
+    /// The colours the weapons in the right and the left hand glow in where they are melee energy weapons (`blade_tint`),
+    /// of the body posed next: whoever poses a body with something in its hands sets them first.
+    blade_tints: [Option<[u8; 3]>; 2],
     /// How many of each character's last parts are its CAT mesh's (the body, before the head and the worn meshes hung on
     /// it): the box the mouse meets it by is theirs alone (`blobshadow::Caster::new`).
     cat_parts: std::collections::HashMap<u32, usize>,
@@ -4586,6 +4620,82 @@ fn attractor_name(position: u8) -> Option<&'static str> {
     PLACE_ATTRACTORS.get((position & !mao_net::n3::HEAD_REPLACED) as usize).copied()
 }
 
+/// A weapon mesh's fire point: its connector named for the weapon's fire. The game's 170-odd gun meshes name it
+/// `Attractor01_weaponfire` or with other numbers before and after (`Attractor10_weaponfire`, `Attractor01_weaponfire02`,
+/// one `weaponsfire`, one with a tab after it); the first is taken. Most melee weapons' meshes have none.
+pub(crate) fn fire_point(mesh: &[u8]) -> Option<model::Matrix> {
+    let connectors = model::connectors(&mao_formats::mesh::parse(mesh).ok()?).ok()?;
+    connectors.into_iter().find(|(name, _)| {
+        let name = name.to_ascii_lowercase();
+        name.contains("weaponfire") || name.contains("weaponsfire")
+    }).map(|(_, m)| m)
+}
+
+/// The fire points of the guns in a posed body's hands, as frames among the body's own (`gunfire::FIRE_POINTS`): the held
+/// mesh's fire connector ([`fire_point`]) carried on the hand's attractor, as [`wear`] carries the mesh itself. The gun
+/// fire starts there (`gunfire::resolve`). A held mesh without the connector gives none.
+fn fire_frames(db: &ResourceDatabase, cache: &mut std::collections::HashMap<u32, Option<model::Matrix>>, body: &mao_formats::catmesh::CatMesh, bones: &[mao_formats::catmesh::BoneMatrix], gear: &[(u8, u32, u32)]) -> Vec<(String, model::Matrix)> {
+    use mao_formats::resource::Id;
+    gear.iter()
+        .filter_map(|&(position, mesh, _)| {
+            let hand = match attractor_name(position)? {
+                "Attractor02_righthand" => 0,
+                "Attractor03_lefthand" => 1,
+                _ => return None,
+            };
+            let point = body.attractor_named(attractor_name(position)?)?;
+            let connector = (*cache.entry(mesh).or_insert_with(|| fire_point(&db.get(Id { kind: 0xf6951, instance: mesh }).ok()??)))?;
+            Some((crate::gunfire::FIRE_POINTS[hand].to_string(), model::multiply(&connector, &body.attractor_matrix(bones, point))))
+        })
+        .collect()
+}
+
+/// A held mesh's blades of light (`blade`), in the mesh's own frame: the light sabres its connectors ask for; and for a
+/// melee energy weapon's mesh (`tint`, its colour) that has no light sabre long enough to be a blade, the glow over
+/// the mesh itself, from its vertices as [`wear`] hangs them on the hand (`CatMesh::attach`).
+pub(crate) fn blade_shapes(db: &ResourceDatabase, mesh: u32, tint: Option<[u8; 3]>) -> Vec<crate::blade::Shape> {
+    let id = mao_formats::resource::Id { kind: 0xf6951, instance: mesh };
+    let connectors = db.get(id).ok().flatten().and_then(|d| model::connectors(&mao_formats::mesh::parse(&d).ok()?).ok()).unwrap_or_default();
+    let mut shapes = crate::blade::sabres(&connectors);
+    let Some(colour) = tint.filter(|_| !shapes.iter().any(|s| crate::gunfire::length(s.reach) >= crate::blade::LEAST_ARC)) else { return shapes };
+    let Ok(built) = crate::load_model_attached(db, id) else { return shapes };
+    let instances: Vec<(usize, model::Matrix)> = if built.instances.is_empty() { (0..built.parts.len()).map(|i| (i, model::IDENTITY)).collect() } else { built.instances.clone() };
+    let mut points = Vec::new();
+    for (index, instance) in instances {
+        let Some(part) = built.parts.get(index) else { continue };
+        let m = model::multiply(&part.world, &instance);
+        points.extend(part.vertices.iter().map(|v| v.position).map(|p| [p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12], p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13], p[0] * m[2] + p[1] * m[6] + p[2] * m[10] + m[14]]));
+    }
+    shapes.extend(crate::blade::held(&points, colour));
+    shapes
+}
+
+/// The blades of light in a posed body's hands, as frames among the body's own (`blade::frame`): each shape of the held
+/// mesh ([`blade_shapes`]; `tints` the colours of the right and the left hand's weapons where they are melee energy
+/// weapons; `swinging` whether the body swings an attack) carried on the hand's attractor, as [`wear`] carries the mesh
+/// itself. The viewer reads them back each frame (`blade::blades`).
+fn blade_frames(db: &ResourceDatabase, cache: &mut std::collections::HashMap<(u32, Option<[u8; 3]>), Vec<crate::blade::Shape>>, body: &mao_formats::catmesh::CatMesh, bones: &[mao_formats::catmesh::BoneMatrix], gear: &[(u8, u32, u32)], tints: [Option<[u8; 3]>; 2], swinging: bool) -> Vec<(String, model::Matrix)> {
+    let mut frames = Vec::new();
+    for &(position, mesh, _) in gear {
+        let hand = match attractor_name(position) {
+            Some("Attractor02_righthand") => 0,
+            Some("Attractor03_lefthand") => 1,
+            _ => continue,
+        };
+        let Some(point) = attractor_name(position).and_then(|name| body.attractor_named(name)) else { continue };
+        let shapes = cache.entry((mesh, tints[hand])).or_insert_with(|| blade_shapes(db, mesh, tints[hand]));
+        if shapes.is_empty() {
+            continue;
+        }
+        let carried = body.attractor_matrix(bones, point);
+        frames.extend(shapes.iter().enumerate().map(|(k, shape)| {
+            let (name, m) = crate::blade::frame(shape, hand == 1, k, swinging);
+            (name, model::multiply(&m, &carried))
+        }));
+    }
+    frames
+}
+
 /// The worn static meshes of a character held at their attachment points of the posed body.
 /// `gear` is (attachment position, static mesh instance, replacement texture instance or 0).
 pub(crate) fn wear(db: &ResourceDatabase, cache: &mut std::collections::HashMap<u32, Option<Model>>, body: &mao_formats::catmesh::CatMesh, bones: &[mao_formats::catmesh::BoneMatrix], gear: &[(u8, u32, u32)]) -> Vec<Part> {
@@ -4648,10 +4758,20 @@ struct Motion {
 const AIR_MS: f32 = 1400.0;
 const LAND_MS: f32 = 350.0;
 
+/// The body layers a movement animation claims from the animations of lower priority (an attack's swing, at -2): none.
+/// Gamecode's FUN_1006c370 hands `SetAnimation` the layer of the movement's action (its `local_c`, through the animation
+/// system's FUN_1003c5a4 and FUN_1003bf8c to FUN_10010929's `param_7`), which FUN_1003ca14 zeroes and FUN_10010cc2 sets
+/// to `~mask & 3`: nothing for a walk, a run, an idle, a swim or a weapon's stance, whose mask in the action table is 3.
+/// So a swing plays on every track of the body over the movement, the legs too, faded in and out by the stack. (The 2
+/// FUN_1006c370 also passes, its `local_14`, is no layer: it is the range FUN_10010929 plays, `loopstart` to `loopend`.
+/// Until 2026-12-22 it was taken for the layer: the movement kept the spine, the arms and the head, and a player's
+/// swing moved the legs alone.)
+const MOVEMENT_CLAIMS: u32 = 0;
+
 /// The action a character on a vehicle body (a board's or bike's NPC template) asks its body's set for `ms` into a jump,
 /// as the character's vehicle does for any body: the jump's start (FUN_1006dcdb) plays 0x9c when the movement status
-/// says no move ahead or back (its +8 at 1; a sidestep alone is none) and 0x9d otherwise (FUN_1006d8f6, looping on
-/// layer 2 until the landing), whose variants are a hoverboard's three tricks; the landing (FUN_1006dd6a) by the
+/// says no move ahead or back (its +8 at 1; a sidestep alone is none) and 0x9d otherwise (FUN_1006d8f6, looping
+/// until the landing), whose variants are a hoverboard's three tricks; the landing (FUN_1006dd6a) by the
 /// movement mode (+4): 0xb9 walking, 0xba running, and with no move ahead or back 0xbb (or 0xb9 when its +0x10 is 2,
 /// not followed here: what that field holds was not read), a board's run. None once landed. The times in the air and
 /// of the landing are the client's own, as for a player's jump (`AIR_MS`, `LAND_MS`).
@@ -5105,7 +5225,7 @@ impl Characters {
         let head_meshes = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).map(|(_, _, instance)| instance).collect();
         let head_races = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).map(|(_, name, instance)| (instance, crate::bareskin::race_of_head(name))).collect();
         let head_bodies = index.iter().filter(|(kind, name, _)| *kind == 0xf6951 && is_head_name(name)).filter_map(|(_, name, instance)| Some((instance, crate::bareskin::body_of_head(name)?))).collect();
-        Ok(Characters { head_meshes, head_races, head_bodies, creature_body: None, build: 1, robe: 0, backwards: false, crawling: false, db, index, anims: Default::default(), ids: Default::default(), prop_picks: Default::default(), bodies: Default::default(), creatures: Default::default(), lying: Default::default(), mesh_templates: None, creature_anims: Default::default(), motions: Default::default(), segment: 0, stacks: Default::default(), anims_by_id: Default::default(), notes: Vec::new(), movement_keys: Default::default(), movement_handles: Default::default(), socials_started: Default::default(), social_loops: Default::default(), social_looping: false, swings_started: Default::default(), drawn: Default::default(), wielded: Default::default(), props: Default::default(), statics: Default::default(), vehicles: Default::default(), frames: Default::default(), cat_parts: Default::default(), unseen: false, shapes: Default::default(), creature_fight: Default::default(), creature_fought: Default::default(), creature_last: Default::default() })
+        Ok(Characters { head_meshes, head_races, head_bodies, creature_body: None, build: 1, robe: 0, backwards: false, crawling: false, db, index, anims: Default::default(), ids: Default::default(), prop_picks: Default::default(), bodies: Default::default(), creatures: Default::default(), lying: Default::default(), mesh_templates: None, creature_anims: Default::default(), motions: Default::default(), segment: 0, stacks: Default::default(), anims_by_id: Default::default(), notes: Vec::new(), movement_keys: Default::default(), movement_handles: Default::default(), socials_started: Default::default(), social_loops: Default::default(), social_looping: false, swings_started: Default::default(), drawn: Default::default(), wielded: Default::default(), props: Default::default(), statics: Default::default(), vehicles: Default::default(), frames: Default::default(), fire_points: Default::default(), blade_shapes: Default::default(), blade_tints: [None; 2], cat_parts: Default::default(), unseen: false, shapes: Default::default(), creature_fight: Default::default(), creature_fought: Default::default(), creature_last: Default::default() })
     }
 
     /// Whether a character standing at `position` (the server's frame) is to be made in full: it is in the view, or it has
@@ -5186,6 +5306,8 @@ impl Characters {
     /// action (FUN_1003cac9 asks the creature's own set), else along FUN_10010b3c's fallbacks (`die-knees` to `die-pain`).
     fn creature_parts(&mut self, id: u32, template: u32, action: mao_formats::appearance::Action, _phase: f32, rate: f32, textures: &[(String, u32)], clothes: &[(String, u32)], deform: Option<(&mao_formats::gfx::Deform, f32)>, dying: Option<u32>, swing: Option<(u32, u32, Instant, u32, u32)>, gear: &[(u8, u32, u32)]) -> Option<Vec<Part>> {
         use mao_formats::resource::Id;
+        // (whether it swings an attack now: its blade of light leaves an arc, `blade`)
+        let swinging = swing.is_some_and(|s| s.2.elapsed().as_secs_f32() < crate::blade::SWING);
         let told_body = self.creature_body.take().filter(|body| (1..=4).contains(&body.0));
         let db = self.db.clone();
         let entry = self.creatures.entry(template).or_insert_with(|| load_template(&db, template));
@@ -5341,10 +5463,10 @@ impl Characters {
             self.anims_by_id.entry(anim).or_insert_with(|| (Arc::new(a.clone()), *length));
             Some((anim, *length))
         });
-        // The creature's stack: its movement looping at priority 0 on layer 2, as a player's.
+        // The creature's stack: its movement looping at priority 0 claiming no layer, as a player's ([`MOVEMENT_CLAIMS`]).
         let (stack, tick) = self.stacks.entry(id).or_insert_with(|| (Default::default(), Instant::now()));
         let flourish = flourish.map(|(anim, total)| {
-            let handle = stack.set_animation(anim, 0, 1, 2, 0, 1.0, total);
+            let handle = stack.set_animation(anim, 0, 1, MOVEMENT_CLAIMS, 0, 1.0, total);
             stack.set_time(handle, 0.0, total);
             total
         });
@@ -5360,7 +5482,7 @@ impl Characters {
         };
         if self.movement_keys.get(&id) != Some(&stack_key) {
             // (a death is held at its end: direction 3 plays it once and keeps the last frame)
-            let handle = stack.set_animation(anim_id, 0, -1, 2, if death.is_some() && !looped { 3 } else { 0 }, 1.0, length);
+            let handle = stack.set_animation(anim_id, 0, -1, MOVEMENT_CLAIMS, if death.is_some() && !looped { 3 } else { 0 }, 1.0, length);
             // (remains found lying are at the death's end from the first)
             let from = if death.is_some() && self.lying.contains(&id) { length } else { 0.0 };
             stack.set_time(handle, from, if hold { 0.0 } else { length });
@@ -5387,7 +5509,9 @@ impl Characters {
         self.notes.extend(fired_notes(stack, anims).into_iter().map(|e| (id, e, Some(template))));
         let bones = stack.pose(mesh, &|a| anims.get(&a).map(|(anim, _)| anim.as_ref()));
         // (the attractors, then the bones the effects' locators 1000–1018 name: FUN_10105e6d)
-        self.frames.insert(id, mesh.attractor_frames(&bones).into_iter().chain(mesh.bone_frames(&bones)).chain([crate::effects::torso_frame(mesh)]).collect());
+        let fire = fire_frames(&db, &mut self.fire_points, mesh, &bones, gear);
+        let fire = fire.into_iter().chain(blade_frames(&db, &mut self.blade_shapes, mesh, &bones, gear, self.blade_tints, swinging));
+        self.frames.insert(id, mesh.attractor_frames(&bones).into_iter().chain(mesh.bone_frames(&bones)).chain([crate::effects::torso_frame(mesh)]).chain(fire).collect());
         if self.unseen {
             return Some(Vec::new());
         }
@@ -5501,7 +5625,7 @@ impl Characters {
         let (stack, tick) = self.stacks.entry(id).or_insert_with(|| (Default::default(), Instant::now()));
         let dt = tick.elapsed().as_secs_f32().min(0.5);
         *tick = Instant::now();
-        // (the movement looping at priority 0 on layer 2, as a player's and a creature's)
+        // (the movement looping at priority 0 claiming no layer, as a player's and a creature's)
         let key = match self.movement_keys.get(&id) {
             // (a kept animation is not started again: it goes on as it plays)
             Some(&playing) if kept && playing.2 == anim => playing,
@@ -5509,7 +5633,7 @@ impl Characters {
             _ => (action, jump.map_or(20, |key| key as u8), anim),
         };
         if self.movement_keys.get(&id) != Some(&key) {
-            let handle = stack.set_animation(anim, 0, -1, 2, 0, 1.0, length);
+            let handle = stack.set_animation(anim, 0, -1, MOVEMENT_CLAIMS, 0, 1.0, length);
             stack.set_time(handle, 0.0, length);
             self.movement_keys.insert(id, key);
             self.movement_handles.insert(id, handle);
@@ -5525,7 +5649,9 @@ impl Characters {
         let k = (scale / 100.0).max(0.01);
         let mut world = model::IDENTITY;
         (world[0], world[5], world[10]) = (k, k, k);
-        let frames = mesh.attractor_frames(&bones).into_iter().chain(mesh.bone_frames(&bones)).chain([crate::effects::torso_frame(mesh)]).map(|(name, m)| (name, model::multiply(&m, &world))).collect();
+        let fire = fire_frames(&db, &mut self.fire_points, mesh, &bones, gear);
+        let fire = fire.into_iter().chain(blade_frames(&db, &mut self.blade_shapes, mesh, &bones, gear, self.blade_tints, false));
+        let frames = mesh.attractor_frames(&bones).into_iter().chain(mesh.bone_frames(&bones)).chain([crate::effects::torso_frame(mesh)]).chain(fire).map(|(name, m)| (name, model::multiply(&m, &world))).collect();
         self.frames.insert(id, frames);
         if self.unseen {
             return Some(Vec::new());
@@ -5651,19 +5777,19 @@ impl Characters {
     }
 
     /// The character's stack told what the original's movement and social code tell `VisualCATMesh_t`: the movement
-    /// (`SetAnimation` at priority 0 claiming layer 2 — FUN_1006c370's `local_14` — looping, or counted once for a start, a
+    /// (`SetAnimation` at priority 0 claiming no layer, [`MOVEMENT_CLAIMS`], looping, or counted once for a start, a
     /// stop, a jump and a landing, its range from the notes as FUN_10010929's modes set it, its speed scaled every frame as
     /// `SetSpeedScale` is by FUN_1007009f) and a social action (FUN_10010a46: priority 0 claiming nothing, once over its whole
     /// length). `movement` is the animation and its total time, `points` the loop notes and the length, `key` what the
     /// movement is now (a change sets it anew; a looping one already playing is only topped up).
     /// An attack swing (FUN_10010dee: `SetAnimation` at priority −2 claiming the action's layer, once over its whole length) is
-    /// set too, sped up by its scale (FUN_1006a782's `SetSpeedScale`). A weapon's draw or holster (`flourish`: FUN_1003cce2's
+    /// set too, on every track of the body, the movement claiming none of them, sped up by its scale (FUN_1006a782's `SetSpeedScale`). A weapon's draw or holster (`flourish`: FUN_1003cce2's
     /// start, FUN_1003ce27's stop) plays once before the movement, and the idle set with it waits for it (`SetAnimationDelay`,
     /// FUN_1003c6b2, by its length less 300 ms).
     fn drive(&mut self, id: u32, key: (mao_formats::appearance::Action, u8, u32), movement: Option<(u32, f32)>, points: (f32, f32, f32), rate: f32, social: Option<((u32, f32), Instant)>, swing: Option<((u32, f32), u32, f32, Instant)>, flourish: Option<(u32, f32)>) {
         let (stack, _) = self.stacks.entry(id).or_insert_with(|| (Default::default(), Instant::now()));
         let flourish = flourish.map(|(anim, total)| {
-            let handle = stack.set_animation(anim, 0, 1, 2, 0, 1.0, total);
+            let handle = stack.set_animation(anim, 0, 1, MOVEMENT_CLAIMS, 0, 1.0, total);
             stack.set_time(handle, 0.0, total);
             total
         });
@@ -5685,7 +5811,7 @@ impl Characters {
                     _ => (1, (0.0, length)),
                 };
                 // (a death, key 9, is held at its end: direction 3; the cycle played backwards, 4, runs in direction 1)
-                let handle = stack.set_animation(anim, 0, loops, 2, match key.1 { 9 => 3, 4 => 1, _ => 0 }, 1.0, total);
+                let handle = stack.set_animation(anim, 0, loops, MOVEMENT_CLAIMS, match key.1 { 9 => 3, 4 => 1, _ => 0 }, 1.0, total);
                 stack.set_time(handle, range.0, range.1);
                 // (set again on an empty priority there is nothing to fade in from: it plays whole at once, where a fade
                 // from nothing would show the bind pose for its first fifth of a second)
@@ -5916,6 +6042,8 @@ impl Characters {
                 return Some(parts);
             }
         }
+        // (whether it swings an attack now: its blade of light leaves an arc, `blade`)
+        let swinging = swing.is_some_and(|s| s.2.elapsed().as_secs_f32() < crate::blade::SWING);
         // The movement plays at the original's rate for this body, animation and speed.
         let rate = match moving.and_then(|a| a.reference_speed().map(|r| (a, r))) {
             Some((a, reference)) => {
@@ -6020,7 +6148,9 @@ impl Characters {
         let k = (scale / 100.0).max(0.01);
         let mut world = model::IDENTITY;
         (world[0], world[5], world[10]) = (k, k, k);
-        let frames = body.attractor_frames(&bones).into_iter().chain(body.bone_frames(&bones)).chain([crate::effects::torso_frame(body)]).map(|(name, m)| (name, model::multiply(&m, &world))).collect();
+        let fire = fire_frames(&db, &mut self.fire_points, body, &bones, gear);
+        let fire = fire.into_iter().chain(blade_frames(&db, &mut self.blade_shapes, body, &bones, gear, self.blade_tints, swinging));
+        let frames = body.attractor_frames(&bones).into_iter().chain(body.bone_frames(&bones)).chain([crate::effects::torso_frame(body)]).chain(fire).map(|(name, m)| (name, model::multiply(&m, &world))).collect();
         self.frames.insert(id, frames);
         if self.unseen {
             return Some(Vec::new());
@@ -6200,7 +6330,9 @@ pub(crate) fn creature_preview(db: Arc<ResourceDatabase>, template: u32, out: &s
     }
     let swap =[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
     let model = Model { instances: (0..parts.len()).map(|i| (i, swap)).collect(), parts, water: None, lod_groups: Vec::new() };
-    crate::viewer::headless(&model, &crate::Textures::new(db), out)
+    // (with its frames, for what the viewer hangs on them: `MAO_GUNSHOT`'s round from its attack point or its head)
+    let attractors = chars.frames.get(&0).cloned().unwrap_or_default();
+    crate::viewer::headless_on(&model, &crate::Textures::new(db), out, None, &attractors, false)
 }
 
 /// `ride <game> <breed> <sex> <nano> <out.png>`: a character on the vehicle body its vehicle program gives it, as the world draws
@@ -6243,6 +6375,76 @@ pub(crate) fn ride_preview(db: Arc<ResourceDatabase>, breed: u8, sex: u8, nano: 
             let bone = usize::try_from(a.extra).ok().and_then(|b| mesh.bones.get(b)).map_or("-", |b| b.name.as_str());
             eprintln!("  {} placed {:.3?} on bone {} ({bone})", a.name, a.values, a.extra);
         }
+    }
+    let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    let model = Model { instances: (0..parts.len()).map(|i| (i, swap)).collect(), parts, water: None, lod_groups: Vec::new() };
+    crate::viewer::headless_on(&model, &crate::Textures::new(db), out, None, &attractors, breed == mao_formats::appearance::ATROX)
+}
+
+/// A picture of a character of that breed and sex firing a gun (`gunfire`): the weapon's template swings its attack from
+/// the right hand (or with `MAO_GUNSHOT_HAND=left` the left), the body is posed until the attack's fire note comes, and
+/// the viewer draws the round of `MAO_GUNSHOT` from the fire point of the held mesh.
+pub(crate) fn gunshot_preview(db: Arc<ResourceDatabase>, breed: u8, sex: u8, weapon: u32, mesh: u32, out: &str) -> Result<(), String> {
+    let mut chars = Characters::new(db.clone())?;
+    let left = std::env::var("MAO_GUNSHOT_HAND").is_ok_and(|h| h == "left");
+    let (place, slot) = if left { (2u8, 8u32) } else { (1, 6) };
+    let gear = [(place, mesh, 0u32)];
+    // (a melee energy weapon's blade glows: `blade`. `MAO_BLADE_SWING=<seconds>` stops the swing that long after it began
+    // in place of at its note, and `MAO_BLADE_PICK=<n>` picks which of the weapon's attack animations is swung.
+    // `MAO_BLADE_MOVE=run|walk` has the body run or walk for that long in place of swinging.)
+    let moving = match std::env::var("MAO_BLADE_MOVE").as_deref() {
+        Ok("run") => Some(mao_formats::appearance::Action::Run),
+        Ok("walk") => Some(mao_formats::appearance::Action::Walk),
+        _ => None,
+    };
+    let tint = db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: weapon }).ok().flatten().and_then(|d| crate::blade::tint(&d));
+    let until: Option<f32> = std::env::var("MAO_BLADE_SWING").ok().and_then(|t| t.parse().ok());
+    let pick: u32 = std::env::var("MAO_BLADE_PICK").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
+    // (`MAO_GUNSHOT_WARM=<seconds>`: the body stands in its fight stance that long first, the weapon drawn, as in a fight
+    // under way; without it the attack begins with the weapon's draw)
+    let warm: f32 = std::env::var("MAO_GUNSHOT_WARM").ok().and_then(|t| t.parse().ok()).unwrap_or(0.0);
+    let stood = Instant::now();
+    while stood.elapsed().as_secs_f32() < warm {
+        chars.blade_tints = [None; 2];
+        chars.blade_tints[place as usize - 1] = tint;
+        chars.parts(0, breed, sex, moving, None, 0.0, if moving.is_some() { 5.0 } else { 0.0 }, 100.0, &[], &[], &gear, None, None, Some((weapon, slot)), true, None, None, None);
+        chars.notes.clear();
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    if std::env::var_os("MAO_STACK_TRACE").is_some() {
+        for (key, body) in chars.bodies.iter().filter_map(|(k, b)| Some((k, b.as_ref()?))) {
+            eprintln!("  body {key:?}: bones {}", body.0.bones.iter().enumerate().map(|(i, b)| format!("{i} {}", b.name)).collect::<Vec<_>>().join(", "));
+        }
+    }
+    let began = Instant::now();
+    let mut parts = None;
+    let mut fired = false;
+    let mut swung = Vec::new();
+    while !fired && began.elapsed() < Duration::from_secs(4) {
+        chars.blade_tints = [None; 2];
+        chars.blade_tints[place as usize - 1] = tint;
+        parts = chars.parts(0, breed, sex, moving, None, 0.0, if moving.is_some() { 5.0 } else { 0.0 }, 100.0, &[], &[], &gear, None, moving.is_none().then_some((weapon, slot, began, pick, 0xb)), Some((weapon, slot)), true, None, None, None);
+        let noted = std::mem::take(&mut chars.notes).iter().any(|n| matches!(n.1, 0xb | 0x8e..=0x91));
+        fired = until.map_or(noted, |t| began.elapsed().as_secs_f32() >= t);
+        if noted {
+            eprintln!("gunshot: the attack's note at {:.2} s", began.elapsed().as_secs_f32());
+        }
+        if std::env::var_os("MAO_STACK_TRACE").is_some() {
+            if let Some((stack, _)) = chars.stacks.get(&0) {
+                let names: Vec<String> = stack.entries.iter().map(|e| format!("{}:p{} c{} plays{} w{:.2} t{:.0} loops{} [{:.0}..{:.0}]", e.id, e.priority, e.claims, e.plays, e.weight, e.time(), e.loops, e.start, e.end)).collect();
+                let hand = |n: &str| chars.frames.get(&0).and_then(|f| f.iter().find(|(name, _)| name == n)).map(|(_, m)| format!("{:.2} {:.2} {:.2}", m[12], m[13], m[14])).unwrap_or_default();
+                eprintln!("  stack at {:.2}: right [{}] left [{}] {}", began.elapsed().as_secs_f32(), hand("Attractor02_righthand"), hand("Attractor03_lefthand"), names.join(" | "));
+            }
+        }
+        swung.push((began.elapsed().as_secs_f32(), chars.frames.get(&0).cloned().unwrap_or_default()));
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    *crate::blade::PREVIEW_SWING.lock().unwrap_or_else(|e| e.into_inner()) = swung;
+    eprintln!("gunshot: {} after {:.2} s", if until.is_some() { "the swing stopped" } else if fired { "the attack's note came" } else { "the attack's note did not come" }, began.elapsed().as_secs_f32());
+    let parts = parts.ok_or("the body did not load")?;
+    let attractors = chars.frames.get(&0).cloned().unwrap_or_default();
+    for (name, m) in attractors.iter().filter(|(n, _)| n.starts_with('(') || n.contains("hand")) {
+        eprintln!("  {name} at {:.2} {:.2} {:.2}", m[12], m[13], m[14]);
     }
     let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
     let model = Model { instances: (0..parts.len()).map(|i| (i, swap)).collect(), parts, water: None, lod_groups: Vec::new() };
@@ -6355,6 +6557,8 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             chars.creature_body = Some((info.breed, info.sex));
             let drawn = (info.template.unwrap_or(0), info.scale.unwrap_or(100) as u32);
             chars.looked_at(id, drawn, position, view);
+            // (a melee energy weapon in its hand glows: `blade`)
+            chars.blade_tints = [6u8, 8].map(|slot| world.weapons.get(&(id, slot)).copied().filter(|&w| w != 0).and_then(blade_tint));
             if let Some(parts) = chars.creature_parts(id, info.template.unwrap(), action, (id % 997) as f32 * 3.0, 1.0, &info.textures, &info.clothes, deform, world.held_action(id), swing, &info.meshes) {
                 // (the creature at the size its update gives it, a percentage of its template's: the original's dynel
                 // takes its `Scale` stat as the body's scale, `SetBodyScale`, Gamecode FUN_100892ca; the bosses of Arete
@@ -6401,7 +6605,9 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             };
             let drawn = (creature, craft.map_or(100, |c| c.1));
             chars.looked_at(id, drawn, position, view);
-            if let Some(parts) = chars.creature_parts(id, creature, action, (id % 997) as f32 * 3.0, MORPH_ANIM_RATE, &[], &[], deform, world.held_action(id), None, &[]) {
+            // (it swings and takes its fight stance as the creature it is drawn as: `World::body_swing`)
+            chars.creature_fight.insert(id, world.fighting.contains_key(&id));
+            if let Some(parts) = chars.creature_parts(id, creature, action, (id % 997) as f32 * 3.0, MORPH_ANIM_RATE, &[], &[], deform, world.held_action(id), world.body_swing(id), &[]) {
                 let place = match craft {
                     Some((_, scale)) => model::multiply(&craft_scale(scale), &place),
                     None => place,
@@ -6473,6 +6679,8 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             let mut gear: Vec<(u8, u32, u32)> = world.equipment.get(&id).cloned().unwrap_or_default();
             for (slot, at) in [(6u32, 1u8), (8, 2)] {
                 let template = world.weapons.get(&(id, slot as u8)).copied().or_else(|| (id == world.own).then(|| world.inventory.as_ref()?.iter().find(|e| e.slot == slot).map(|e| e.low_id)).flatten());
+                // (a melee energy weapon glows in its hand: `blade`)
+                chars.blade_tints[at as usize - 1] = template.and_then(blade_tint);
                 if let Some(mesh) = template.and_then(|t| template_stat(t, 209)).filter(|&m| m > 0) {
                     if !gear.iter().any(|g| g.0 == at) {
                         gear.push((at, mesh as u32, 0));
@@ -8618,6 +8826,69 @@ mod door_tests {
         assert!(!w.specials_changed);
     }
 
+    /// `MAO_GAME`: a body with a gun in its hand has the gun's fire point among its frames (`gunfire::FIRE_POINTS`), ahead
+    /// of the hand that holds it; one with nothing in hand, or with a sword, has none. The medium shotgun's mesh (7797)
+    /// has its fire point 0.59 along its barrel.
+    #[test]
+    fn a_held_gun_gives_the_body_a_fire_point() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let mesh = db.get(mao_formats::resource::Id { kind: 0xf6951, instance: 7797 }).unwrap().unwrap();
+        let point = fire_point(&mesh).unwrap();
+        assert!((point[14] - 0.592).abs() < 0.01, "{:?}", &point[12..15]);
+        let mut chars = Characters::new(db).unwrap();
+        let frames = |chars: &mut Characters, gear: &[(u8, u32, u32)]| {
+            chars.parts(0, 1, 2, None, None, 0.0, 0.0, 100.0, &[], &[], gear, None, None, None, false, None, None, None).unwrap();
+            chars.frames.get(&0).cloned().unwrap()
+        };
+        let place = |frames: &[(String, model::Matrix)], name: &str| frames.iter().find(|(n, _)| n == name).map(|(_, m)| [m[12], m[13], m[14]]);
+        let bare = frames(&mut chars, &[]);
+        assert!(crate::gunfire::FIRE_POINTS.iter().all(|p| place(&bare, p).is_none()));
+        let armed = frames(&mut chars, &[(1, 7797, 0)]);
+        let (fire, hand) = (place(&armed, crate::gunfire::FIRE_POINTS[0]).unwrap(), place(&armed, "Attractor02_righthand").unwrap());
+        let far = [0, 1, 2].map(|k| (fire[k] - hand[k]).powi(2)).iter().sum::<f32>().sqrt();
+        assert!((0.3..1.0).contains(&far), "the fire point {far} from the hand");
+        assert!(place(&armed, crate::gunfire::FIRE_POINTS[1]).is_none());
+        // (in the left hand: the left one's)
+        let left = frames(&mut chars, &[(2, 7797, 0)]);
+        assert!(place(&left, crate::gunfire::FIRE_POINTS[1]).is_some() && place(&left, crate::gunfire::FIRE_POINTS[0]).is_none());
+    }
+
+    /// `MAO_GAME`: a body's frames carry the blades of light of what it holds (`blade`). The Sword of Dusk's hilt (mesh
+    /// 247129) asks for a light sabre of a dark red, a metre and a third long, whatever the weapon; an E-Blade's mesh
+    /// (7802) glows along its blade only where its weapon is a melee energy weapon's (the Dull E-Blade, 0x1dd2f, of energy
+    /// damage; a medium shotgun is none); the energy knife's (254303) has three blades.
+    #[test]
+    fn a_held_blade_of_light_is_among_the_body_s_frames() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let template = |instance: u32| db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance }).unwrap().unwrap();
+        let energy = crate::blade::tint(&template(0x1dd2f));
+        assert_eq!(energy, Some(crate::blade::colour_of(92)));
+        assert_eq!(crate::blade::tint(&template(0x42563)), None);
+        let mut chars = Characters::new(db.clone()).unwrap();
+        let mut held = |gear: &[(u8, u32, u32)], tints: [Option<[u8; 3]>; 2]| {
+            chars.blade_tints = tints;
+            chars.parts(0, 1, 2, None, None, 0.0, 0.0, 100.0, &[], &[], gear, None, None, None, false, None, None, None).unwrap();
+            crate::blade::blades(chars.frames.get(&0).unwrap())
+        };
+        assert!(held(&[], [energy; 2]).is_empty());
+        let dusk = held(&[(1, 247129, 0)], [None; 2]);
+        assert_eq!(dusk.len(), 1);
+        assert!((dusk[0].long() - 4.0 * 85.0 / 255.0).abs() < 0.01 && dusk[0].look == crate::blade::Look { colour: [0x94, 0, 0], light: true, halo: 0 });
+        assert!(!dusk[0].left && !dusk[0].swinging);
+        // (an E-Blade: a glow of the weapon's colour over four fifths of its 0.96 m, in the hand that holds it)
+        assert!(held(&[(1, 7802, 0)], [None; 2]).is_empty());
+        let blade = held(&[(2, 7802, 0)], [None, energy]);
+        assert_eq!(blade.len(), 1);
+        assert!(blade[0].left && !blade[0].look.light && Some(blade[0].look.colour) == energy && (0.7..0.85).contains(&blade[0].long()), "{blade:?}");
+        assert_eq!(held(&[(1, 254303, 0)], [energy, None]).len(), 3);
+        // (a swing's body says so, for the arc)
+        chars.blade_tints = [None; 2];
+        chars.parts(0, 1, 2, None, None, 0.0, 0.0, 100.0, &[], &[], &[(1, 247129, 0)], None, Some((0x3c1ee, 6, Instant::now(), 0, 0xb)), Some((0x3c1ee, 6)), true, None, None, None).unwrap();
+        assert!(crate::blade::blades(chars.frames.get(&0).unwrap())[0].swinging);
+    }
+
     /// `MAO_GAME`: what may go to a wear place (`N3Msg_IsItemPossibleToWear`): a nano crystal nowhere and a rifle not in
     /// a place its placement mask lacks, both without a word; the rifle in the right hand is not refused that way.
     #[test]
@@ -10709,6 +10980,9 @@ mod door_tests {
         assert_eq!((slot, pick, class), (6, 41, 0xb));
         w.add(&attack.frame(1));
         assert_eq!(w.swings[&0x630193db].2, 18467);
+        // (drawn as another body, a polymorph's, the attacker swings with no weapon item: the body's own swing)
+        assert_eq!(w.body_swing(0x630193db).map(|s| (s.0, s.1, s.3, s.4)), Some((0, 6, 18467, 0xb)));
+        assert_eq!(w.body_swing(7), None);
         // (a captured Attack: the player 0x4bc80 attacks 0x7b017c2a; its StopFight ends it)
         w.add(&Message { kind: 0x28494070, identity: (0xc350, 0x4bc80), data: hex("000000c3507b017c2a00") }.frame(1));
         assert_eq!(w.fighting.get(&0x4bc80), Some(&0x7b017c2a));
@@ -11425,6 +11699,31 @@ mod movement_tests {
     /// `MAO_GAME`: Arete Landing's docker (template 0x44f1, the android's body) is told to hold no weapon. Attacking, it
     /// swings its `attack-push` (the template's animation for `unarmed-rswing`, 0x40a); in a fight it stands in its
     /// `idle_unarmed` after the `unarmed-start`, and plays `unarmed-stop` when the fight is over. Sent running, it runs.
+    /// A swing has the whole body, the arms too, over the fight stance and over a run: the original's movement claims
+    /// no layer (FUN_1006c370 hands `SetAnimation` its action's layer, `local_c`, which FUN_1003ca14 zeroes and
+    /// FUN_10010cc2 sets to `~mask & 3`: nothing for a walk, a run, an idle or a stance; its `local_14`, the 2, is the
+    /// range FUN_10010929 plays, `loopstart` to `loopend`). Until 2026-12-22 the movement claimed layer 2, the spine,
+    /// the arms and the head, and a swing was left the legs: no attack showed in either hand.
+    #[test]
+    fn a_swing_has_the_arms_over_the_stance() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = std::sync::Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        let mut chars = Characters::new(db).unwrap();
+        // (a sword in the right hand's place, 6; a pistol in the left's, 8)
+        for (who, weapon, slot) in [(1u32, 0x3c1ee, 6u32), (2, 0x1dadf, 8)] {
+            // (the fight under way: the stance)
+            chars.parts(who, 1, 2, None, None, 0.0, 0.0, 100.0, &[], &[], &[], None, None, Some((weapon, slot)), true, None, None, None).unwrap();
+            chars.parts(who, 1, 2, None, None, 0.0, 0.0, 100.0, &[], &[], &[], None, Some((weapon, slot, Instant::now(), 0, 0xb)), Some((weapon, slot)), true, None, None, None).unwrap();
+            let entries = &chars.stacks[&who].0.entries;
+            let swing = entries.iter().find(|e| e.priority == -2).unwrap_or_else(|| panic!("no swing in place {slot}"));
+            assert_eq!(swing.plays, 3, "the swing in place {slot} plays layers {} under {:?}", swing.plays, entries.iter().map(|e| (e.priority, e.claims)).collect::<Vec<_>>());
+            // (and over a run)
+            chars.parts(who, 1, 2, Some(mao_formats::appearance::Action::Run), None, 0.0, 5.0, 100.0, &[], &[], &[], None, Some((weapon, slot, Instant::now(), 0, 0xb)), Some((weapon, slot)), true, None, None, None).unwrap();
+            let swing = chars.stacks[&who].0.entries.iter().rev().find(|e| e.priority == -2).unwrap();
+            assert_eq!(swing.plays, 3, "the swing in place {slot} on the run");
+        }
+    }
+
     #[test]
     fn a_creature_with_no_weapon_swings_and_takes_its_stance() {
         let Some(game) = std::env::var_os("MAO_GAME") else { return };
