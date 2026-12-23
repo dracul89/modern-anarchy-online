@@ -74,6 +74,12 @@ impl Tween {
         self.shown.as_ref()
     }
 
+    /// The body the window shows now (what the last [`Tween::frame`] made, or the newest shown at once): what a shell
+    /// over the player's own character is made of (`blobshadow::Posed::shown`).
+    pub fn shown(&self) -> Option<&Model> {
+        self.shown.as_ref()
+    }
+
     /// How much of the way to the newest pose is still to go at `now`: 1 as it came, 0 once it is reached.
     pub fn left(&self, now: Instant) -> f32 {
         self.moving.as_ref().map_or(0.0, |(_, began, span)| 1.0 - (now.saturating_duration_since(*began).as_secs_f32() / span).min(1.0))

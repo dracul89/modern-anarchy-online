@@ -6200,7 +6200,22 @@ pub(crate) fn creature_preview(db: Arc<ResourceDatabase>, template: u32, out: &s
     }
     let swap =[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
     let model = Model { instances: (0..parts.len()).map(|i| (i, swap)).collect(), parts, water: None, lod_groups: Vec::new() };
-    crate::viewer::headless(&model, &crate::Textures::new(db), out)
+    // (at the origin facing the server's +z: the body's frames are the server's; `MAO_AURA`'s rings lie in them, unless
+    // `MAO_AURA_STANDING` asks for a player's standing figures, the picture of the fault of 2026-12-22)
+    let frames = chars.frames.get(&0).cloned().unwrap_or_default();
+    // (`MAO_CREATURE_PARTS`: the posed body's box and its attractors' frames too, Y up)
+    if std::env::var_os("MAO_CREATURE_PARTS").is_some() {
+        let (lo, hi) = model.parts.iter().flat_map(|p| p.vertices.iter().map(|v| { let (m, q) = (&p.world, v.position); [0, 1, 2].map(|k| q[0] * m[k] + q[1] * m[4 + k] + q[2] * m[8 + k] + m[12 + k]) })).fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|k| lo[k].min(p[k])), [0, 1, 2].map(|k| hi[k].max(p[k]))));
+        eprintln!("  posed body from {lo:.2?} to {hi:.2?}");
+        for (name, m) in frames.iter().filter(|(n, _)| !n.starts_with("Attractor")) {
+            eprintln!("  bone {name:?} at {:.2} {:.2} {:.2}", m[12], m[13], m[14]);
+        }
+        for (name, m) in frames.iter().filter(|(n, _)| n.starts_with("Attractor")) {
+            eprintln!("  {name} at {:.2} {:.2} {:.2}, axes {:.2?} {:.2?} {:.2?}", m[12], m[13], m[14], &m[0..3], &m[4..7], &m[8..11]);
+        }
+    }
+    crate::viewer::PREVIEW_CREATURE.store(std::env::var_os("MAO_AURA_STANDING").is_none(), std::sync::atomic::Ordering::Relaxed);
+    crate::viewer::headless_on(&model, &crate::Textures::new(db), out, None, &frames, false)
 }
 
 /// `ride <game> <breed> <sex> <nano> <out.png>`: a character on the vehicle body its vehicle program gives it, as the world draws
@@ -6270,10 +6285,11 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
     // (which parts are which character's, for the effects that tint a body: `Update::character_parts`)
     let mut ranges = Vec::new();
     // (the body's attractors go with the caster in the server's frame for the effects on them; a body out of the view has no
-    // parts, and is the size it was when it was last in it)
-    fn push_character(model: &mut Model, casters: &mut Vec<crate::blobshadow::Caster>, ranges: &mut Vec<(u32, std::ops::Range<usize>)>, chars: &mut Characters, id: u32, drawn: Drawn, parts: Vec<mao_formats::model::Part>, place: mao_formats::model::Matrix, own: bool) {
+    // parts, and is the size it was when it was last in it; `creature`: the body is an NPC template's, not a player's own)
+    fn push_character(model: &mut Model, casters: &mut Vec<crate::blobshadow::Caster>, ranges: &mut Vec<(u32, std::ops::Range<usize>)>, chars: &mut Characters, id: u32, drawn: Drawn, parts: Vec<mao_formats::model::Part>, place: mao_formats::model::Matrix, own: bool, creature: bool) {
         let mut caster = crate::blobshadow::Caster::new(&parts, &place, own, chars.cat_parts.get(&id).copied().unwrap_or(parts.len()));
         caster.id = id;
+        caster.creature = creature;
         let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
         caster.attractors = chars.frames.get(&id).map_or(Vec::new(), |f| f.iter().map(|(name, m)| (name.clone(), model::multiply(&model::multiply(m, &place), &swap))).collect());
         if chars.unseen {
@@ -6306,7 +6322,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
         if let Some(parts) = chars.creature_parts(id, template, mao_formats::appearance::Action::Idle, 0.0, 1.0, &look.textures, &look.clothes, None, Some(REMAINS_DEATH), None, &[]) {
             let k = look.scale as f32 / 100.0;
             let place = model::multiply(&[k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, 1.0], &model::multiply(&model::trs_matrix(*position, look.rotation, [1.0; 3]), &swap));
-            push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, false);
+            push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, false, false);
         }
     }
     // (the tower sites whose tower is not here: the site's mesh by its animation record, standing in the record's idle
@@ -6366,7 +6382,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
                     }
                     None => place,
                 };
-                push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, id == world.own);
+                push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, id == world.own, true);
                 continue;
             }
         }
@@ -6406,7 +6422,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
                     Some((_, scale)) => model::multiply(&craft_scale(scale), &place),
                     None => place,
                 };
-                push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, id == world.own);
+                push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, id == world.own, true);
                 continue;
             }
         }
@@ -6482,7 +6498,7 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             let drawn = (vehicle.unwrap_or(0), scale.to_bits());
             chars.looked_at(id, drawn, position, view);
             if let Some(parts) = chars.parts(id, info.breed, info.sex, action, jumped, (id % 997) as f32 * 3.0, speed, scale, &info.textures, &info.clothes, &gear, social, swing, weapon, fighting, world.held_action(id), deform, vehicle) {
-                push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, id == world.own);
+                push_character(&mut model, &mut casters, &mut ranges, chars, id, drawn, parts, place, id == world.own, false);
                 continue;
             }
         }

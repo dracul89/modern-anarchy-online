@@ -45,6 +45,10 @@ pub struct Caster {
     /// The body's attractors by name and their frames on the posed body, row-vector matrices in the server's frame (Y up), for
     /// the effects attached to them (`effects::Locator::attractor`).
     pub attractors: Vec<(String, Matrix)>,
+    /// The body is a creature's (an NPC template's mesh: a creature, a pet, what a polymorph, a craft or a mech turns a
+    /// character into), not a player's own: the buff rings go by its own bones and attractors (`effects::ring_frame`) and round the body
+    /// where it has none of their names (`effects::BodyFit`).
+    pub creature: bool,
     /// The box the posed vertices of the CAT mesh fill in the mesh's own axes, and what places that in the world: what the
     /// mouse meets (`picking::Shape::Body`). The original's line test is the CAT mesh's own (`VisualCATMesh_t::
     /// IsLineIntersecting`, randy31's skinned bounds of the body alone): the head, a helmet, shoulder pads, a backpack and
@@ -133,6 +137,8 @@ pub struct Posed {
     /// Moved on since it was posed.
     by: [f32; 3],
     made: Arc<OnceLock<Surface>>,
+    /// The CAT mesh's pieces alone as one surface, made when first asked for ([`Posed::skin_surface`]).
+    made_skin: Arc<OnceLock<Surface>>,
 }
 
 impl Posed {
@@ -158,7 +164,42 @@ impl Posed {
 
     /// The same meshes moved on.
     pub fn shifted(&self, by: [f32; 3]) -> Posed {
-        Posed { pieces: self.pieces.clone(), skin: self.skin, by: [self.by[0] + by[0], self.by[1] + by[1], self.by[2] + by[2]], made: Default::default() }
+        Posed { pieces: self.pieces.clone(), skin: self.skin, by: [self.by[0] + by[0], self.by[1] + by[1], self.by[2] + by[2]], made: Default::default(), made_skin: Default::default() }
+    }
+
+    /// A body as the window shows it: `model`'s placed parts (one piece a placement, in their order), each moved on by
+    /// `moved` (a row-vector matrix in the world, Z up), the first `skin` of them its CAT mesh's. The player's own body
+    /// is drawn on its way from one of the network's poses to the next, turned and moved on since the last update
+    /// (`owntween`, `Scene::move_follow_turned`): a shell over it is made of this, and not of the newest pose where
+    /// the update left it (see [`shown_move`]).
+    pub fn shown(model: &mao_formats::model::Model, skin: usize, moved: &Matrix) -> Posed {
+        let pieces = model
+            .instances
+            .iter()
+            .filter_map(|(index, place)| model.parts.get(*index).map(|part| Piece { vertices: part.vertices.clone(), indices: part.indices.clone(), place: multiply(&multiply(&part.world, place), moved) }))
+            .collect();
+        Posed::new(pieces, skin)
+    }
+
+    /// How many pieces there are.
+    pub fn len(&self) -> usize {
+        self.pieces.len()
+    }
+
+    /// How many of the pieces are the CAT mesh's.
+    pub fn skin_len(&self) -> usize {
+        self.skin.min(self.pieces.len())
+    }
+
+    /// The scale the CAT mesh is drawn at: the length its first piece's frame gives a unit along x (1 with no piece).
+    /// The original's shell is made in the mesh's own measure and scaled by the renderer's scale (`GfxVisualShield2`,
+    /// FUN_1001dc74: `RCATMesh_t` +0x78): a creature drawn at three times its template's size has its shell three
+    /// times as far off its skin.
+    pub fn scale(&self) -> f32 {
+        let Some(piece) = self.pieces.first() else { return 1.0 };
+        let m = &piece.place;
+        let length = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt();
+        if length.is_finite() && length > 1.0e-6 { length } else { 1.0 }
     }
 
     /// Whether the copy has been made.
@@ -168,21 +209,41 @@ impl Posed {
     }
 
     pub fn surface(&self) -> &Surface {
-        self.made.get_or_init(|| {
-            let mut surface = Surface::default();
-            for piece in self.pieces.iter() {
-                let turn = turning(&piece.place);
-                let first = surface.positions.len() as u32;
-                for v in &piece.vertices {
-                    surface.positions.push(self.at(piece, v.position));
-                    surface.normals.push(unit_normal(&turn, v.normal));
-                    surface.uvs.push(v.uv);
-                }
-                surface.indices.extend(piece.indices.iter().map(|&i| first + i as u32));
-            }
-            surface
-        })
+        self.made.get_or_init(|| self.gathered(&self.pieces))
     }
+
+    /// The CAT mesh alone as one surface: what a shell is drawn over. The original's shields are a callback of the
+    /// target's CAT mesh renderer (Gamecode FUN_10111877: `n3VisualDynel_t::GetCatMesh`, then `GfxVisualShield2` on its
+    /// `RCATMesh_t`; `RegisterVertexCallback`): the head, a helmet, shoulder pads, a backpack and what the hands hold
+    /// are meshes of their own and get no shell, and the 1000 vertices past which flag 0x40000 draws none are the CAT
+    /// mesh's.
+    pub fn skin_surface(&self) -> &Surface {
+        self.made_skin.get_or_init(|| self.gathered(self.skin()))
+    }
+
+    fn gathered(&self, pieces: &[Piece]) -> Surface {
+        let mut surface = Surface::default();
+        for piece in pieces {
+            let turn = turning(&piece.place);
+            let first = surface.positions.len() as u32;
+            for v in &piece.vertices {
+                surface.positions.push(self.at(piece, v.position));
+                surface.normals.push(unit_normal(&turn, v.normal));
+                surface.uvs.push(v.uv);
+            }
+            surface.indices.extend(piece.indices.iter().map(|&i| first + i as u32));
+        }
+        surface
+    }
+}
+
+/// What moves the player's own body from where an update left it to where the window shows it, as a row-vector matrix
+/// in the world (Z up): turned by `angle` radians about the vertical through `pivot` (positive turns +x towards +y),
+/// then moved by `delta`, as `mao_render::Scene::move_follow_turned` moves its parts.
+pub fn shown_move(delta: [f32; 3], pivot: [f32; 3], angle: f32) -> Matrix {
+    let (s, c) = angle.sin_cos();
+    let turned = [pivot[0] * c - pivot[1] * s, pivot[0] * s + pivot[1] * c];
+    [c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, pivot[0] - turned[0] + delta[0], pivot[1] - turned[1] + delta[1], delta[2], 1.0]
 }
 
 /// A matrix without its translation.
@@ -235,7 +296,7 @@ impl Caster {
         let translation = transform(place, [0.0; 3]);
         let size = Size::of(&points, translation);
         let body = if lo[0] <= hi[0] { Body { place: *place, lo, hi } } else { Body { place: *place, ..Body::default() } };
-        Caster { translation, points, normals, surface: Posed::new(pieces, boxed), own, id: 0, size, attractors: Vec::new(), body }
+        Caster { translation, points, normals, surface: Posed::new(pieces, boxed), own, id: 0, size, attractors: Vec::new(), creature: false, body }
     }
 
     pub fn shifted(&self, by: [f32; 3]) -> Caster {
@@ -252,7 +313,7 @@ impl Caster {
             .collect();
         let mut body = self.body;
         (body.place[12], body.place[13], body.place[14]) = (body.place[12] + by[0], body.place[13] + by[1], body.place[14] + by[2]);
-        Caster { translation: add(&self.translation), points: self.points.iter().map(add).collect(), normals: self.normals.clone(), surface: self.surface.shifted(by), own: self.own, id: self.id, size: self.size, attractors, body }
+        Caster { translation: add(&self.translation), points: self.points.iter().map(add).collect(), normals: self.normals.clone(), surface: self.surface.shifted(by), own: self.own, id: self.id, size: self.size, attractors, creature: self.creature, body }
     }
 }
 
@@ -418,6 +479,61 @@ mod tests {
         }
     }
 
+    /// A shell goes over the CAT mesh alone, as the original's shields are its renderer's callback: the head and the
+    /// weapon hung on the body are not in the surface a shell is made of, and do not count towards its vertices.
+    #[test]
+    fn a_shells_surface_is_the_bodys_alone() {
+        let vertex = |position: [f32; 3]| mao_formats::model::Vertex { position, normal: [0.0, 1.0, 0.0], ..Default::default() };
+        let part = |name: &str, a: [f32; 3], b: [f32; 3]| Part { name: name.into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex(a), vertex(b), vertex(b)].into(), indices: vec![0, 1, 2].into(), material: Default::default() };
+        let parts = [part("body", [-0.4, 0.0, -0.2], [0.4, 1.5, 0.2]), part("head", [-0.15, 1.5, -0.15], [0.15, 1.85, 0.15]), part("rifle", [0.3, 1.0, 0.0], [0.4, 1.1, 1.2])];
+        let caster = Caster::new(&parts, &mao_formats::model::IDENTITY, true, 1);
+        assert_eq!((caster.surface.len(), caster.surface.skin_len()), (3, 1));
+        assert_eq!(caster.surface.surface().positions.len(), 9);
+        let skin = caster.surface.skin_surface();
+        assert_eq!((skin.positions.len(), skin.indices.clone()), (3, vec![0, 1, 2]));
+        assert_eq!(skin.positions[1], [0.4, 1.5, 0.2]);
+        // (moved on with the body)
+        assert_eq!(caster.surface.shifted([1.0, 0.0, 0.0]).skin_surface().positions[1], [1.4, 1.5, 0.2]);
+        // (a body whose CAT mesh is not known apart: all of it)
+        assert_eq!(Caster::new(&parts, &mao_formats::model::IDENTITY, true, 0).surface.skin_surface().positions.len(), 9);
+    }
+
+    /// The scale a body is drawn at is read off its frame: a creature at three times its template's size.
+    #[test]
+    fn a_bodys_scale_is_its_frames() {
+        let vertex = |position: [f32; 3]| mao_formats::model::Vertex { position, ..Default::default() };
+        let part = Part { name: "body".into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex([1.0, 0.0, 0.0])].into(), indices: Vec::new().into(), material: Default::default() };
+        // (three times the size, turned a quarter, stood at (10, 20, 5))
+        let place: Matrix = [0.0, 3.0, 0.0, 0.0, -3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 10.0, 20.0, 5.0, 1.0];
+        assert!((Caster::new(std::slice::from_ref(&part), &place, false, 1).surface.scale() - 3.0).abs() < 1e-6);
+        assert_eq!(Caster::new(&[part], &mao_formats::model::IDENTITY, false, 1).surface.scale(), 1.0);
+        assert_eq!(Posed::default().scale(), 1.0);
+    }
+
+    /// The player's own body as the window shows it: the shown model's placed parts, turned about the feet and moved
+    /// on as the renderer moves the drawn parts between updates (`Scene::move_follow_turned`).
+    #[test]
+    fn the_shown_body_is_turned_and_moved_as_it_is_drawn() {
+        // (a quarter turn about (10, 20) takes the point a unit along x from it to a unit along y; then the move)
+        let moved = shown_move([0.5, 0.25, 0.125], [10.0, 20.0, 7.0], std::f32::consts::FRAC_PI_2);
+        let p = transform(&moved, [11.0, 20.0, 3.0]);
+        assert!((p[0] - 10.5).abs() < 1e-5 && (p[1] - 21.25).abs() < 1e-5 && (p[2] - 3.125).abs() < 1e-5, "{p:?}");
+        // (no turn: the move alone)
+        assert_eq!(transform(&shown_move([1.0, 2.0, 3.0], [10.0, 20.0, 7.0], 0.0), [4.0, 5.0, 6.0]), [5.0, 7.0, 9.0]);
+        let vertex = |position: [f32; 3]| mao_formats::model::Vertex { position, normal: [1.0, 0.0, 0.0], ..Default::default() };
+        let part = |at: [f32; 3]| Part { name: "p".into(), world: mao_formats::model::IDENTITY, vertices: vec![vertex(at)].into(), indices: Vec::new().into(), material: Default::default() };
+        // (stood at (10, 20, 0))
+        let place: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0, 20.0, 0.0, 1.0];
+        let model = mao_formats::model::Model { parts: vec![part([1.0, 0.0, 3.0]), part([0.0, 0.0, 1.8])], instances: vec![(0, place), (1, place)], ..Default::default() };
+        let shown = Posed::shown(&model, 1, &moved);
+        assert_eq!((shown.len(), shown.skin_len()), (2, 1));
+        let skin = shown.skin_surface();
+        assert_eq!(skin.positions.len(), 1);
+        assert!((skin.positions[0][0] - 10.5).abs() < 1e-5 && (skin.positions[0][1] - 21.25).abs() < 1e-5 && (skin.positions[0][2] - 3.125).abs() < 1e-5, "{:?}", skin.positions[0]);
+        // (and the normals turn with it)
+        assert!(skin.normals[0][0].abs() < 1e-5 && (skin.normals[0][1] - 1.0).abs() < 1e-5, "{:?}", skin.normals[0]);
+    }
+
     /// The surface says which of its triangles are the body's own and which each mesh's hung on it, for the mouse.
     #[test]
     fn the_surface_keeps_the_body_and_what_hangs_on_it_apart() {
@@ -476,7 +592,7 @@ mod tests {
                 points.push([10.0 + x, 20.0 + y, 5.0 + z]);
             }
         }
-        Caster { translation: [10.0, 20.0, 5.0], points, normals: Vec::new(), surface: Default::default(), own: false, id: 0, size: Size::default(), attractors: Vec::new(), body: Body::default() }
+        Caster { translation: [10.0, 20.0, 5.0], points, normals: Vec::new(), surface: Default::default(), own: false, id: 0, size: Size::default(), attractors: Vec::new(), creature: false, body: Body::default() }
     }
 
     #[test]
