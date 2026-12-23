@@ -4,7 +4,10 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.32 (2026-12-23)
+
+Guns fire, blades of light glow and every special attack has its own name, move and look; attacks are swung with the
+arms; camp bosses stand at their full size with their effects; and a storm intensity slider.
 
 ### Creatures
 
