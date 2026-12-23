@@ -11269,3 +11269,29 @@ left through FUN_1004507e alone: for a character whose vehicle is in mode 6 it a
   server locking the Concealment skill for ten seconds. Not ported here.
 - **Leaving certain movement states** (FUN_1006edbe, the third entry of nine of the vehicle's state classes, called
   by FUN_100708b9). Not ported here.
+
+## A title-row tab moves its window (2026-12-22)
+
+From the user's report: on a character whose bags are all full, the bag windows could not be moved. A window moves
+only by the border's move strip (`WndBorder::HitTest`, GUI.dll 0x101596b7, item 1), and until now the strip here
+began past the last tab of the title row, since the tabs took their own presses. A bag window is held to whole
+cells (`gridfit.rs`); with three columns it is 196 wide, the bag's name is its tab, and what was left of the strip
+beside a long name was a few points wide and nine high.
+
+- **The original.** A `Tab` (constructor FUN_1014694d, vtable 0x101c7c54) picks itself on a press
+  (FUN_10146d91: the signal at +0x1a8) and, for any button but the second, hands the press on with
+  `View::MouseDown` (0x1014ca5d), which gives it to the parent view, and so up to the window's border. The second
+  button it keeps for carrying the tab (+0x1d5, +0x1d8; released inside, FUN_10146ef3 emits +0x1ac).
+  `WndBorder::MouseDown` (0x101598d8) asks `HitTest` for the point and begins the window's move where it finds the
+  move strip, whether a tab lies over it or not. So a first-button press on a tab both picks the tab and moves the
+  window while the button is held.
+- **Here.** A tab laid in the title row (`chrome.rs` `tab_view_in`) senses a drag as well as a click. A drag by the
+  first button that began between the strip's heights (`tab_moves_window`; the heights are told to the tabs in the
+  title room, `TitleRoom::strip`) moves the window by the drag's steps (`drag_step`), added to the area's place
+  before the window is next shown, as the strip's own drag is. Whether the drag moves the window is judged once,
+  as it begins: the strip goes with the window after that, the press's point does not. A press without a drag
+  picks the tab as before, and the second button carries it as before. A press on a tab above or under the
+  strip's heights picks the tab and moves nothing, as the original's hit test has it.
+- **Tried** in the offscreen preview of a 196-wide bag window (`MAO_UI_PREVIEW=loot`, `MAO_FIT_START=196x453`,
+  `MAO_DRAG`): a drag from the tab moves the window as far as the same drag from the strip beside it; a click on
+  the tab moves nothing; a drag begun above or under the strip's heights moves nothing.

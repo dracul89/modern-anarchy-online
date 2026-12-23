@@ -688,6 +688,14 @@ pub fn window<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str
         *at += ctx.input(|i| i.pointer.delta());
         ctx.memory_mut(|m| m.areas_mut().set_state(egui::LayerId::new(egui::Order::Middle, id), state));
     }
+    // (and by a tab of its title row dragged over that strip, as the last frame's tabs told)
+    if let Some(by) = ctx.data_mut(|d| d.remove_temp::<egui::Vec2>(id.with("tab-move")))
+        && let Some(mut state) = egui::AreaState::load(ctx, id)
+        && let Some(at) = state.pivot_pos.as_mut()
+    {
+        *at += by;
+        ctx.memory_mut(|m| m.areas_mut().set_state(egui::LayerId::new(egui::Order::Middle, id), state));
+    }
     let shown = build(egui::Window::new(title.as_str()).title_bar(false).collapsible(false).frame(frame)).id(id).show(ctx, |ui| {
         // (the window's fade over its frame and all it holds: `UpdateFadeLevel` multiplies the view's alpha)
         ui.multiply_opacity(level);
@@ -700,9 +708,18 @@ pub fn window<R>(ctx: &egui::Context, palette: &Palette, name: &str, title: &str
         let buttons = 2.0 + HELP_PAGES.iter().any(|h| h.0 == name) as u8 as f32;
         let content = ui.max_rect();
         let lead = frame_icon(&skin, &name).map_or(2.0, |icon| icon.size.x + 1.0);
-        let before = TITLE_ROOM.with(|r| r.replace(Some(TitleRoom { left: content.left() + lead, right: content.right() - 1.0 - 17.0 * buttons, content_left: content.left(), content_top: content.top(), tabs_right: 0.0, used: false })));
+        // (the move strip's heights, as it is laid under the buttons below: from a point under the top border down to 18)
+        let window_top = content.top() - TOP as f32;
+        let strip = (window_top + skin.get("GFX_GUI_WINDOW3_BORDER_TOP").map_or(0.0, |top| top.size.y) + 1.0, window_top + 18.0);
+        let before = TITLE_ROOM.with(|r| r.replace(Some(TitleRoom { left: content.left() + lead, right: content.right() - 1.0 - 17.0 * buttons, content_left: content.left(), content_top: content.top(), tabs_right: 0.0, used: false, strip, moved: egui::Vec2::ZERO })));
         let result = add(ui);
-        let title_tabs = TITLE_ROOM.with(|r| r.replace(before)).filter(|r| r.used).map(|r| r.tabs_right);
+        let titled = TITLE_ROOM.with(|r| r.replace(before)).filter(|r| r.used);
+        let title_tabs = titled.map(|r| r.tabs_right);
+        // (a tab dragged by the first button moved the window, [`tab_view_in`]: its place is the area's, set before the
+        // window is next shown)
+        if let Some(by) = titled.map(|r| r.moved).filter(|by| *by != egui::Vec2::ZERO) {
+            ctx.data_mut(|d| d.insert_temp(id.with("tab-move"), by));
+        }
         // (the size kept: the room the window gives its content, and the frame)
         if sizable.get() {
             crate::layout::note_size(&win, room + egui::vec2((LEFT + RIGHT) as f32, (TOP + BOTTOM) as f32));
@@ -1300,6 +1317,27 @@ struct TitleRoom {
     /// Where the last tab drawn in the row ends.
     tabs_right: f32,
     used: bool,
+    /// The heights of the border's move strip ([`window`]): a tab pressed between them moves the window too.
+    strip: (f32, f32),
+    /// How far the tabs dragged by the first button moved the window this frame.
+    moved: egui::Vec2,
+}
+
+/// Whether a press at height `y` on a tab of the title row also moves the window, whose move strip is between the
+/// heights `strip`. The original's `Tab` picks itself on a press and hands a press of any button but the second on
+/// (FUN_10146d91: the signal at +0x1a8, then `View::MouseDown` 0x1014ca5d, which gives the press to the parent view,
+/// and so up to the border); `WndBorder::MouseDown` (0x101598d8) begins the window's move where its `HitTest`
+/// (0x101596b7) finds the point in the strip (item 1), wherever in the border's width, a tab over it or not.
+fn tab_moves_window(y: f32, strip: (f32, f32)) -> bool {
+    y >= strip.0 && y <= strip.1
+}
+
+/// How far a drag that has gone `total` from its press moves the window this frame, `done` of it made before: what
+/// is new of it (a tab's drag is known as one only some points from the press, and nothing of it is lost).
+fn drag_step(total: egui::Vec2, done: &mut egui::Vec2) -> egui::Vec2 {
+    let step = total - *done;
+    *done = total;
+    step
 }
 
 thread_local! {
@@ -1373,11 +1411,27 @@ fn tab_view_in<R>(ui: &mut egui::Ui, palette: &Palette, names: &[&str], selected
     for i in order {
         let (x, w) = places[i];
         let rect = egui::Rect::from_min_size(egui::pos2(strip.left() + x, strip.top()), egui::vec2(w, height));
-        let response = ui.interact(rect, ui.scope_id().with(("tab", i)), egui::Sense::click());
+        // (a tab in the title row is dragged too: it lies over the border's move strip)
+        let response = ui.interact(rect, ui.scope_id().with(("tab", i)), if in_title.is_some() { egui::Sense::click_and_drag() } else { egui::Sense::click() });
         // (opens when pressed, as the original's; egui may not count the tab hovered on the press's own frame, so a click
         // opens it too)
         if response.clicked() || response.is_pointer_button_down_on() || (response.hovered() && ui.input(|inp| inp.pointer.primary_pressed())) {
             *selected = i;
+        }
+        // (pressed over the move strip with the first button and dragged, it moves the window: [`tab_moves_window`],
+        // judged once as the drag begins, since the strip then goes with the window and the press's point does not)
+        if let Some(t) = in_title {
+            let key = response.id.with("moved");
+            if response.dragged_by(egui::PointerButton::Primary) {
+                let (moves, mut done) = ui.data(|d| d.get_temp::<(bool, egui::Vec2)>(key)).unwrap_or_else(|| (ui.input(|inp| inp.pointer.press_origin()).is_some_and(|p| tab_moves_window(p.y, t.strip)), egui::Vec2::ZERO));
+                if moves {
+                    let step = drag_step(response.total_drag_delta().unwrap_or_default(), &mut done);
+                    TITLE_ROOM.with(|r| r.set(r.get().map(|room| TitleRoom { moved: room.moved + step, ..room })));
+                }
+                ui.data_mut(|d| d.insert_temp(key, (moves, done)));
+            } else if !response.dragged() {
+                ui.data_mut(|d| d.remove_temp::<(bool, egui::Vec2)>(key));
+            }
         }
         if response.secondary_clicked() {
             hits.right_released = Some(i);
@@ -1426,6 +1480,21 @@ fn tab_view_in<R>(ui: &mut egui::Ui, palette: &Palette, names: &[&str], selected
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tab of the title row moves its window when pressed over the border's move strip (the original hands the
+    /// press on to the border: [`tab_moves_window`]), not under it; and a drag's steps add up to the whole of it,
+    /// the points before it was known as a drag among them.
+    #[test]
+    fn a_title_tab_pressed_over_the_strip_moves_the_window() {
+        let strip = (105.0, 118.0);
+        assert!(tab_moves_window(105.0, strip) && tab_moves_window(112.0, strip) && tab_moves_window(118.0, strip));
+        assert!(!tab_moves_window(104.0, strip) && !tab_moves_window(119.0, strip) && !tab_moves_window(123.0, strip));
+        let mut done = egui::Vec2::ZERO;
+        assert_eq!(drag_step(egui::vec2(7.0, 2.0), &mut done), egui::vec2(7.0, 2.0));
+        assert_eq!(drag_step(egui::vec2(10.0, -1.0), &mut done), egui::vec2(3.0, -3.0));
+        assert_eq!(drag_step(egui::vec2(10.0, -1.0), &mut done), egui::Vec2::ZERO);
+        assert_eq!(done, egui::vec2(10.0, -1.0));
+    }
 
     /// Closed tabs keep the original's black text on the game's own white tab pictures under any theme colour, and get
     /// light grey on the dark teal tabs of AOU CYT and Slim and on Translucent's half-clear ones (their means measured
