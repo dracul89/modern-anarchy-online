@@ -2351,3 +2351,12 @@ Checked offline only: the pass on the graphics card against its matrix (a test),
 - [ ] Walk or zone into a crowded place: no stutter as characters appear; each appears whole, a moment after its name at most
 - [ ] Someone in view changes clothes or weapon: they stay in sight while it changes
 - [ ] Leave a crowd and come back: everyone is there at once
+
+## A title-row tab moves its window (2026-12-22)
+
+- [ ] **1** A full bag (three columns wide) with a long name: press on its name in the title row and drag: the window follows the mouse
+- [ ] **1** Click a bag's name without dragging: nothing moves
+- [ ] **2** A window with several tabs in its title row (chat, inventory with a docked bag): a drag on a tab that is not shown picks it and moves the window; a click only picks it
+- [ ] **2** The right button on a tab still carries the tab out to dock it elsewhere
+- [ ] **2** The moved window keeps its place after closing and opening it, and after logging in again
+- [ ] **3** A tab view inside a window (the option window's pages): its tabs do not move the window

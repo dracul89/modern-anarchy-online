@@ -57,6 +57,10 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ### Fixes
 
+- A window can be moved by the tabs in its title row, as in the original: press on the tab and drag. Until now only
+  the strip to the right of the tabs moved a window, and a full bag's window, three slots wide with the bag's name
+  as its tab, had almost no strip left: such bags stayed where they opened. A click on a tab still only picks it,
+  and the right button still carries the tab away.
 - The options window no longer shows an "AOReloaded" page. Where the game's folder has the AOReloaded mod for the
   original client, the mod adds a page of its own settings to the game's options file; those settings are the
   mod's and do nothing here, so the page and its entries in the search bar are left out. The game's file is not
