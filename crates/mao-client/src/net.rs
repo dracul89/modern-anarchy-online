@@ -581,6 +581,16 @@ struct World {
     gun_fired: Vec<crate::gunfire::Fired>,
     /// The melee energy weapons' hits at their attacks' notes (`blade`), for the viewer.
     blade_struck: Vec<crate::blade::Struck>,
+    /// The melee specials' blows where they are heard, and Dimach's lights as its swing starts (the one who swings
+    /// and a number of its own), for the viewer (`specials`).
+    special_struck: Vec<crate::specials::Struck>,
+    special_charged: Vec<(u32, u32)>,
+    /// The melee specials told whose blows are yet to be shown, by the one who made them: the special, the weapon's
+    /// place, the target, the damage, when it was told, and how many of its blows were shown.
+    special_blows: BTreeMap<u32, (crate::specials::Special, u32, u32, i64, Instant, u8)>,
+    /// Which round of its swing a character's next attack note is: the swing it counts in (when it began) and the
+    /// rounds so far.
+    swing_rounds: BTreeMap<u32, (Instant, u8)>,
     /// The effect scripts' visuals this frame (the sky), for the viewer.
     sky_frame: Option<crate::fxs::visuals::Frame>,
     /// Each character's last attack (`AttackInfo`, `MissedAttackInfo`, `SpecialAttackInfo`): the weapon's place, when, a number
@@ -609,6 +619,9 @@ struct World {
     timer_rand: crate::audio::Rand,
     /// The characters the server put in the sneak mode (`CharacterAction` 0xa2: movement 0x1c), until another movement mode.
     sneaking: std::collections::BTreeSet<u32>,
+    /// The server told one's own sneaking character to leave the sneak mode (`leave_sneak`): the play loop sends the
+    /// movement that leaves it (0x24), as the original's vehicle does.
+    sneak_left: bool,
     /// The specials the server timed (skill stat, seconds; 0 = ready again), not yet given to the hotbars.
     special_events: Vec<(u32, f32)>,
     /// The skills the server has locked (`SpecialUsed`, Gamecode FUN_10064fb4's list): until when, by the stat. A locked
@@ -2599,6 +2612,16 @@ impl World {
         }
     }
 
+    /// FUN_1004507e: a character in the sneak mode (6) is given the movement that leaves it (0x24, the vehicle's
+    /// transition FUN_1006e4ca); one in another mode is left alone. One's own vehicle tells the server of the movement:
+    /// the play loop sends it (`sneak_left`), as the 16:55 capture has the original send it from this same function
+    /// when an item is used while sneaking.
+    fn leave_sneak(&mut self, id: u32) {
+        if self.sneaking.remove(&id) && id == self.own {
+            self.sneak_left = true;
+        }
+    }
+
     /// FUN_100450c0, on each player character's game tick (FUN_1005b55d, not for an NPC; here each pass): one in fly mode
     /// with a class-5 tower site among the four sites nearest it within 40 m leaves fly mode (FUN_10045020). One's own is
     /// taken at `own_at`, the game loop's place.
@@ -2621,6 +2644,54 @@ impl World {
     /// One's own character cannot move: a stun took both of its state flags 2 and 4 (`N3Msg_MouseMovement`, FUN_1006bd94).
     fn own_stunned(&self) -> bool {
         self.state_flags.get(&self.own).is_some_and(|f| !f.can_move())
+    }
+
+    /// The item a swing of this class is made with in place of the weapon: Brawl's and Dimach's own (Gamecode
+    /// FUN_1003c7a6 takes the special's item by FUN_10068c19 and plays its animation, `specials`). One's own character's
+    /// as the server listed it (`SpecialAttackWeapon`), anyone else's the item every character has for it; none for
+    /// any other swing.
+    fn swing_item(&self, id: u32, class: u32) -> Option<u32> {
+        let (stat, every) = crate::specials::Special::of_class(class)?.own_item()?;
+        Some(self.special_items.get(&stat).copied().filter(|_| id == self.own).unwrap_or(every))
+    }
+
+    /// Which round of its swing this attack note of a character's is, counted from 0: a burst's animation has a note
+    /// for each of its rounds. `began` is when the swing began.
+    fn swing_round(&mut self, id: u32, began: Instant) -> u8 {
+        let e = self.swing_rounds.entry(id).or_insert((began, 0));
+        if e.0 != began {
+            *e = (began, 0);
+        }
+        let round = e.1;
+        e.1 = e.1.saturating_add(1);
+        round
+    }
+
+    /// The blow of the melee special told of a character, to be shown now (an attack note of its swing came): the
+    /// special, the weapon's place, the target and the damage; none when it has shown all its blows.
+    fn special_blow(&mut self, id: u32) -> Option<(crate::specials::Special, u32, u32, i64)> {
+        let e = self.special_blows.get_mut(&id)?;
+        if e.5 >= e.0.strikes() {
+            return None;
+        }
+        e.5 += 1;
+        Some((e.0, e.1, e.2, e.3))
+    }
+
+    /// The melee specials whose swing brought no attack note in time (`specials::LATEST`; Dimach's blow lands a second
+    /// and a half into its swing: [`specials::LATEST_DIMACH`]): their blows are shown now, as [`special_blow`] gives
+    /// them, each with the one who made it. The two-handed weapons' Sneak Attack (`blade2h-downcut`) has no note at
+    /// all. The ones told three seconds ago are forgotten.
+    fn late_special_blows(&mut self) -> Vec<(u32, crate::specials::Special, u32, u32, i64)> {
+        let late: Vec<u32> = self
+            .special_blows
+            .iter()
+            .filter(|(_, e)| e.5 == 0 && e.4.elapsed().as_secs_f32() >= if e.0 == crate::specials::Special::Dimach { crate::specials::LATEST_DIMACH } else { crate::specials::LATEST })
+            .map(|(id, _)| *id)
+            .collect();
+        let out = late.into_iter().filter_map(|id| self.special_blow(id).map(|(special, slot, target, amount)| (id, special, slot, target, amount))).collect();
+        self.special_blows.retain(|_, e| e.4.elapsed().as_secs_f32() < 3.0);
+        out
     }
 
     /// The weapon template a character holds in a place: the server's `WeaponItemFullUpdate`, or the client's own inventory.
@@ -6412,6 +6483,10 @@ pub(crate) fn gunshot_preview(db: Arc<ResourceDatabase>, breed: u8, sex: u8, wea
     };
     let tint = db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: weapon }).ok().flatten().and_then(|d| crate::blade::tint(&d));
     let until: Option<f32> = std::env::var("MAO_BLADE_SWING").ok().and_then(|t| t.parse().ok());
+    // (`MAO_SPECIAL=<a special's stat>`: the swing is that special's, of its class and, for Brawl and Dimach, with
+    // their own item: `specials`)
+    let class = std::env::var("MAO_SPECIAL").ok().and_then(|s| s.trim().parse().ok()).and_then(mao_formats::item::special_class).map_or(0xb, |c| c.0);
+    let swing_with = crate::specials::Special::of_class(class).and_then(|s| s.own_item()).map_or(weapon, |item| item.1);
     let pick: u32 = std::env::var("MAO_BLADE_PICK").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
     // (`MAO_GUNSHOT_WARM=<seconds>`: the body stands in its fight stance that long first, the weapon drawn, as in a fight
     // under way; without it the attack begins with the weapon's draw)
@@ -6436,7 +6511,7 @@ pub(crate) fn gunshot_preview(db: Arc<ResourceDatabase>, breed: u8, sex: u8, wea
     while !fired && began.elapsed() < Duration::from_secs(4) {
         chars.blade_tints = [None; 2];
         chars.blade_tints[place as usize - 1] = tint;
-        parts = chars.parts(0, breed, sex, moving, None, 0.0, if moving.is_some() { 5.0 } else { 0.0 }, 100.0, &[], &[], &gear, None, moving.is_none().then_some((weapon, slot, began, pick, 0xb)), Some((weapon, slot)), true, None, None, None);
+        parts = chars.parts(0, breed, sex, moving, None, 0.0, if moving.is_some() { 5.0 } else { 0.0 }, 100.0, &[], &[], &gear, None, moving.is_none().then_some((swing_with, slot, began, pick, class)), Some((weapon, slot)), true, None, None, None);
         let noted = std::mem::take(&mut chars.notes).iter().any(|n| matches!(n.1, 0xb | 0x8e..=0x91));
         fired = until.map_or(noted, |t| began.elapsed().as_secs_f32() >= t);
         if noted {
@@ -6638,8 +6713,9 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             chars.social_looping = social.is_some_and(|s| s.2);
             let social = social.map(|(name, began, _)| (name, began));
             // (an attack swings the weapon held in the place it names: the server's WeaponItemFullUpdate, or our own inventory)
+            // (Brawl and Dimach swing their own item, not the weapon: `World::swing_item`)
             let swing = world.swings.get(&id).and_then(|&(slot, began, pick, class)| {
-                let template = world.weapons.get(&(id, slot as u8)).copied().or_else(|| (id == world.own).then(|| world.inventory.as_ref()?.iter().find(|e| e.slot == slot).map(|e| e.low_id)).flatten())?;
+                let template = world.swing_item(id, class).or_else(|| world.weapon_of(id, slot))?;
                 Some((template, slot, began, pick, class))
             });
             // (the weapon in hand: place 6, else 8, else 0, as FUN_1003cce2 looks; drawn while fighting)
@@ -10489,6 +10565,58 @@ mod door_tests {
         w.add(&Message { kind: 0x754f1115, identity: (0xc350, other), data: hex("000000000600000004ffffffff0000c3507b1a670a0000009600000000") }.frame(1));
         assert_eq!(w.swings[&other].3, mao_formats::item::special_class(0x96).unwrap().0);
         assert!(w.queued_specials.is_empty(), "the special is used by its attack");
+        // (FUN_1003c7a6 names the special over the one who makes it, in the green of its colour 0xd)
+        assert_eq!(w.combat_texts.iter().find(|t| t.0 == other), Some(&(other, "Fling Shot!".to_string(), 0xff00f000)));
+        // (a gun's special: its rounds are marked at their notes, no blow is kept; the notes know whom it was at)
+        assert!(w.special_blows.is_empty() && w.special_charged.is_empty());
+        assert_eq!(w.attacks.get(&(other, 6)).map(|a| a.0), Some(0x7b1a670a));
+    }
+
+    /// One's own specials (the same `SpecialAttackInfo` with other skills): Brawl and Dimach keep their swing's class
+    /// and swing their own item (FUN_1003c7a6: FUN_10068c19's), one's own as the server listed it and another's the
+    /// item everyone has; each is named over the attacker but the bow's; a melee special's blow is kept for its swing's
+    /// attack note (Brawl's two), or shown late when no note comes; Dimach's light starts with its swing.
+    #[test]
+    fn brawl_and_dimach_swing_their_own_item_and_keep_their_blow() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let (own, other) = (0x7b1a0021, 0x7b1a0022);
+        let mut w = World { own, ..World::default() };
+        let told = |w: &mut World, stat: u32| w.add(&Message { kind: 0x754f1115, identity: (0xc350, own), data: hex(&format!("000000000600000004ffffffff0000c3507b1a670a{stat:08x}00000000")) }.frame(1));
+        told(&mut w, 142);
+        assert_eq!(w.swings[&own].3, 0x23);
+        assert_eq!(w.combat_texts.last(), Some(&(own, "Brawl!".to_string(), crate::specials::NAME_COLOUR)));
+        assert_eq!((w.swing_item(own, 0x23), w.swing_item(other, 0x24), w.swing_item(own, 0xb), w.swing_item(own, 0x16)), (Some(0x11294), Some(0xa431), None, None));
+        w.special_items.insert(142, 0x999);
+        assert_eq!((w.swing_item(own, 0x23), w.swing_item(other, 0x23)), (Some(0x999), Some(0x11294)));
+        // (the blow: at each of the two punches' notes, then no more)
+        let blow = w.special_blow(own).unwrap();
+        assert_eq!((blow.0, blow.1, blow.2), (crate::specials::Special::Brawl, 6, 0x7b1a670a));
+        assert!(w.special_blow(own).is_some() && w.special_blow(own).is_none() && w.special_blow(other).is_none());
+        assert!(w.special_charged.is_empty());
+        // (Dimach: its light from the swing's start; with no note its blow is shown late, once)
+        told(&mut w, 144);
+        assert_eq!(w.swings[&own].3, 0x24);
+        assert_eq!(w.special_charged.len(), 1);
+        assert_eq!(w.special_charged[0].0, own);
+        assert!(w.late_special_blows().is_empty(), "not yet late");
+        w.special_blows.get_mut(&own).unwrap().4 = Instant::now().checked_sub(Duration::from_secs(2)).unwrap();
+        let late = w.late_special_blows();
+        assert_eq!(late.iter().map(|b| (b.0, b.1)).collect::<Vec<_>>(), vec![(own, crate::specials::Special::Dimach)]);
+        assert!(w.late_special_blows().is_empty());
+        // (told long ago: forgotten)
+        w.special_blows.get_mut(&own).unwrap().4 = Instant::now().checked_sub(Duration::from_secs(4)).unwrap();
+        w.late_special_blows();
+        assert!(w.special_blows.is_empty());
+        // (the bow's special swings its class and has no name; a burst is no blow)
+        let named = w.combat_texts.len();
+        told(&mut w, 121);
+        assert_eq!((w.swings[&own].3, w.combat_texts.len()), (0x87, named));
+        told(&mut w, 148);
+        assert_eq!(w.combat_texts.last().map(|t| t.1.as_str()), Some("Burst!"));
+        assert!(w.special_blows.is_empty());
+        // (the rounds of a swing are counted from its first note; another swing starts again)
+        let (a, b) = (Instant::now(), Instant::now().checked_sub(Duration::from_secs(1)).unwrap());
+        assert_eq!([w.swing_round(own, a), w.swing_round(own, a), w.swing_round(own, a), w.swing_round(own, b), w.swing_round(other, a)], [0, 1, 2, 0, 0]);
     }
 
     /// The dynel flag 0x800: the captures' `CharacterAction` 0xa7 (all with parameter 2 zero) clears it, and equipping a weapon
@@ -10622,6 +10750,27 @@ mod door_tests {
         assert_eq!(w.game_lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), vec!["You have been detected by Patrolling Guard!"]);
         w.add(&Message { kind: 0x5e477770, identity: (0xc350, own), data: hex("00000000a200000000000000000000000000000000000000000000") }.frame(1));
         assert!(w.sneaking.contains(&own));
+    }
+
+    /// The server takes a character out of the sneak mode (`CharacterAction` 0xad, as it does when an attack from hiding
+    /// breaks the hiding): one's own sends the movement that leaves the mode, another's just stands up from it, and one
+    /// that is not sneaking has nothing done.
+    #[test]
+    fn the_server_ends_a_characters_sneaking() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let (own, other) = (0x7b1a0021, 0x7b1a0044);
+        let mut w = World { own, ..World::default() };
+        let told = |w: &mut World, id: u32, action: &str| w.add(&Message { kind: 0x5e477770, identity: (0xc350, id), data: hex(&format!("00000000{action}00000000000000000000000000000000000000000000")) }.frame(1));
+        // (not sneaking: nothing to leave)
+        told(&mut w, own, "ad");
+        assert!(!w.sneak_left && w.sneaking.is_empty());
+        told(&mut w, own, "a2");
+        told(&mut w, other, "a2");
+        assert!(w.sneaking.contains(&own) && w.sneaking.contains(&other));
+        told(&mut w, other, "ad");
+        assert!(!w.sneaking.contains(&other) && w.sneaking.contains(&own) && !w.sneak_left);
+        told(&mut w, own, "ad");
+        assert!(!w.sneaking.contains(&own) && w.sneak_left);
     }
 
     /// A line of sight that nothing blocks (the special attack tests).

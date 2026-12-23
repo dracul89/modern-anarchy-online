@@ -274,6 +274,9 @@ impl World {
                 }
                 // (0xac, FUN_1005d61f's case 0x3e, FUN_10045020: a character in fly mode leaves it. No capture has one.)
                 0xac => self.end_flight(m.identity.1),
+                // (0xad, FUN_1005d61f's case 0x3f, FUN_1004507e: a character in the sneak mode leaves it; what the server
+                // sends when something the character did ends its hiding, an attack for one. No capture has one.)
+                0xad => self.leave_sneak(m.identity.1),
                 _ => {}
             }
         }

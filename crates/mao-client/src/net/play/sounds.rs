@@ -109,6 +109,12 @@ impl Play {
 
     /// The sounds of the notes the animations went past.
     pub(super) fn note_sounds(&mut self, airborne: bool) {
+        // (the melee specials whose swing brought no attack note: their blows are shown late, `specials`)
+        for (id, special, slot, target, amount) in self.state.late_special_blows() {
+            let stands = (if target == self.own { Some(self.position) } else { self.state.position_of(target) }).map(|p| [p[0], p[2], p[1]]);
+            let colour = self.state.weapon_of(id, slot).filter(|&w| w != 0 && special.own_item().is_none()).and_then(crate::net::blade_tint);
+            self.state.special_struck.extend(crate::specials::struck(id, (target, stands), slot, special, amount, colour, self.sounds.rand.next() as u32));
+        }
         let Some(c) = &mut self.characters else { return };
         for (id, event, template) in std::mem::take(&mut c.notes) {
             let Some(at) = (if id == self.own { Some(self.position) } else { self.state.position_of(id) }) else { continue };
@@ -116,8 +122,19 @@ impl Play {
             // (an attack's notes, FUN_10068e42: the weapon of the swing's place, the animation's +8, and what the
             // attack put on it)
             if matches!(event, 0xb | 0x8e..=0x91) {
-                let Some(&(slot, ..)) = self.state.swings.get(&id) else { continue };
+                let Some(&(slot, began, _, class)) = self.state.swings.get(&id) else { continue };
                 let (target, hit, amount) = self.state.attacks.get(&(id, slot)).copied().unwrap_or((0, 0, 0));
+                // (a special's swing marks its rounds, each note the next one; Brawl's and Dimach's are the fists',
+                // whatever the hand holds: `specials`)
+                let special = crate::specials::Special::of_class(class);
+                let round = self.state.swing_round(id, began);
+                let fists = special.is_some_and(|s| s.own_item().is_some());
+                // (a melee special's blow, where it is heard)
+                if let Some((special, slot, target, amount)) = self.state.special_blow(id) {
+                    let stands = (if target == self.own { Some(self.position) } else { self.state.position_of(target) }).map(|p| [p[0], p[2], p[1]]);
+                    let colour = self.state.weapon_of(id, slot).filter(|&w| w != 0 && special.own_item().is_none()).and_then(crate::net::blade_tint);
+                    self.state.special_struck.extend(crate::specials::struck(id, (target, stands), slot, special, amount, colour, self.sounds.rand.next() as u32));
+                }
                 // (the round itself, at the moment its sound is played: this client's own gun fire. Of the weapon the
                 // place holds, or for a creature that holds none the natural weapon its attack named by its code,
                 // CMB-016: a gun's ammunition kind, stat 420; else, for a creature only, the weapon's damage type,
@@ -126,7 +143,7 @@ impl Play {
                     let code = self.state.swing_codes.get(&id).copied().filter(|&c| c != 0)?;
                     self.state.infos.get(&id)?.natural_weapons.iter().find(|w| w.2 == code).map(|w| w.0)
                 };
-                if let Some(fires) = self.state.weapon_of(id, slot).filter(|&w| w != 0).or_else(natural) {
+                if let Some(fires) = self.state.weapon_of(id, slot).filter(|&w| w != 0).or_else(natural).filter(|_| !fists) {
                     let item = self.db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: fires }).ok().flatten();
                     // (a nano deck's is a cast, whatever ammunition kind its template names: `gunfire::nano_deck`)
                     let deck = item.as_deref().and_then(crate::gunfire::nano_deck);
@@ -135,13 +152,14 @@ impl Play {
                     let creature = id != self.own && self.state.names.get(&id).is_some_and(|n| !n.1);
                     let stands = (if target == self.own { Some(self.position) } else { self.state.position_of(target) }).map(|p| [p[0], p[2], p[1]]);
                     let seed = self.sounds.rand.next() as u32;
-                    self.state.gun_fired.extend(match deck {
+                    let fired = match deck {
                         Some(colour) => Some(crate::gunfire::cast(id, (target, stands), slot, colour, hit, amount, seed)),
                         None => crate::gunfire::fired(id, (target, stands), slot, (stat(420), stat(436).filter(|_| creature)), hit, amount, seed),
-                    });
+                    };
+                    self.state.gun_fired.extend(fired.map(|f| f.of_special(special, round)));
                 }
                 // (a melee energy weapon's hit, where it is heard: this client's own spark on the target, `blade`)
-                if let Some(colour) = self.state.weapon_of(id, slot).filter(|&w| w != 0).and_then(crate::net::blade_tint) {
+                if let Some(colour) = self.state.weapon_of(id, slot).filter(|&w| w != 0 && !fists).and_then(crate::net::blade_tint) {
                     let stands = (if target == self.own { Some(self.position) } else { self.state.position_of(target) }).map(|p| [p[0], p[2], p[1]]);
                     self.state.blade_struck.extend(crate::blade::struck(id, (target, stands), slot, Some(colour), hit, amount, self.sounds.rand.next() as u32));
                 }

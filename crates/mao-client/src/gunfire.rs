@@ -19,12 +19,13 @@
 //! The original's own switches hide the parts: `MuzzleFlashFX` the flash and the casing, `TracersFX` the tracer and the
 //! impact ([`Parts`]).
 
+use crate::specials::Special;
 use mao_render::Particle;
 
 /// The frames a body with a gun in the right or the left hand has among its frames: the gun's fire point.
 pub const FIRE_POINTS: [&str; 2] = ["(weapon fire, right)", "(weapon fire, left)"];
 /// The hands' attractors, where a gun without a fire point fires from.
-const HANDS: [&str; 2] = ["Attractor02_righthand", "Attractor03_lefthand"];
+pub(crate) const HANDS: [&str; 2] = ["Attractor02_righthand", "Attractor03_lefthand"];
 
 /// How long the flash shows, the impact's sparks fly and a casing lasts, in seconds.
 pub const FLASH: f32 = 0.07;
@@ -138,7 +139,23 @@ pub struct Fired {
     pub natural: bool,
     pub hit: Outcome,
     pub seed: u32,
+    /// The special attack whose swing the round is of (`specials`), and which round of that swing it is, from 0.
+    pub special: Option<Special>,
+    pub round: u8,
 }
+
+impl Fired {
+    /// The round as one of a special's swing, the `round`th.
+    pub fn of_special(self, special: Option<Special>, round: u8) -> Fired {
+        Fired { special, round, ..self }
+    }
+}
+
+/// How long an Aimed Shot's glint shows at the muzzle, how long its line stays in the air after the round, and how
+/// long a Fling Shot's flick shows, in seconds.
+pub const GLINT: f32 = 0.14;
+pub const LINGER: f32 = 0.35;
+pub const FLICK: f32 = 0.09;
 
 /// The round of an attack note, when the weapon of the swing's place (`slot`; 8 is the left hand's) is a gun:
 /// `stat_420` is its template's ammunition kind. A weapon without one fires a round of its damage type's look
@@ -148,7 +165,7 @@ pub fn fired(attacker: u32, target: (u32, Option<[f32; 3]>), slot: u32, (stat_42
         Some(ammo) => (ammo, false),
         None => (Ammo::of_damage(stat_436?)?, true),
     };
-    Some(Fired { attacker, target: target.0, at: target.1, left: slot == 8, ammo, natural, hit: Outcome::of(hit_type, amount), seed })
+    Some(Fired { attacker, target: target.0, at: target.1, left: slot == 8, ammo, natural, hit: Outcome::of(hit_type, amount), seed, special: None, round: 0 })
 }
 
 /// How long a nano deck's cast gathers at the hand, in seconds.
@@ -173,7 +190,7 @@ pub fn nano_deck(template: &[u8]) -> Option<[u8; 3]> {
 
 /// The cast of a nano deck's attack note ([`nano_deck`] gives the colour), told as a gun's round is ([`fired`]).
 pub fn cast(attacker: u32, target: (u32, Option<[f32; 3]>), slot: u32, colour: [u8; 3], hit_type: i32, amount: i64, seed: u32) -> Fired {
-    Fired { attacker, target: target.0, at: target.1, left: slot == 8, ammo: Ammo::Nano(colour), natural: false, hit: Outcome::of(hit_type, amount), seed }
+    Fired { attacker, target: target.0, at: target.1, left: slot == 8, ammo: Ammo::Nano(colour), natural: false, hit: Outcome::of(hit_type, amount), seed, special: None, round: 0 }
 }
 
 /// A round with its ends found (world, Z up): from the gun's fire point to where it ends (a miss: past the target);
@@ -189,6 +206,17 @@ pub struct GunShot {
     pub casing: bool,
     pub hit: Outcome,
     pub seed: u32,
+    /// The special attack it is a round of, and which round of its swing ([`Fired::special`]). Each has its look:
+    ///
+    /// * Aimed Shot: a four-pointed glint at the muzzle for [`GLINT`], a tracer longer and wider than a round's, a thin
+    ///   line left in the air from the gun to where it ended for [`LINGER`], and a hit with twice the sparks and a
+    ///   ring of motes.
+    /// * Fling Shot: half as fast again, its tracer short and bright, and a flick of light across the muzzle for [`FLICK`].
+    /// * Burst: the flash a little larger; its rounds land within 12 cm of the target's chest ([`resolve`]).
+    /// * Full Auto: the flash another size each round; its rounds land within 40 cm.
+    /// * The bow's special: a heavier arrow with a pale trail and a glow at its head, and a ring where it hits.
+    pub special: Option<Special>,
+    pub round: u8,
 }
 
 /// Which parts are shown: the flash with the casing (`MuzzleFlashFX`), the tracer with the impact (`TracersFX`).
@@ -260,7 +288,8 @@ impl GunShot {
     pub fn flight(&self) -> f32 {
         let l = self.line().map_or(0.0, |(l, _)| l);
         let l = if self.ammo == Ammo::Flame { l.min(Ammo::FLAME_REACH) } else { l };
-        (l / self.ammo.speed()).max(0.05)
+        let quick = if self.special == Some(Special::FlingShot) { 1.5 } else { 1.0 };
+        (l / (self.ammo.speed() * quick)).max(0.05)
     }
 
     /// How long anything of the round is shown.
@@ -270,6 +299,7 @@ impl GunShot {
             Ammo::Flame => 0.8,
             _ => IMPACT,
         };
+        let landing = if self.special == Some(Special::AimedShot) { landing.max(LINGER) } else { landing };
         (self.flight() + landing + self.waits()).max(if self.casing { CASING_LIFE } else { FLASH })
     }
 
@@ -294,6 +324,9 @@ impl GunShot {
         if let (true, Ammo::Nano(colour)) = (parts.flash && age < GATHER, self.ammo) {
             self.gather(age, dir, colour, &mut out);
         }
+        if parts.flash {
+            self.mark(age, dir, &mut out);
+        }
         let age = age - self.waits();
         if parts.tracer && age >= 0.0 {
             let flight = self.flight();
@@ -303,8 +336,44 @@ impl GunShot {
             if age >= flight {
                 self.landing(age - flight, dir, &mut out);
             }
+            // (an aimed shot's line stays in the air behind it, and fades once the round is there)
+            if self.special == Some(Special::AimedShot) && age < flight + LINGER {
+                let head = l * (age / flight).min(1.0);
+                let fade = 1.0 - ((age - flight) / LINGER).max(0.0);
+                if head > 1e-3 {
+                    out.push(streak("beam.png", add(self.from, times(dir, head * 0.5)), times(dir, head * 0.5), 0.025, [1.0, 0.95, 0.85, 0.35 * fade]));
+                }
+            }
         }
         out
+    }
+
+    /// What a special's round shows at the muzzle beside its flash: an Aimed Shot's glint, two thin lines of light
+    /// crossing there (a metre and seven tenths of one long) for [`GLINT`]; a Fling Shot's flick, five motes swept across the muzzle over [`FLICK`].
+    fn mark(&self, age: f32, dir: [f32; 3], out: &mut Vec<Particle>) {
+        let across = self.across(dir);
+        let lift = cross(across, dir);
+        match self.special {
+            Some(Special::AimedShot) if age < GLINT => {
+                let fade = 1.0 - age / GLINT;
+                let at = add(self.from, times(dir, 0.05));
+                for (arm, long) in [(across, 0.5), (lift, 0.36)] {
+                    out.push(streak("beam.png", at, times(arm, long * (0.5 + 0.5 * fade)), 0.045, [1.0, 1.0, 1.0, fade]));
+                    out.push(streak("beam.png", at, times(arm, -long * (0.5 + 0.5 * fade)), 0.045, [1.0, 1.0, 1.0, fade]));
+                }
+                out.push(facing("flare.png", 0.0, at, 0.22, [1.0, 1.0, 1.0, fade]));
+            }
+            Some(Special::FlingShot) if age < FLICK => {
+                let t = age / FLICK;
+                for k in 0..5u32 {
+                    // (each mote a little behind the one before, along a quarter turn from the gun's left to its right)
+                    let a = (t - k as f32 * 0.12).clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2 - std::f32::consts::FRAC_PI_4;
+                    let at = add(self.from, add(times(across, a.sin() * 0.3), times(dir, a.cos() * 0.3 - 0.2)));
+                    out.push(Particle::dot(at, 0.06 - 0.008 * k as f32, [1.0, 0.95, 0.75, (1.0 - t) * (1.0 - k as f32 / 6.0)]));
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The flash at the muzzle: one sprite along the line and one facing the eye, fading over [`FLASH`].
@@ -320,6 +389,14 @@ impl GunShot {
         };
         let alpha = fade * if matches!(self.ammo, Ammo::Grenade | Ammo::Rocket) { 0.6 } else { 1.0 };
         let c = [colour[0], colour[1], colour[2], alpha];
+        // (a special's flash: a burst's a little larger, a full auto's another size each round, an aimed shot's larger)
+        let grown = match self.special {
+            Some(Special::Burst) => 1.15,
+            Some(Special::FullAuto) => [0.8, 1.45, 1.0, 1.3][self.round as usize % 4],
+            Some(Special::AimedShot) => 1.2,
+            _ => 1.0,
+        };
+        let (long, wide, round) = (long * grown, wide * grown, round * grown);
         out.push(streak(side, add(self.from, times(dir, long * 0.5)), times(dir, long * 0.5), wide, c));
         out.push(facing(front, 0.0, add(self.from, times(dir, 0.04)), round, c));
     }
@@ -344,7 +421,14 @@ impl GunShot {
     fn tracer(&self, age: f32, flight: f32, l: f32, dir: [f32; 3], out: &mut Vec<Particle>) {
         let head = l * (age / flight).min(1.0);
         // (a streak whose head is `at` down the line and whose tail never reaches back behind the gun)
+        // (an aimed shot's tracer is longer and wider, a fling shot's short and bright)
+        let (longer, wider) = match self.special {
+            Some(Special::AimedShot) => (1.75, 1.7),
+            Some(Special::FlingShot) => (0.55, 1.3),
+            _ => (1.0, 1.0),
+        };
         let line = |sheet: &str, dir: [f32; 3], at: f32, long: f32, wide: f32, colour: [f32; 4]| {
+            let (long, wide) = (long * longer, wide * wider);
             let tail = (at - long).max(0.0);
             (at - tail > 1e-3).then(|| streak(sheet, add(self.from, times(dir, (at + tail) * 0.5)), times(dir, (at - tail) * 0.5), wide, colour))
         };
@@ -390,9 +474,19 @@ impl GunShot {
                 }
             }
             Ammo::Arrow => {
+                let heavy = self.special == Some(Special::Bow);
                 let at = add(self.from, times(dir, (head - 0.4).max(0.0)));
-                out.push(Particle { blended: true, ..streak("beam.png", at, times(dir, 0.4), 0.03, [0.25, 0.18, 0.1, 1.0]) });
-                out.extend(line("beam.png", dir, head, 1.8, 0.03, [0.9, 0.9, 0.8, 0.25]));
+                out.push(Particle { blended: true, ..streak("beam.png", at, times(dir, 0.4), if heavy { 0.05 } else { 0.03 }, [0.25, 0.18, 0.1, 1.0]) });
+                if heavy {
+                    // (the sheet's beam is bright at its start: laid from the arrow back, the trail fades behind it)
+                    let tail = (head - 4.0).max(0.0);
+                    if head - tail > 1e-3 {
+                        out.push(streak("beam.png", add(self.from, times(dir, (head + tail) * 0.5)), times(dir, -(head - tail) * 0.5), 0.1, [0.75, 0.85, 1.0, 0.9]));
+                    }
+                    out.push(facing("flare.png", 0.0, add(self.from, times(dir, head)), 0.32, [0.8, 0.9, 1.0, 0.9]));
+                } else {
+                    out.extend(line("beam.png", dir, head, 1.8, 0.03, [0.9, 0.9, 0.8, 0.25]));
+                }
             }
             Ammo::Grenade | Ammo::Rocket => {
                 // (a grenade is lobbed: it rises a twelfth of its way, no more than a metre and a half)
@@ -463,7 +557,17 @@ impl GunShot {
         let across = self.across(dir);
         let lift = cross(across, dir);
         let fade = 1.0 - landed / IMPACT;
-        let sparks = if self.hit == Outcome::Critical { 12 } else { 6 };
+        // (an aimed shot's hit and the bow's special's: twice the sparks, and a ring of motes opening across the line)
+        let heavy = matches!(self.special, Some(Special::AimedShot | Special::Bow));
+        if heavy {
+            let ease = 1.0 - fade * fade;
+            for k in 0..10u32 {
+                let a = (k as f32 + chance(self.seed, 230 + k)) * std::f32::consts::TAU / 10.0;
+                let v = add(times(across, a.cos()), times(lift, a.sin()));
+                out.push(Particle::dot(add(self.to, times(v, 0.1 + 0.5 * ease)), 0.06, [colour[0], colour[1], colour[2], fade]));
+            }
+        }
+        let sparks = if self.hit == Outcome::Critical { 12 } else { 6 } * if heavy { 2 } else { 1 };
         for k in 0..sparks {
             let (a, b, c) = (chance(self.seed, 100 + k * 3) - 0.5, chance(self.seed, 101 + k * 3) - 0.5, chance(self.seed, 102 + k * 3));
             // (back toward the gun and out to the sides, falling a little)
@@ -473,7 +577,7 @@ impl GunShot {
         }
         // (and the flash of the strike itself)
         if landed < 0.06 {
-            out.push(facing("flare.png", 0.0, sub(self.to, times(dir, 0.05)), if self.hit == Outcome::Critical { 0.6 } else { 0.38 }, [colour[0], colour[1], colour[2], 0.8]));
+            out.push(facing("flare.png", 0.0, sub(self.to, times(dir, 0.05)), if self.hit == Outcome::Critical || heavy { 0.6 } else { 0.38 }, [colour[0], colour[1], colour[2], 0.8]));
         }
     }
 
@@ -584,10 +688,17 @@ pub fn resolve(f: &Fired, shooter: Option<End>, target: Option<End>, ground: f32
         let aside = add(dir, add(times(side, turn), [0.0, 0.0, (chance(f.seed, 301) - 0.4) * 0.05]));
         add(from, times(aside, (l + 3.0) / length(aside)))
     } else {
-        chest
+        // (the rounds of a burst land close together, a full auto's all over the chest: each its own place)
+        let spread = match f.special {
+            Some(Special::Burst) => 0.12,
+            Some(Special::FullAuto) => 0.4,
+            _ => 0.0,
+        };
+        let (a, r) = (chance(f.seed, 310) * std::f32::consts::TAU, spread * chance(f.seed, 311).sqrt());
+        add(chest, add(times(side, a.cos() * r), [0.0, 0.0, a.sin() * r]))
     };
     let ammo = if f.natural && f.ammo == Ammo::Flame && l > Ammo::FLAME_REACH { Ammo::Rocket } else { f.ammo };
-    Some(GunShot { from, to, side, ground, ammo, casing: ammo.casing() && !f.natural, hit: f.hit, seed: f.seed })
+    Some(GunShot { from, to, side, ground, ammo, casing: ammo.casing() && !f.natural, hit: f.hit, seed: f.seed, special: f.special, round: f.round })
 }
 
 /// Drops the rounds that have ended, and of those with casings the oldest past `most`.
@@ -612,7 +723,7 @@ mod tests {
     const ALL: Parts = Parts { flash: true, tracer: true };
 
     fn shot(ammo: Ammo, hit: Outcome) -> GunShot {
-        GunShot { from: [10.0, 20.0, 1.4], to: [10.0, 50.0, 1.2], side: [1.0, 0.0, 0.0], ground: 0.0, ammo, casing: ammo.casing(), hit, seed: 7 }
+        GunShot { from: [10.0, 20.0, 1.4], to: [10.0, 50.0, 1.2], side: [1.0, 0.0, 0.0], ground: 0.0, ammo, casing: ammo.casing(), hit, seed: 7, special: None, round: 0 }
     }
 
     /// How far along the round's line a point is, and how far off it.
@@ -641,7 +752,7 @@ mod tests {
         assert_eq!(fired(1, at, 6, (None, None), 3, 40, 9), None);
         assert_eq!(fired(1, at, 6, (Some(0), None), 3, 40, 9), None);
         let f = fired(1, at, 8, (Some(2), Some(90)), 4, 40, 9).unwrap();
-        assert_eq!(f, Fired { attacker: 1, target: 2, at: Some([1.0, 2.0, 3.0]), left: true, ammo: Ammo::Bullet, natural: false, hit: Outcome::Critical, seed: 9 });
+        assert_eq!(f, Fired { attacker: 1, target: 2, at: Some([1.0, 2.0, 3.0]), left: true, ammo: Ammo::Bullet, natural: false, hit: Outcome::Critical, seed: 9, special: None, round: 0 });
         assert!(!fired(1, at, 6, (Some(2), None), 3, 40, 9).unwrap().left);
         // (a miss has neither a hit type nor damage)
         assert_eq!(fired(1, at, 6, (Some(2), None), 0, 0, 9).unwrap().hit, Outcome::Miss);
@@ -744,7 +855,7 @@ mod tests {
         assert!(nano_skills(&[(130, 100)]) && nano_skills(&[(112, 40), (127, 30), (131, 30)]));
         assert!(!nano_skills(&[(112, 100)]) && !nano_skills(&[(130, 50), (112, 50)]) && !nano_skills(&[]));
         let f = cast(1, (2, Some([1.0, 2.0, 3.0])), 8, [255, 140, 50], 3, 40, 9);
-        assert_eq!(f, Fired { attacker: 1, target: 2, at: Some([1.0, 2.0, 3.0]), left: true, ammo: Ammo::Nano([255, 140, 50]), natural: false, hit: Outcome::Hit, seed: 9 });
+        assert_eq!(f, Fired { attacker: 1, target: 2, at: Some([1.0, 2.0, 3.0]), left: true, ammo: Ammo::Nano([255, 140, 50]), natural: false, hit: Outcome::Hit, seed: 9, special: None, round: 0 });
         let s = shot(Ammo::Nano([255, 140, 50]), Outcome::Hit);
         // (no casing, no flash of a muzzle, no streak of a bullet: nothing of the gun's sheets, nothing long)
         assert!(!s.casing && s.casing(0.1).is_none());
@@ -806,8 +917,64 @@ mod tests {
         [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0]
     }
 
+    /// A special's round has its look: a Fling Shot's is half as fast again; an Aimed Shot's glints at the muzzle after
+    /// the flash is gone, leaves its line in the air after it got there, and hits with twice the sparks and a ring of
+    /// ten; a Full Auto's flash is another size each round; the bow's special's arrow has a glow at its head.
+    #[test]
+    fn a_specials_round_has_its_look() {
+        const TRACER: Parts = Parts { flash: false, tracer: true };
+        const FLASHES: Parts = Parts { flash: true, tracer: false };
+        let plain = shot(Ammo::Bullet, Outcome::Hit);
+        let of = |special: Special| GunShot { special: Some(special), ..plain };
+        assert!((of(Special::FlingShot).flight() - plain.flight() / 1.5).abs() < 1e-5);
+        let aimed = of(Special::AimedShot);
+        assert!(aimed.particles(0.1, FLASHES).len() > plain.particles(0.1, FLASHES).len(), "the glint outlasts the flash");
+        assert_eq!(aimed.particles(GLINT, FLASHES).len(), plain.particles(GLINT, FLASHES).len());
+        let after = aimed.flight() + 0.3;
+        assert!(aimed.lasts() >= aimed.flight() + LINGER);
+        assert!(aimed.particles(after, TRACER).iter().any(|p| p.up != [0.0; 3]), "its line is still in the air");
+        assert!(plain.particles(after, TRACER).is_empty());
+        assert!(aimed.particles(aimed.flight() + LINGER, TRACER).is_empty());
+        let sparks = |s: &GunShot| s.particles(s.flight() + 0.1, TRACER).iter().filter(|p| p.up == [0.0; 3] && p.sprite == mao_render::NO_SPRITE).count();
+        assert_eq!((sparks(&plain), sparks(&aimed), sparks(&of(Special::Burst))), (6, 22, 6));
+        // (the flash's sprite facing the eye is the last of the flash's parts)
+        let front = |special: Special, round: u8| GunShot { round, ..of(special) }.particles(0.01, FLASHES).last().unwrap().size;
+        let usual = plain.particles(0.01, FLASHES).last().unwrap().size;
+        assert!(front(Special::FullAuto, 0) < usual && front(Special::FullAuto, 1) > usual * 1.4 && front(Special::FullAuto, 4) == front(Special::FullAuto, 0));
+        assert!(front(Special::Burst, 0) > usual && front(Special::Burst, 3) == front(Special::Burst, 0));
+        // (a fling shot's flick is five motes at the muzzle, gone after its time)
+        let fling = of(Special::FlingShot);
+        assert_eq!(fling.particles(0.08, FLASHES).len(), plain.particles(0.08, FLASHES).len() + 5);
+        assert_eq!(fling.particles(FLICK, FLASHES).len(), plain.particles(FLICK, FLASHES).len());
+        let arrow = shot(Ammo::Arrow, Outcome::Hit);
+        let heavy = GunShot { special: Some(Special::Bow), ..arrow };
+        assert_eq!(heavy.particles(heavy.flight() * 0.5, TRACER).len(), arrow.particles(arrow.flight() * 0.5, TRACER).len() + 1);
+        assert_eq!(sparks(&heavy), sparks(&arrow) + 16);
+    }
+
+    /// The rounds of a burst land within 12 cm of the chest and a full auto's within 40, each in its own place; any
+    /// other round lands on the chest itself. A miss goes wide as it always did.
+    #[test]
+    fn a_bursts_rounds_land_together_and_a_full_autos_apart() {
+        let at = |x: f32, y: f32, z: f32| [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0];
+        let shooter = vec![(FIRE_POINTS[0].to_string(), at(0.2, 1.3, 0.6))];
+        let chest = [0.0, 30.0, 1.2];
+        let lands = |special: Option<Special>, hit: Outcome, seed: u32| {
+            let f = Fired { seed, ..round(false, hit) }.of_special(special, (seed % 5) as u8);
+            let s = resolve(&f, Some(End { frames: &shooter, at: [0.0; 3], top: 1.8, reach: 0.3 }), Some(End { frames: &[], at: [0.0, 30.0, 0.0], top: 0.0, reach: 0.0 }), 0.0).unwrap();
+            assert_eq!((s.special, s.round), (special, (seed % 5) as u8));
+            length(sub(s.to, chest))
+        };
+        let off = |special: Special| (0..40).map(|seed| lands(Some(special), Outcome::Hit, seed)).collect::<Vec<f32>>();
+        let (burst, auto) = (off(Special::Burst), off(Special::FullAuto));
+        assert!(burst.iter().all(|d| *d <= 0.1201) && burst.iter().any(|d| *d > 0.03));
+        assert!(auto.iter().all(|d| *d <= 0.4001) && auto.iter().any(|d| *d > 0.2));
+        assert!((0..10).all(|seed| lands(None, Outcome::Hit, seed) < 1e-5 && lands(Some(Special::AimedShot), Outcome::Hit, seed) < 1e-5));
+        assert!(lands(Some(Special::Burst), Outcome::Miss, 3) > 2.0);
+    }
+
     fn round(left: bool, hit: Outcome) -> Fired {
-        Fired { attacker: 1, target: 2, at: None, left, ammo: Ammo::Bullet, natural: false, hit, seed: 3 }
+        Fired { attacker: 1, target: 2, at: None, left, ammo: Ammo::Bullet, natural: false, hit, seed: 3, special: None, round: 0 }
     }
 
     #[test]

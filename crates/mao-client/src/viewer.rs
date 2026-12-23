@@ -218,6 +218,10 @@ pub struct Update {
     pub gun_fired: Vec<crate::gunfire::Fired>,
     /// The melee energy weapons' hits (`blade`): the frame finds their places on the posed bodies and draws their sparks.
     pub blade_struck: Vec<crate::blade::Struck>,
+    /// The melee specials' blows, and Dimach's lights as its swings start (who swings, and a number of its own): the
+    /// frame places the blows on the posed bodies and draws the lights on the hands (`specials`).
+    pub special_struck: Vec<crate::specials::Struck>,
+    pub special_charged: Vec<(u32, u32)>,
     /// The effect scripts' visuals and lights this frame (`fxs::visuals`): the sky.
     pub sky_frame: Option<crate::fxs::visuals::Frame>,
     /// What the server said of the specials' recharge (skill stat, seconds; 0 = ready).
@@ -642,7 +646,11 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
         let top: f32 = std::env::var("MAO_GUNSHOT_TOP").ok().and_then(|t| t.parse().ok()).unwrap_or(0.0);
         // (`MAO_GUNSHOT_NANO=<stat 436>`: a nano deck's cast in that damage type's colour instead)
         let cast = std::env::var("MAO_GUNSHOT_NANO").ok().and_then(|d| d.trim().parse().ok()).map(|d| crate::gunfire::cast(1, (2, Some(to)), slot, crate::blade::colour_of(d), hit, amount, 7));
-        let shot = cast.or_else(|| crate::gunfire::fired(1, (2, Some(to)), slot, (Some(kind), damage), hit, amount, 7))
+        // (`MAO_SPECIAL=<the special's stat>` and `MAO_GUNSHOT_ROUND=<n>`: the round as that special's, the nth of its swing)
+        let special = std::env::var("MAO_SPECIAL").ok().and_then(|s| s.trim().parse().ok()).and_then(crate::specials::Special::of_stat);
+        let round: u8 = std::env::var("MAO_GUNSHOT_ROUND").ok().and_then(|r| r.trim().parse().ok()).unwrap_or(0);
+        let shot = cast.or_else(|| crate::gunfire::fired(1, (2, Some(to)), slot, (Some(kind), damage), hit, amount, 7 + round as u32))
+            .map(|f| f.of_special(special, round))
             .and_then(|f| crate::gunfire::resolve(&f, Some(crate::gunfire::End { frames: attractors, at: [0.0; 3], top, reach: 0.0 }), Some(crate::gunfire::End { frames: &[], at: to, top: 0.0, reach: 0.0 }), 0.0));
         match shot {
             Some(shot) => {
@@ -685,6 +693,26 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
                 scene.particles.extend(spark.particles(age));
             }
         }
+    }
+    // `MAO_STRIKE=<age>` with `MAO_SPECIAL=<a melee special's stat>` (and `MAO_GUNSHOT_TO` for the target's feet): that
+    // special's blow on the target (`specials`). `MAO_CHARGE=<age>`: Dimach's light gathering on the body's hands.
+    if let (Ok(age), Some(special)) = (std::env::var("MAO_STRIKE"), std::env::var("MAO_SPECIAL").ok().and_then(|s| s.trim().parse().ok()).and_then(crate::specials::Special::of_stat)) {
+        let to: Vec<f32> = std::env::var("MAO_GUNSHOT_TO").unwrap_or_default().split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        let to = if let [x, y, z] = to[..] { [x, y, z] } else { [0.0, 1.6, 0.0] };
+        let left = std::env::var("MAO_GUNSHOT_HAND").is_ok_and(|h| h == "left");
+        let colour = crate::blade::blades(attractors).first().map(|b| b.look.colour);
+        let told = crate::specials::struck(1, (2, Some(to)), if left { 8 } else { 6 }, special, 100, colour, 7);
+        let strike = told.and_then(|s| crate::specials::resolve(&s, Some(crate::gunfire::End { frames: attractors, at: [0.0; 3], top: 1.8, reach: 0.3 }), Some(crate::gunfire::End { frames: &[], at: to, top: 1.8, reach: 0.35 })));
+        if let Some(strike) = strike {
+            let sprites = strike.particles(age.trim().parse().unwrap_or(0.03));
+            eprintln!("special: {special:?} strikes at {:.2?}, {} sprites", strike.at, sprites.len());
+            scene.particles.extend(sprites);
+        }
+    }
+    if let Some(age) = std::env::var("MAO_CHARGE").ok().and_then(|a| a.trim().parse().ok()) {
+        let sprites = crate::specials::charge(attractors, age, 7);
+        eprintln!("special: a light of {} sprites on the hands", sprites.len());
+        scene.particles.extend(sprites);
     }
     // `MAO_CAST=<effect id>` (with `MAO_GFX`, `MAO_AURA_AT` for the origin and `MAO_AURA_TIME` for the age): the emitters of a cast, hit or
     // tracer template running (they emit for one second).
@@ -1230,6 +1258,11 @@ struct App {
     blade_struck: Vec<crate::blade::Struck>,
     blade_sparks: Vec<(std::time::Instant, crate::blade::Spark)>,
     blade_trails: std::collections::HashMap<(u32, bool, u8), crate::blade::Trail>,
+    /// The melee specials' blows the frame has yet to place, those under way, and Dimach's lights gathering: when each
+    /// began, on whom, and its number (`specials`).
+    special_struck: Vec<crate::specials::Struck>,
+    special_strikes: Vec<(std::time::Instant, crate::specials::Strike)>,
+    special_charges: Vec<(std::time::Instant, u32, u32)>,
     flares: Vec<(std::time::Instant, [f32; 3], mao_formats::gfx::Flare)>,
     /// The tracers between two bodies not yet made: the next frame drawn finds their ends on the posed bodies.
     bolts: Vec<crate::effects::Bolt>,
@@ -1743,7 +1776,7 @@ pub fn window(model: Model, textures: Textures, live: Option<Live>) -> Result<()
     }
     crate::ui::set_debug_overlay(settings.debug_overlay);
     crate::font::set_enabled(settings.original_font);
-    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), gun_fired: Vec::new(), gunshots: Vec::new(), blade_struck: Vec::new(), blade_sparks: Vec::new(), blade_trails: Default::default(), flares: Vec::new(), bolts: Vec::new(), wrecks_due: Vec::new(), wrecks: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, own_tween: Default::default(), own_height: Default::default(), own_floor: None, own_tag_height: None, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), motes: Default::default(), breath: Default::default(), footprints: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, connection_failed: None, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
+    let mut app = App { model, textures, live, state: None, dragging: false, last: (0.0, 0.0), buttons: [false; 2], look_right: None, heading: 0.0, behind_set: false, world_in: false, last_follow: std::time::Instant::now(), auras: Vec::new(), placed: Default::default(), placed_trails: Default::default(), pulses: Default::default(), fx_clock: std::time::Instant::now(), bursts: Vec::new(), shots: Vec::new(), gun_fired: Vec::new(), gunshots: Vec::new(), blade_struck: Vec::new(), blade_sparks: Vec::new(), blade_trails: Default::default(), special_struck: Vec::new(), special_strikes: Vec::new(), special_charges: Vec::new(), flares: Vec::new(), bolts: Vec::new(), wrecks_due: Vec::new(), wrecks: Vec::new(), flare1s: Vec::new(), falls: None, statel_effects: Vec::new(), lamps: Vec::new(), area_fog_base: None, sky: Default::default(), tried_sprites: Default::default(), effect_meshes: Default::default(), mesh_sheets: Default::default(), fxs_frame: None, script_meshes: Default::default(), named_sheets: Default::default(), sky_labels: Vec::new(), trails: Default::default(), motions: Default::default(), shake: (0.0, 0), own_base: [0.0; 3], own_velocity: [0.0; 3], own_at: std::time::Instant::now(), own_turn: 0.0, own_steerable: false, follow_turn: 0.0, own_tween: Default::default(), own_height: Default::default(), own_floor: None, own_tag_height: None, steered_to: None, ground: None, zones: None, collision: None, camera_body: crate::vehicle::Body::without_gravity(), look_target: Default::default(), interior: None, rooms_shown: Vec::new(), room_hint: None, attractor_at: std::time::Instant::now(), casters: Vec::new(), character_parts: Vec::new(), highlight_runs: Default::default(), highlight_fades: Default::default(), follow_shift: [0.0; 3], environment: Default::default(), quake: Default::default(), quake_offset: [0.0; 3], wind: Default::default(), weather_fx: Default::default(), storms: Default::default(), confetti: Default::default(), motes: Default::default(), breath: Default::default(), footprints: Default::default(), sway: Default::default(), underwater: Default::default(), wind_at: std::time::Instant::now(), perf_memory_at: std::time::Instant::now() - std::time::Duration::from_secs(10), daylight: 1.0, steering: crate::camera::SteeringCamera::new(camera_mode(&settings.camera_mode)), mouse_look: (0.0, 0.0), wheel: 0.0, cam_reset: false, sight_kept: Vec::new(), sight_frame: 0, applied_shadows: settings.shadows, applied_vsync: settings.vsync, focused: true, frame_due: std::time::Instant::now(), keys: Input::default(), last_sent: Input::default(), settings, modifiers: Default::default(), held: Default::default(), script_moves: Default::default(), camera_script: crate::test_hooks::var("MAO_CAMERA_SCRIPT").map_or_else(Vec::new, |v| v.split(',').filter_map(|s| s.split_once(':').and_then(|(t, c)| Some((t.trim().parse().ok()?, c.trim().to_string())))).collect()), script_clock: std::time::Instant::now(), script_held: Vec::new(), home: None, preferred: None, hud: Hud::default(), moved: 0.0, pointer: Default::default(), screenshot: false, autorun: false, logged_out: false, connection_failed: None, own_alpha: 1.0, input_stopped: false, pad: Default::default(), pad_reader: None, pad_held: Vec::new(), pad_look: 0.0, pad_steering: false, pad_pointer: (0.0, 0.0), pad_at: std::time::Instant::now() };
     // (entering the game: the loading screen, `ServerLogin3DModule_t::InitialiseMessage`)
     if app.live.is_some() {
         // (started from the character list, whose window has had the screen up since the character's ticket came: it

@@ -445,6 +445,41 @@ impl App {
         for (began, spark) in &self.blade_sparks {
             drawn.sparks.extend(spark.particles(began.elapsed().as_secs_f32()));
         }
+        self.special_attacks(drawn);
+    }
+
+    /// The special attacks' own looks (`specials`, this client's own): each melee special's blow placed on the posed
+    /// bodies as it lands, as a blade's hit is, and drawn from its age; and Dimach's light on the hands of the one who
+    /// swings it, where the posed body has them now, until its time is over or its blow has landed.
+    fn special_attacks(&mut self, drawn: &mut Drawn) {
+        let follow = self.follow_shift;
+        let now = std::time::Instant::now();
+        for s in std::mem::take(&mut self.special_struck) {
+            let body = |id: u32| self.casters.iter().find(|c| c.id == id && id != 0).map(|c| if c.own { c.shifted(follow) } else { c.clone() });
+            let (attacker, target) = (body(s.attacker), body(s.target));
+            fn end(c: &crate::blobshadow::Caster) -> crate::gunfire::End<'_> {
+                crate::gunfire::End { frames: &c.attractors, at: c.translation, top: c.size.top, reach: c.size.reach }
+            }
+            // (a target that is not drawn: where the server has it)
+            let aim = target.as_ref().map(end).or(s.at.map(|at| crate::gunfire::End { frames: &[], at, top: 0.0, reach: 0.0 }));
+            self.special_strikes.extend(crate::specials::resolve(&s, attacker.as_ref().map(end), aim).map(|strike| (now, strike)));
+            // (the light has done its work)
+            if s.special == crate::specials::Special::Dimach {
+                self.special_charges.retain(|c| c.1 != s.attacker);
+            }
+        }
+        crate::specials::keep(&mut self.special_strikes);
+        for (began, strike) in &self.special_strikes {
+            drawn.sparks.extend(strike.particles(began.elapsed().as_secs_f32()));
+        }
+        self.special_charges.retain(|c| c.0.elapsed().as_secs_f32() < crate::specials::CHARGE);
+        if crate::prefs::effect_category_active(crate::prefs::MUZZLE) {
+            for (began, id, seed) in &self.special_charges {
+                let Some(c) = self.casters.iter().find(|c| c.id == *id) else { continue };
+                let frames = if c.own { c.shifted(follow).attractors } else { c.attractors.clone() };
+                drawn.sparks.extend(crate::specials::charge(&frames, began.elapsed().as_secs_f32(), *seed));
+            }
+        }
     }
 
     /// The shots under way, the tracers between two bodies and the hits.
