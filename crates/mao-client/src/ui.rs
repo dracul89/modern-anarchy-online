@@ -1507,7 +1507,8 @@ impl Ui {
                     let name = crate::macros::get(id).map_or(name, |m| m.name);
                     chat_window.macro_made = Some((id, name));
                 }
-                if option_panel.show(&ctx, palette, &mut cc.store, &hud.stats, &mut settings.keymap) {
+                let (storms, intensity) = (&mut settings.modern_storms, &mut settings.storm_intensity);
+                if option_panel.show(&ctx, palette, &mut cc.store, &hud.stats, &mut settings.keymap, &mut |ui, page| page == crate::gui::options::ENVIRONMENT && crate::precipitation::options(ui, storms, intensity)) {
                     requests.save = true;
                 }
                 if std::mem::take(&mut option_panel.client_settings) {
@@ -2430,7 +2431,8 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
             match preview_cc.as_mut() {
                 Some(cc) => {
                     cc.show(&ctx, &palette, &hud.stats, &|_| false);
-                    preview_panel.show(&ctx, &palette, &mut cc.store, &hud.stats, &mut settings.keymap);
+                    let (storms, intensity) = (&mut settings.modern_storms, &mut settings.storm_intensity);
+                    preview_panel.show(&ctx, &palette, &mut cc.store, &hud.stats, &mut settings.keymap, &mut |ui, page| page == crate::gui::options::ENVIRONMENT && crate::precipitation::options(ui, storms, intensity));
                     let docked = crate::vitals::show_docked(&ctx, hud.camera_yaw, &hud.stats, &hud.stat_parts, &palette, &cc.docks);
                     // (the AGG/DEF slider let go, for a preview's MAO_DRAG)
                     if let Some(v) = docked.aggdef {

@@ -813,8 +813,13 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
     // `MAO_WEATHER=<entry>:<value>,…`: the weather's rain, snow or storms as they stand after two seconds of frames, and
     // their fog (as the live client gathers it, `environment::compute`); `MAO_STORMS=original|modern` their look (modern
     // without).
+    // `MAO_STORM_INTENSITY=<0 to 1>`: the "Storm intensity" setting for the picture.
+    if let Some(x) = std::env::var("MAO_STORM_INTENSITY").ok().and_then(|v| v.parse::<f32>().ok()) {
+        crate::precipitation::set_intensity(x);
+    }
+    let tamed = || crate::precipitation::forced().map(|v| crate::precipitation::tame(v, crate::precipitation::intensity()));
     let modern_storms = std::env::var("MAO_STORMS").ok().and_then(|v| crate::settings::modern_look(&v)).unwrap_or(true);
-    if let Some(v) = crate::precipitation::forced().filter(|_| !scene.under_water) {
+    if let Some(v) = tamed().filter(|_| !scene.under_water) {
         if let Some((colour, density)) = crate::environment::compute(&[], None, [0.0; 3], 1, 0.0, scene.daylight).fog {
             scene.area_fog = crate::environment::add_fog(scene.area_fog, colour, density, 1.0);
             if scene.fog.1 > 1.0e8 {
@@ -837,7 +842,7 @@ pub fn headless_on(model: &Model, textures: &Textures, out: &str, ui: Option<(&H
             scene.shells.extend(frame.shells);
         }
     }
-    if let Some(v) = crate::precipitation::forced().filter(|_| !modern_storms) {
+    if let Some(v) = tamed().filter(|_| !modern_storms) {
         let (eye, forward) = (camera.eye(), (camera.target - camera.eye()).normalize_or_zero());
         let mut fx = crate::precipitation::WeatherFx::default();
         let mut sheets = Vec::new();

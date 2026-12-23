@@ -276,6 +276,57 @@ pub fn shell(vertices: Vec<ShellVertex>) -> Option<mao_render::Shell> {
     (!vertices.is_empty()).then_some(mao_render::Shell { sprite: NO_SPRITE, additive: false, vertices })
 }
 
+/// The "Storm intensity" setting (`Settings::storm_intensity`) as the bits of its number, for the network thread's
+/// `environment::compute`: the viewer sets it each frame ([`set_intensity`]). 1 until then: the game's own weather.
+static INTENSITY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// See [`INTENSITY`]. Kept within 0 to 1; a number that is none counts as 1.
+pub fn set_intensity(intensity: f32) {
+    let x = if intensity.is_finite() { intensity.clamp(0.0, 1.0) } else { 1.0 };
+    INTENSITY.store(x.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn intensity() -> f32 {
+    f32::from_bits(INTENSITY.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// The storms' options as the option window shows them under its "Video / Environment" page (the user's place for
+/// them, 2026-12-22): the storms' look (`Settings::modern_storms`) and the "Storm intensity" slider
+/// (`Settings::storm_intensity`, in steps of 5%). Whether either changed.
+pub fn options(ui: &mut egui::Ui, modern: &mut bool, intensity: &mut f32) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label("Storms");
+        changed |= ui.radio_value(modern, true, "Modern").on_hover_text("Rain, snow, sand storms and fallout as real storms look: dense rain lit by the sky, wet ground with puddles and splashes, a haze that swallows the distance, dust and sand blowing past and over the ground, the sun dimmed.").changed();
+        changed |= ui.radio_value(modern, false, "Original").on_hover_text("The original game's storms: its lines of rain and dust and its tints over the screen.").changed();
+    });
+    let slider = egui::Slider::new(intensity, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text("Storm intensity");
+    changed |= ui.add(slider).on_hover_text("How far the weather's storms build up: the rain, the snow, the sand and dust storms and the fallouts, with their haze, their wind and their sound. 100% is the game's own weather; at 0% a storm is an overcast day. It works with both looks of the storms.").changed();
+    ui.add_space(6.0);
+    changed
+}
+
+/// The weather table with its storms turned down to `intensity` (0 to 1; at 1 the table as it is), the client's own
+/// "Storm intensity" setting: the rain or snow (entry 0) and the four storms (entries 3 to 6) come to that share of
+/// what the game rolled, and so does the wind they blow: the roll sets the wind to 33 times the sand storm or a
+/// fallout (`mao_formats::weather::roll`: the first of entries 3, 5 and 6 that is above 0), and that share of the wind
+/// goes down with the storm. The fog, the clouds, the cold, the thunder and lightning and the rest stay: a storm turned
+/// down to nothing is an overcast day. Everything that reads the table follows it: the lines and tints or the client's
+/// own storms, the fog `environment::compute` gathers, the rain's and the winds' sounds, the plants' sway.
+pub fn tame(mut v: [f32; 14], intensity: f32) -> [f32; 14] {
+    let s = if intensity.is_finite() { intensity.clamp(0.0, 1.0) } else { 1.0 };
+    if s >= 1.0 {
+        return v;
+    }
+    let strongest = [v[3], v[5], v[6]].into_iter().find(|x| *x > 0.0).unwrap_or(0.0);
+    let blown = (strongest * 33.0).min(v[7].max(0.0));
+    v[7] -= blown * (1.0 - s);
+    for k in [0, 3, 4, 5, 6] {
+        v[k] *= s;
+    }
+    v
+}
+
 /// The weather table held by `/fxscript storm` or `/fxscript weather` (`crate::fxtest`), over the game's.
 static HELD: std::sync::Mutex<Option<[f32; 14]>> = std::sync::Mutex::new(None);
 
@@ -303,6 +354,44 @@ pub fn forced() -> Option<[f32; 14]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The storm intensity setting turns the rain and the storms down, and the wind a storm blows with them; the rest
+    /// of the table stays, and at 100% all of it.
+    #[test]
+    fn a_storm_is_turned_down_to_the_setting() {
+        // (a sand storm at its full: the roll's wind of 33, clouds raised to it, some thunder)
+        let mut sand = [0.0f32; 14];
+        (sand[2], sand[3], sand[7], sand[8], sand[9], sand[10]) = (1.0, 1.0, 33.0, 6.0, 0.4, 0.7);
+        assert_eq!(tame(sand, 1.0), sand);
+        assert_eq!(tame(sand, 7.0), sand);
+        assert_eq!(tame(sand, f32::NAN), sand);
+        let half = tame(sand, 0.5);
+        assert_eq!((half[3], half[7]), (0.5, 16.5));
+        assert_eq!((half[2], half[8], half[9], half[10]), (1.0, 6.0, 0.4, 0.7));
+        let none = tame(sand, 0.0);
+        assert_eq!((none[3], none[7], none[2]), (0.0, 0.0, 1.0));
+        assert_eq!(tame(sand, -3.0), none);
+        // (rain blows no wind of its own: the area's wind stays, the rain and what makes it snow as they were)
+        let mut rain = [0.0f32; 14];
+        (rain[0], rain[1], rain[2], rain[7], rain[8]) = (0.8, 0.2, 0.8, 5.5, -1.0);
+        let light = tame(rain, 0.25);
+        assert!((light[0] - 0.2).abs() < 1e-6);
+        assert_eq!((light[1], light[2], light[7], light[8]), (0.2, 0.8, 5.5, -1.0));
+        // (a storm fading in over a windy state: only the storm's share of the wind goes down; the dust storm, entry 4,
+        // blows none)
+        let mut fading = [0.0f32; 14];
+        (fading[5], fading[7]) = (0.25, 12.0);
+        let t = tame(fading, 0.2);
+        assert!((t[5] - 0.05).abs() < 1e-6 && (t[7] - (12.0 - 8.25 * 0.8)).abs() < 1e-4, "{t:?}");
+        let mut dust = [0.0f32; 14];
+        (dust[4], dust[7]) = (1.0, 4.0);
+        assert_eq!((tame(dust, 0.5)[4], tame(dust, 0.5)[7]), (0.5, 4.0));
+        // (what the client's own storms make of it follows)
+        let of = crate::storms::Weather::of(&half);
+        assert_eq!((of.dust, of.sand), (0.5, 0.5));
+        // (the setting as the network thread reads it starts at the game's own weather)
+        assert!((0.0..=1.0).contains(&intensity()));
+    }
 
     /// The rain's look by the weather's entry 8: rain above 4, snow at −0.5 and below, a blend between; dimmed by the
     /// light, never below a half.

@@ -273,9 +273,15 @@ pub fn read_back(tree: &Tree, store: &mut Store) {
     }
 }
 
+/// The name of the "Video / Environment" page's scroll client in `OptionPanel/Root.xml`: under its options the window
+/// draws this client's own that belong there (the storms).
+pub const ENVIRONMENT: &str = "video_env_scroll";
+
 struct Page {
     /// The folders and the page's name.
     path: Vec<String>,
+    /// The page's scroll client by its name in the file (`video_env_scroll`): which page it is, whatever the language.
+    client: String,
     tree: Tree,
     root: Id,
 }
@@ -401,7 +407,7 @@ impl OptionPanel {
                 let mut tree = Tree::default();
                 let Some(id) = super::create(&mut tree, e) else { continue };
                 let path = label.split('/').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-                self.pages.push(Page { path, tree, root: id });
+                self.pages.push(Page { path, client: e.text("scroll_client", "").to_string(), tree, root: id });
             }
             if !self.pages.is_empty() {
                 return;
@@ -473,8 +479,9 @@ impl OptionPanel {
     }
 
     /// The window over this client's keys (the fixed keys shown, the rebindable ones edited in "Key bindings"); whether
-    /// the keys changed.
-    pub fn show(&mut self, ctx: &egui::Context, palette: &crate::theme::Palette, store: &mut Store, stats: &BTreeMap<u32, i64>, keymap: &mut crate::settings::Keymap) -> bool {
+    /// the keys changed. `own` draws this client's own options under a page's (given the page's scroll client, see
+    /// [`ENVIRONMENT`]) and says whether one changed, which counts as a change too.
+    pub fn show(&mut self, ctx: &egui::Context, palette: &crate::theme::Palette, store: &mut Store, stats: &BTreeMap<u32, i64>, keymap: &mut crate::settings::Keymap, own: &mut dyn FnMut(&mut egui::Ui, &str) -> bool) -> bool {
         if !self.open {
             self.binds = None;
             return false;
@@ -590,7 +597,11 @@ impl OptionPanel {
                 // (the values' texts change, and the fonts' sizes settle after the first frames)
                 page.tree.relayout = true;
                 crate::chrome::scroll(ui, palette, egui::ScrollArea::vertical().id_salt(("option-page", *selected)).max_height(height).auto_shrink([false, false]), |ui| {
-                    super::host::show(ui, &mut page.tree, page.root, skin.as_deref(), palette);
+                    // (this client's own options first: the page takes all the room left, and the row is laid out across)
+                    ui.vertical(|ui| {
+                        changed |= own(ui, &page.client);
+                        super::host::show(ui, &mut page.tree, page.root, skin.as_deref(), palette);
+                    });
                 });
                 read_back(&page.tree, store);
                 page.tree.signals.clear();

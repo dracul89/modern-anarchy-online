@@ -1895,6 +1895,8 @@ Checked offline only: `MAO_STRIKE=<dx>,<dy>[,<seconds>[,soft]]` (or `ahead,<metr
 - [ ] Lightning: Original: only the original's flashes in the clouds and the bolts, as before
 - [ ] Lightning flashes at 0%: the bolts show, the clouds and the world do not flash; at 50% half as bright
 - [ ] Soft lightning flashes on: each strike is one smooth brightening and fading, no flicker, the clouds' flashes steady
+- [ ] Storm intensity at 50% in a sand storm or heavy rain (`/fxscript storm` holds one): about half the fall and haze, less wind in the plants, quieter rain and storm wind; at 0% an overcast day with nothing falling; at 100% as before
+- [ ] Storm intensity moved in the option window (F10, Video / Environment) changes the storm at once and is kept for the next start; the Storms look beside it switches the storms' look; `/setoption storm_intensity 60%` changes it in the game at once
 - [ ] Lightning shakes the view off: a strike close by no longer jolts the camera; on (the default) it does, as before
 - [ ] The frame rate under water is close to the frame rate above it (the shafts are marched per pixel)
 

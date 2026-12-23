@@ -80,8 +80,9 @@ impl Gather {
 /// The environment at `position` (server coordinates) on `day` at `seconds` into it, with the day's intensity.
 pub fn compute(areas_list: &[Area], base: Option<&[u8; 26]>, position: [f32; 3], day: i32, seconds: f32, daylight: f32) -> Environment {
     let (blend, weather) = areas::blend_with_weather(areas_list, position, Some((day, seconds)), base);
-    // (`MAO_WEATHER`: the table set by hand, for a look at the rain or a storm)
-    let v = crate::precipitation::forced().unwrap_or(weather.v);
+    // (`MAO_WEATHER`: the table set by hand, for a look at the rain or a storm; either way its storms turned down to the
+    // "Storm intensity" setting, so that the fog below and all that reads the table follow it)
+    let v = crate::precipitation::tame(crate::precipitation::forced().unwrap_or(weather.v), crate::precipitation::intensity());
     let mut fog = Gather::new();
     // the weather fog
     fog.add([v[1] * 0.7; 3], v[1]);

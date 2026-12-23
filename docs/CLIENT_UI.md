@@ -11110,3 +11110,46 @@ Tests: `a_shell_is_made_in_the_meshs_measure_and_over_the_skin_alone` (effects),
 **What is not known.** The live picture cannot be made headless: the three causes above are each a departure from the
 original that puts a shell inside or off a moving body, and which of them the user saw was not told apart. A CAT mesh
 of more than 1000 vertices (the wolf's 1127) has no shell, as in the original.
+
+## Storm intensity (2026-12-22)
+
+**What.** A slider for how far the weather's storms build up, the client's own, at the user's word (2026-12-22:
+"I'd like a slider for how intense storms can get. My argument for keeping them high is it's a partially
+terraformed planet"). `Settings::storm_intensity`, 0 to 1, 1 by default: the game's own weather.
+
+**Where it is set.** In the game's option window (F10), on the "Video / Environment" page, with the storms' look
+("Storms: Modern / Original") beside it: the user's place for them (2026-12-22, "move storm and intensity under F10
+menu > Environment"; the slider was on the launcher's Visual page for some hours and is no longer there, the
+storms' look is still in the launcher's table of looks as well). The page is the skin's (`OptionPanel/Root.xml`,
+its scroll client `video_env_scroll`: `gui::options::ENVIRONMENT`); the window draws this client's own options
+above the page's (`OptionPanel::show`'s `own`, `precipitation::options`), since the page takes all the room under
+them, and a change is saved as a change of the keys is. Picture: `MAO_UI_PREVIEW=optionpanel MAO_OPTION_PAGE=3`.
+Also `/setoption storm_intensity <share or percentage>` (also `storm_strength`; a number above 1 or with a % is a
+percentage, as for `lightning_flash`); the search bar's settings. `storm_intensity = ` under `[window]` in mao.ini.
+
+**What it does** (`precipitation::tame`). The weather table of fourteen values (`mao_formats::weather`) is scaled
+where the client reads it, in `environment::compute`: the rain or snow (entry 0) and the four storms (entries 3 to
+6: sand storm, dust storm, red and green fallout) come to that share of what the game rolled. The roll sets a
+storm's wind to 33 times the storm (the first of entries 3, 5 and 6 above 0; FUN_100bcec6), so that much of the
+wind (entry 7) goes down by the same share; an area's own wind under rain or a dust storm stays. The fog (1), the
+clouds (2), what makes rain snow (8), thunder and lightning (9, 10) and the rest stay: a storm at 0% is an overcast
+day, and the lightning has its own sliders.
+
+Because the table is scaled at its one source, everything that reads it follows, under either storms look: the
+original's lines and tints (`precipitation.rs`) or the client's own storms (`storms.rs`: drops, haze, wet ground,
+dimmed sun, blown dust), the fog gathered for the mist and the storms' colours, the rain's and the storm winds'
+sounds (`ambience.rs`), the plants' sway, the footprints' wetness and the breath in snow. A table held by
+`/fxscript storm` or `MAO_WEATHER` is scaled too, so the slider can be tried on a held storm.
+
+The setting lives with the viewer and the table is read on the network thread, so the viewer hands the number over
+each frame (`precipitation::set_intensity`, an atomic; 1 until the first frame).
+
+**Why a share and not a cap.** A storm state is rolled at its full (a sand storm or a fallout is 1, faded in and
+out), so a cap would cut every storm to the same flat top; a share keeps each storm's rise and fall and brings its
+peak to the slider's number, which is what "how intense storms can get" asks for.
+
+**Tests.** `precipitation::tests::a_storm_is_turned_down_to_the_setting`; the setting's words and file round trip in
+`settings::tests`. Pictures: `MAO_STORM_INTENSITY=<0 to 1>` with `MAO_WEATHER=<entry>:<value>,...` on a
+`map <pf> --image` run.
+
+**What is not done.** It cannot go above 100%.
