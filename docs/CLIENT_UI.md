@@ -2422,7 +2422,7 @@ The original casts no shadows from buildings or props; each character (every CAT
 
 ## The characters' animations, from the original's code
 
-A character's animations are now kept as `VisualCATMesh_t` keeps them (`mao_formats::animstack`, from displaysystem's `catloader.rs` / `catrun.rs` and randy31's `anim.rs`): a list by priority where each animation claims body layers (every player animation tags its bone tracks 1 or 2, the root both), plays the tracks on the layers not claimed above it, fades in over what was left of the cycle at its priority (200–300 ms) and, if it runs a counted number of laps, fades out again before its last; a looping one that has faded in drops the earlier animations of its priority, a counted one goes when its laps are done. The pose comes from the chain of blends from the top: on a track an animation plays it is faded over the chain by its weight, on a track it does not the chain's pose stands. `Characters::drive` (`net.rs`) tells the stack what the original's code tells the mesh: the movement at priority 0 claiming layer 2 (FUN_1006c370), its range from the `loopstart`/`loopend` notes for the start, the cycle and the stop (FUN_10010929), its speed scaled every frame (`SetSpeedScale`), a social action once at priority 0 claiming nothing (FUN_10010a46) — so a wave plays over walking legs instead of replacing the walk. Attacks (priority −2 on the layer the table leaves) are not driven yet.
+A character's animations are now kept as `VisualCATMesh_t` keeps them (`mao_formats::animstack`, from displaysystem's `catloader.rs` / `catrun.rs` and randy31's `anim.rs`): a list by priority where each animation claims body layers (every player animation tags its bone tracks 1 or 2, the root both), plays the tracks on the layers not claimed above it, fades in over what was left of the cycle at its priority (200–300 ms) and, if it runs a counted number of laps, fades out again before its last; a looping one that has faded in drops the earlier animations of its priority, a counted one goes when its laps are done. The pose comes from the chain of blends from the top: on a track an animation plays it is faded over the chain by its weight, on a track it does not the chain's pose stands. `Characters::drive` (`net.rs`) tells the stack what the original's code tells the mesh: the movement at priority 0 claiming no layer (FUN_1006c370 hands on its action's layer, `~mask & 3` of the action table, which is none for a walk, a run, an idle or a stance; the 2 it also passes is the range FUN_10010929 plays, `loopstart` to `loopend`, and was taken for the layer until 2026-12-22, see "An attack's swing moved the legs alone" below), its range from the `loopstart`/`loopend` notes for the start, the cycle and the stop (FUN_10010929), its speed scaled every frame (`SetSpeedScale`), a social action once at priority 0 claiming nothing (FUN_10010a46). An attack's swing plays at priority −2 on every track the movement leaves it, which is all of them.
 
 ## The statels' level of detail, from the original's code
 
@@ -10804,3 +10804,211 @@ a scroll bar that the original, which draws slots without counting them, does no
 
 **What is not done.** The shop's lists fill whole rows of their view; a row cut by the view's lower edge shows
 slots only where the items' rows reach. A player trade's lists use the same code and show their empty slots too.
+
+## Gun fire (2026-12-22)
+
+**What.** A round shown for every attack with a gun: a flash at the muzzle, a tracer to the target, an impact on a
+hit, a spent casing. The client's own design, at the user's word (2026-12-22: "the old ones often shot backwards so
+we should go for our own"). The original has nothing to port here in any case: no code that flashes a held gun was
+found (see "No muzzle flash on held guns" above; the `muzzleflash` attractor effect is a turret's), and a weapon
+attack plays its animation and its sounds only.
+
+**When.** At the attack's animation note, where the fire sound is played (`net/play/sounds.rs` `note_sounds`,
+events 0xb and 0x8e to 0x91, the original's FUN_10068e42): when the weapon of the swing's place has an ammunition
+kind (stat 420), `gunfire::fired` makes a `Fired` (who, at whom and where the target stands, the hand, the kind,
+hit / critical / miss from the attack's `AttackInfo`, a seed) and the frame's update carries it to the viewer
+(`Update::gun_fired`). So a burst that plays three notes fires three rounds, and a weapon without the stat (a
+sword, a fist) fires none.
+
+**The kinds** (`gunfire::Ammo::of`, the names of GUI.dll's FUN_1003732c): 1 energy and 10 self supplied (blue
+flash, a glowing bolt, no casing), 2 bullets (pale streak, brass casing), 3 flamethrower (a stream of puffs, no
+streak), 4 shotgun shells (five pellets within two and a half degrees, a red shell), 5 arrows (a dark shaft at
+60 m/s, no flash), 6 grenades (a lobbed glow at 30 m/s that bursts where it lands, hit or not), 7 blood (a red
+streak), 8 bazooka (a rocket at 45 m/s trailing fire, a burst). The game has 2319 energy weapons, 2254 that fire
+bullets, 438 shotguns, 377 bows, 313 grenade launchers, 240 flamethrowers, 141 self supplied, 13 rocket launchers
+and one that fires blood (`mao-client <game> guns`).
+
+**From where.** The gun's own fire point: 167 of the 220 meshes the name index calls weapons carry a connector
+named for it (`Attractor01_weaponfire`, or with other numbers before and after it, one `weaponsfire`, one with a
+tab after its name: `net::fire_point` takes the first whose name holds either word). The posing code adds it to
+the body's frames as "(weapon fire, right)" or "(weapon fire, left)" (`net::fire_frames`: the connector carried
+on the hand's attractor, as `wear` carries the mesh itself; cached by mesh), so it follows the hand through the
+attack's animation. A held mesh without one fires from the hand's attractor. The viewer finds the two ends as the
+round arrives (`gunfire::resolve`, from `App::gun_fire`): the shooter's fire point on its posed body (a shooter
+that is not drawn fires nothing), the target seven tenths of the way up its body as it stands
+(`blobshadow::Size::top`: a leet's chest as a giant's), or 1.2 m over the feet of a target that is not drawn. The
+torso sphere among the frames is not used: a human's is centred 0.25 m up. A miss is turned four degrees aside,
+left or right by the round's seed, and runs three metres on.
+
+**How it is drawn.** `GunShot::particles(age, parts)` is a pure function of the round's age, in the particle pass
+with the game's own sprite sheets (`muzzleflash_1_side.png` and `_front`, `muzzleflash_2_side.png` and `_3_side`,
+`muzzle_flash_blast.png`, `blue_flash_side.png` and `_front`, `beam.png`, `flare.png`, `explo05_01_v01.png`): the
+flash 0.07 s, one sprite laid along the line and one facing the eye; the tracer a streak whose head flies the line
+at 150 m/s (never less than 0.05 s) and whose tail never reaches back behind the gun; the impact 0.25 s, six
+sparks thrown back toward the gun (twelve and a larger flash on a critical); the casing 1.5 s, thrown 1.6 m/s to
+the gun's right and 1.8 m/s up from a little behind the muzzle, falling at 9.8 m/s², bouncing once with a third
+of its speed, drawn larger than life (4 cm by 9) to be seen. With "Effect lights: Modern" the flash lights what
+is round it, as every additive sprite does. At most 64 rounds' casings are kept (`gunfire::keep`).
+
+**Switches.** On by default, the user's explicit exception to "modern looks are opt-in". The original's own
+options hide the parts (`prefs::effect_category_active`): `MuzzleFlashFX` the flash and the casings, `TracersFX`
+the tracer and the impact.
+
+**Creatures (added the same day, "Do creature next").** A creature mostly holds no weapon item: its attack names
+one of its natural weapons by a four-letter code (`AttackInfo`'s `WeaponInstance`, `EntityInfo::natural_weapons`,
+CMB-016), and that template has no ammunition kind. `note_sounds` takes the held weapon, else that one, and for a
+creature (a name that is no player's) hands `gunfire::fired` the weapon's damage type as well (stat 436):
+`Ammo::of_damage` makes 90 projectile a bullet's round, 92 energy and 95 cold a bolt, 97 fire a flame, 93
+chemical, 94 radiation and 96 poison a green spit (`Ammo::Spit`: a streak with a glow at its head, 40 m/s, green
+sparks); 91 melee and anything else nothing. No casing (`GunShot::casing`). The type alone does not say that
+anything flies: of the 6,674 templates of the natural weapons' kind (stat 23 = 17153) 4,020 have a type other
+than melee, fists, bites and swings among them (an engineer's automaton's left fist does energy damage at a range
+of 2; the captures' nine kinds of creature have two energy and two chemical weapons among nineteen). So such a
+round is made only across a gap: `resolve` gives none when the two stand within `MELEE_GAP`, 3 m, of each other
+after both bodies' reach (`blobshadow::Size::reach`) is taken off. A blow that lands from beyond that is a shot
+whatever its template is called; nearer it is the blow the animation shows. Players never get these: a blade of
+fire or a thrown cake has no ammunition kind either and fires nothing, as before. From where: a held gun's fire
+point as before (an NPC with a gun always fired as a player does), else a point the body has for its attacks
+(`Attractor12_attack1`, `Attractor13_attack2` for the left place, `..._weaponfire`, `..._shoot-beam`: 24 of the
+861 bodies, turrets, towers and mechs), else the hand, else `Attractor01_head` (814 bodies), else seven tenths up
+the body and half its reach toward the target. Fire from beyond a flame's reach (9 m) flies as a ball of it, the rocket's look. 838 of the creatures'
+929 attack animations have the fire note; the rest fire nothing. Pictures: `mao-client <game> creature
+<template hex> <out.png>` with `MAO_GUNSHOT=0`, `MAO_GUNSHOT_DAMAGE=<stat 436>`, `MAO_GUNSHOT_TO`,
+`MAO_GUNSHOT_TOP`; counts: `guns` with `MAO_GUNS_RANGED`, `MAO_GUNS_BODIES`, `MAO_GUNS_NOTES`,
+`MAO_GUNS_CAPTURES=<folder>`.
+
+**Tests.** `gunfire::tests` (seventeen: the kinds, a melee weapon, the tracer never behind the gun nor past the
+target, a miss past it, the impact, the flash, the casing's flight, rounds of no length, the switches, the ends,
+the cap; a creature's round by its damage type, the gap it needs, a body's attack point before its head, fire
+beyond a flame's reach); `a_held_gun_gives_the_body_a_fire_point` (net, `MAO_GAME`: the medium shotgun's mesh 7797 in a hand).
+Pictures: `mao-client <game> gunshot <breed> <sex> <weapon template> <mesh> <out.png>` with
+`MAO_GUNSHOT=<kind>[,miss|crit]`, `MAO_AURA_TIME`, `MAO_GUNSHOT_TO`, `MAO_GUNSHOT_HAND=left`; it poses the body
+until the attack's fire note comes.
+
+**A nano deck casts** (the user's test of 2026-12-22: "Nano deck should look like a nano cast not a bullet"). A
+Cyberdeck's ammunition kind is 10, self supplied, as a solar-powered pistol's is, so it fired an energy bolt with a
+muzzle flash. What tells a deck from a gun is the skill it attacks with: `gunfire::nano_deck` takes a weapon for one
+when the nano skills (127 to 132: Matter Metamorphosis, Biological Metamorphosis, Psychological Modification, Matter
+Creation, Time and Space, Sensory Improvement) are 51 percent or more of its attack skills (template list 12; every
+Cyberdeck attacks by Matter Creation at 100, `guns` with `MAO_GUNS_SKILLS`). Its round is `Ammo::Nano` in the damage
+type's colour (stat 436, the blades' table `blade::colour_of`), made by `gunfire::cast` at the same fire note: a glow
+gathers at the hand with four motes drawn in to it (`GATHER`, 0.16 s), then a bolt of light with a white heart flies
+to the target at 28 m/s, six motes winding round its path behind it, and a hit opens into a ring of motes with a
+glow that swells and fades (wider, with sixteen motes, on a critical hit). No flash, no casing, no streak; a miss
+flies past and shows nothing where it ends. Test `a_nano_deck_casts`; pictures with `MAO_GUNSHOT_NANO=<stat 436>`,
+e.g. `gunshot 1 2 0x38f27 233251 out.png` (a Basic Cyberdeck).
+
+**What is not done.** A creature whose attack names no natural weapon and that holds none fires nothing (nothing
+says what its attack is). A creature's round leaves its head or hand at the fire note whatever the animation
+does there. The
+tracer ends at the target's chest whatever stands between. The flash is laid along the line to the target, not
+along the barrel. One's own body is posed between the server's updates, so the fire point can be a step of the
+animation behind the body shown. A casing falls to the terrain's height under the shooter (its feet where there
+is no terrain, as indoors) and does not meet walls or floors above it. Sounds and animations are unchanged.
+
+## Blades of light (2026-12-22)
+
+**What.** What a melee energy weapon shows: the blade's light in the hand, an arc behind it on a swing, a spark
+where it hits. The client's own drawing, at the user's word (2026-12-22: "Build out the melee energy"), in
+`blade.rs`. Before it, a melee energy weapon had the body's swing and its sounds and nothing else, and the weapons
+whose blade is light alone were a hilt in the hand.
+
+**Which weapons.** Two kinds, found apart:
+
+- *A light sabre the mesh asks for.* A connector named `eff_lightsabre` followed by up to five hex bytes, or
+  `eff_universal90000`: DisplaySystem's table (FUN_1006d49a, `mao_formats::attractors`) gives it effect 90000
+  with the first four bytes as a colour and the last, over 255 times 4, as a length. The Swords of Dawn
+  (`FFFFFF0055`: white, 1.33 m) and Dusk (`9400000055`: dark red), the Kyr'Ozch energy rapier and light sabre
+  (`...8822`: 0.53 m), the energy knives (three of `00D2FF8820/25`) and Tamtor's Vorpal Rapier (no bytes) are
+  hilts with nothing else; the Kyr'Ozch hammers carry one of 3 cm at the head. `blade::sabres` makes each a
+  blade from the connector along its -z (every hilt's connector has its z down the grip), 0.9 m and red where the
+  name gives neither. How the original draws effect 90000 (kind 5000, a template of four words) was not read.
+  These glow whatever the weapon's skills are.
+- *A melee energy weapon* (`blade::tint`): Melee Energy (skill 104) at 51 percent or more among the skills the
+  template attacks with (list 12), the share at which Gamecode FUN_1009cb07 gives a weapon the kind. The game
+  has 244, on 30 held meshes (`guns` with `MAO_GUNS_MELEE_ENERGY` and `MAO_GUNS_BLADES`). Where the mesh has no
+  light sabre long enough to be a blade, `blade::held` lays a glow over the mesh itself, from its vertices as they
+  hang on the hand: a mesh that stands 0.3 m out of the hand along +y glows from a fifth of the way up to its
+  end; a smaller one (a crystal, a tazer, a shield) glows all round. The colour is the damage type's (stat 436,
+  `blade::colour_of`): 92 energy blue, 95 cold pale blue, 94 radiation yellow-green, 93 chemical green, 96 poison
+  violet, 97 fire orange, 90 a warm white, 91 and the rest a cool white.
+
+**How it reaches the viewer.** As the gun's fire point does: the posing code adds each blade to the body's frames
+(`net::blade_frames`, beside `fire_frames`: the shape carried on the hand's attractor, cached by mesh and colour).
+The frame's name says the hand, which blade of the mesh, the colour, the halo's strength, light sabre or glow, and
+whether the body swings an attack (`(blade r0 940000 00 L S)`); its matrix has the blade's start as its place, its
+reach as its z row and its width as its x row's length, so the body's scale and turn carry them. Whoever poses a
+body with something in its hands says first which hand's weapon is a melee energy weapon's
+(`Characters::blade_tints`, from `net::blade_tint`, kept by template). The viewer reads them back from the posed
+bodies each frame (`blade::blades`, in `App::blades`).
+
+**The glow** (`Blade::glow`). A light sabre is a halo in its colour at full strength (Dusk's dark red would hardly
+show added to the picture) and a core nearly white; a glow over a mesh one soft bar; both breathe a twelfth.
+Each is a `bar`: soft dots drawn out along the blade, each reaching over the next two, even along the length
+within a twentieth and soft at the sides and ends. (The sprite sheets' `beam.png` is bright at one end and thin
+at the other: a blade of it is a spike.) A blade under 6 cm is a point of light.
+
+**The arc** (`blade::Trail`). While the body swings an attack (1.5 s from the swing's start, `blade::SWING`) the
+viewer keeps where each blade of 0.25 m or more was over the last 0.16 s, in the body's own frame
+(`blade::into_body` with the caster's placement), so that neither a step nor a turn makes an arc. The ribbon
+(a `Shell`, added to the picture) runs through those places along a curve, as strong at each as the tip was fast
+there (from 3 m/s, full at 7) and the place is new, strongest along the tip. The swing is asked for because speed
+alone does not tell it from a run: a run's arm moves the tip of a 1.3 m blade at 5 to 8 m/s, a swing at 7 to 17
+(measured with the picture tool). A step faster than 45 m/s is a pose that changed at once and starts the trail
+over.
+
+**The spark** (`blade::Struck`, `blade::Spark`). At the attack's note (`note_sounds`, where the hit is heard) a
+melee energy weapon's hit, critical or not, goes to the viewer (`Update::blade_struck`), which places it on the
+target's side toward the blade: six tenths of its reach out of its middle, no farther than half the way to the
+blade's tip, at the tip's height kept between three and nine tenths of the target's. It shows a flash (0.07 s),
+a cut of light across the body (0.12 s, tilted by chance) and eight sparks thrown back and falling (0.3 s);
+a critical hit's are larger and sixteen. A miss shows nothing.
+
+**Switches.** On by default, as the gun fire. The glow goes with "Environment effects" (the meshes' connector
+effects are that category's), the arc and the spark with "Tracers".
+
+**Tests.** `blade::tests` (eleven: a sabre connector's blade, the mesh's glow and its line, the weapon's kind and
+colours, the frame read back on a turned and scaled body, the glow's bars, the body's frame there and back, the
+arc of a swift blade on a body that turned since, none for a slow one or a jump, only a hit is told, where the
+spark lands, what it shows); `a_held_blade_of_light_is_among_the_body_s_frames` (net, `MAO_GAME`).
+Pictures: the `gunshot` tool with a melee energy weapon and its mesh, e.g. `gunshot 1 2 0x3c1ee 247129 out.png`
+(the Sword of Dusk) or `0x1dd2f 7802` (an E-Blade): `MAO_BLADE_SWING=<seconds>` stops the swing that long after
+it began (else at its note), `MAO_BLADE_PICK=<n>` picks the attack animation, `MAO_BLADE_MOVE=run|walk` runs or
+walks instead, `MAO_BLADE_HIT=<age>[,crit]` with `MAO_GUNSHOT_TO` shows a hit's spark, `MAO_BLADE_OFF` leaves
+the blades out. It prints each blade's ends, look and fastest step.
+
+**What is not done.** The original's own drawing of effect 90000 was not read: the light sabre is a stand-in. The
+light sabre connectors of meshes that are not held (laser bars, a tripwire: statels) are not drawn. A left-hand
+weapon's mesh is not mirrored (as before), so neither is its blade. The spark needs a melee energy weapon's
+template: a light sabre mesh on a weapon of another skill glows and arcs but does not spark. A special attack's
+animation is no swing here and leaves no arc. A creature's blade arcs only when the server names the place it
+swings from. The energy shields glow by their own texture; the round glow over them hardly shows.
+
+## An attack's swing moved the legs alone (2026-12-22)
+
+**The fault** (the user's test: "melee doesn't do the attack animation", "offhand gun animation doesn't work"). A
+player's attack played its animation on the pelvis and the legs only: the arms never swung a blade or raised a gun, in
+either hand. It had been so since attacks were first driven; the blades of light and the gun fire made it plain, and
+the "swings" pictured for the blades' arcs before this day were the weapon being drawn, not swung.
+
+**The cause.** A player's animations tag their tracks by layer: the root both, `Bip01` and the pelvis 1, the spine,
+neck, head and both arms 2, the legs 1 (`cargo run -p mao-formats --example animnotes` prints them). The stack takes
+an animation off the layers that animations of higher priority claim (`apply_animation`, FUN_10074180), and
+`Characters::drive` had the movement, at priority 0, claim layer 2. A swing at priority -2 was left layer 1.
+
+**What the original does.** Gamecode's FUN_1006c370 hands the animation system (its vtable +0x18, FUN_1003c5a4) the
+movement's action with two numbers of its own, `local_14` and `local_c`. FUN_1003c5a4 puts `local_14` in the
+request's range (word 3) and `local_c` in its layer (word 6); FUN_1003bf8c passes them to FUN_10010929 as the range
+it plays (2: `loopstart` to `loopend`; 3: from the end) and the layer `SetAnimation` gets. `local_c` is the action's
+own, from FUN_1003cac9 by FUN_1003ca14 (which zeroes it) and FUN_10010cc2: `~mask & 3` of the action table
+(FUN_100c0720), and a walk's, a run's, an idle's, a swim's and every weapon stance's mask is 3. So the movement
+claims no layer. The earlier port took the 2 of `local_14` for the layer.
+
+**The fix.** `net::MOVEMENT_CLAIMS` is 0, in every place the movement or its flourish is set (a character's, a
+creature's, a vehicle's). A swing now plays on every track over the movement, faded in and out by the stack. Test
+`a_swing_has_the_arms_over_the_stance` (a sword in the right hand, a pistol in the left, standing and running: the
+swing's entry plays layers 3).
+
+**A polymorphed character swings too.** The scene builder posed a character in a creature's body (a polymorph, a
+craft, a mech) with no swing and no fighting stance. It now gives it both (`World::body_swing`): the body's own
+attack animation, as Gamecode's FUN_1006a782 picks for a body without weapon attachment points (action 0x40a).

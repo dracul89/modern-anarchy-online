@@ -117,10 +117,37 @@ impl Play {
             // attack put on it)
             if matches!(event, 0xb | 0x8e..=0x91) {
                 let Some(&(slot, ..)) = self.state.swings.get(&id) else { continue };
+                let (target, hit, amount) = self.state.attacks.get(&(id, slot)).copied().unwrap_or((0, 0, 0));
+                // (the round itself, at the moment its sound is played: this client's own gun fire. Of the weapon the
+                // place holds, or for a creature that holds none the natural weapon its attack named by its code,
+                // CMB-016: a gun's ammunition kind, stat 420; else, for a creature only, the weapon's damage type,
+                // stat 436, `gunfire`: a player's blade of fire or thrown cake has neither and fires nothing)
+                let natural = || {
+                    let code = self.state.swing_codes.get(&id).copied().filter(|&c| c != 0)?;
+                    self.state.infos.get(&id)?.natural_weapons.iter().find(|w| w.2 == code).map(|w| w.0)
+                };
+                if let Some(fires) = self.state.weapon_of(id, slot).filter(|&w| w != 0).or_else(natural) {
+                    let item = self.db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: fires }).ok().flatten();
+                    // (a nano deck's is a cast, whatever ammunition kind its template names: `gunfire::nano_deck`)
+                    let deck = item.as_deref().and_then(crate::gunfire::nano_deck);
+                    let item = item.as_deref().and_then(mao_formats::item::Item::parse);
+                    let stat = |n: u32| item.as_ref().and_then(|i| i.stat(n)).map(|k| k as i32 as i64);
+                    let creature = id != self.own && self.state.names.get(&id).is_some_and(|n| !n.1);
+                    let stands = (if target == self.own { Some(self.position) } else { self.state.position_of(target) }).map(|p| [p[0], p[2], p[1]]);
+                    let seed = self.sounds.rand.next() as u32;
+                    self.state.gun_fired.extend(match deck {
+                        Some(colour) => Some(crate::gunfire::cast(id, (target, stands), slot, colour, hit, amount, seed)),
+                        None => crate::gunfire::fired(id, (target, stands), slot, (stat(420), stat(436).filter(|_| creature)), hit, amount, seed),
+                    });
+                }
+                // (a melee energy weapon's hit, where it is heard: this client's own spark on the target, `blade`)
+                if let Some(colour) = self.state.weapon_of(id, slot).filter(|&w| w != 0).and_then(crate::net::blade_tint) {
+                    let stands = (if target == self.own { Some(self.position) } else { self.state.position_of(target) }).map(|p| [p[0], p[2], p[1]]);
+                    self.state.blade_struck.extend(crate::blade::struck(id, (target, stands), slot, Some(colour), hit, amount, self.sounds.rand.next() as u32));
+                }
                 let Some(weapon) = self.state.weapon_of(id, slot) else { continue };
                 let data = self.db.get(mao_formats::resource::Id { kind: mao_formats::item::TEMPLATE, instance: weapon }).ok().flatten();
                 let sounds = data.map(|d| mao_formats::item::class_sets(&d, 0x14)).unwrap_or_default();
-                let (target, hit, amount) = self.state.attacks.get(&(id, slot)).copied().unwrap_or((0, 0, 0));
                 let target = (if target == self.own { Some(self.position) } else { self.state.position_of(target) }).map(|position| {
                     let info = self.state.infos.get(&target);
                     let max_health = if target == self.own { self.state.stats.get(&1).copied().unwrap_or(0) } else { self.state.health.get(&target).map_or(0, |h| h.1) };

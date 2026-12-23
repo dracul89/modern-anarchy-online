@@ -305,6 +305,16 @@ impl App {
             self.placed.remove(&key);
             self.placed_trails.remove(&key);
         }
+        // (a gun's rounds: kept while either of their switches is on; each part is hidden by its own as it is drawn)
+        let rounds = std::mem::take(&mut u.gun_fired);
+        if shown(crate::prefs::MUZZLE) || shown(crate::prefs::TRACERS) {
+            self.gun_fired.extend(rounds);
+        }
+        // (the melee energy weapons' hits: their sparks go with the tracers)
+        let struck = std::mem::take(&mut u.blade_struck);
+        if shown(crate::prefs::TRACERS) {
+            self.blade_struck.extend(struck);
+        }
         for at in std::mem::take(&mut u.landings) {
             if shown(crate::prefs::OTHERS) {
                 self.sky.landing(at, &|x, z| ground.as_ref().map(|(t, o)| t.height_at(x, z, t.height_scale) + o));

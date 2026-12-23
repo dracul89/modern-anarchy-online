@@ -163,6 +163,8 @@ mod anim;
 mod derived;
 mod gear;
 mod gridfit;
+mod gunfire;
+mod blade;
 mod invwindows;
 mod mailbox;
 mod mailmessage;
@@ -1662,6 +1664,318 @@ fn run(args: &[String]) -> Result<(), String> {
             let data = db.get(id).map_err(|e| e.to_string())?.ok_or("no such resource")?;
             std::fs::write(out, &data).map_err(|e| e.to_string())?;
             println!("{} bytes", data.len());
+            return Ok(());
+        }
+    }
+    // `gunshot <game> <breed> <sex> <weapon template hex> <mesh> <out.png>`: a character firing that weapon, its mesh in the
+    // hand, at the attack's fire note, with the round of `MAO_GUNSHOT=<stat 420 kind>[,miss|crit]` (`MAO_GUNSHOT_TO=x,y,z` for
+    // the target's feet, Z up; `MAO_AURA_TIME` for the round's age; `MAO_GUNSHOT_HAND=left`; `MAO_GUNSHOT_NANO=<stat 436>`
+    // for a nano deck's cast in that damage type's colour; `MAO_GUNSHOT_WARM=<seconds>` stands the body in its fighting
+    // stance that long first, as one who attacks has; `MAO_STACK_TRACE` prints the body's bones and, each frame, the hands'
+    // places and the animations playing with the layers each plays).
+    if let [game, word, breed, sex, weapon, mesh, out] = args {
+        if word == "gunshot" {
+            let db = Arc::new(ResourceDatabase::open_game(Path::new(game)).map_err(|e| e.to_string())?);
+            return net::gunshot_preview(db, breed.parse().map_err(|_| "bad breed")?, sex.parse().map_err(|_| "bad sex")?, number(weapon).ok_or("bad weapon")?, mesh.parse().map_err(|_| "bad mesh")?, out);
+        }
+    }
+    // `guns <game> [text]`: the weapons that fire rounds (`gunfire`) by their ammunition kind (stat 420), and how many of
+    // the meshes the name index calls weapons carry a fire point (`net::fire_point`); with a text, the guns whose names hold it.
+    if let [game, word, rest @ ..] = args {
+        if word == "guns" && rest.len() <= 1 {
+            let db = ResourceDatabase::open_game(Path::new(game)).map_err(|e| e.to_string())?;
+            let wanted = rest.first().map(|t| t.to_lowercase());
+            let mut kinds: std::collections::BTreeMap<i64, usize> = Default::default();
+            for id in db.ids().map_err(|e| e.to_string())?.filter_map(Result::ok).filter(|i| i.kind == mao_formats::item::TEMPLATE) {
+                let Some(item) = db.get(id).ok().flatten().and_then(|d| mao_formats::item::Item::parse(&d)) else { continue };
+                let Some(kind) = item.stat(420).map(|k| k as i32 as i64).filter(|&k| item.stat(76) == Some(1) && gunfire::Ammo::of(k).is_some()) else { continue };
+                *kinds.entry(kind).or_default() += 1;
+                if wanted.as_ref().is_some_and(|w| item.name.to_lowercase().contains(w)) {
+                    // (`MAO_GUNS_SKILLS`: with the skills it attacks with, list 12, and its damage type)
+                    if std::env::var_os("MAO_GUNS_SKILLS").is_some() {
+                        let skills: Vec<_> = db.get(id).ok().flatten().map(|d| mao_formats::item::skill_lists(&d)).unwrap_or_default().into_iter().filter(|l| l.0 == 12).flat_map(|l| l.1).collect();
+                        println!("{:#x} kind {kind} {} skills {skills:?} damage {:?} set {:?}", id.instance, item.name, item.stat(436), item.stat(353));
+                        continue;
+                    }
+                    println!("{:#x} kind {kind} {}", id.instance, item.name);
+                }
+            }
+            for (kind, n) in kinds {
+                println!("{kind:>2} {:?}: {n} weapons", gunfire::Ammo::of(kind));
+            }
+            // (`MAO_GUNS_CAPTURES=<folder of captures>`: the natural weapons the captured creatures were announced with, by
+            // the look their damage type gives a round, with a few creatures of each; and the same count over every
+            // natural weapon of the game, the templates named `..._001` and the like without an ammunition kind)
+            if let Some(dir) = std::env::var_os("MAO_GUNS_CAPTURES") {
+                let look = |template: u32| {
+                    let item = db.get(Id { kind: mao_formats::item::TEMPLATE, instance: template }).ok().flatten().and_then(|d| mao_formats::item::Item::parse(&d))?;
+                    Some((gunfire::Ammo::of_damage(item.stat(436)? as i32 as i64), item.name))
+                };
+                let mut seen: std::collections::BTreeMap<String, (usize, Vec<String>)> = Default::default();
+                let mut creatures: std::collections::BTreeSet<String> = Default::default();
+                for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                    let Ok(text) = std::fs::read_to_string(entry.path().join("dump.txt")) else { continue };
+                    for line in text.lines().filter(|l| l.contains(" kind 271b3a6b ") && l.contains("bytes: ")) {
+                        let h = line.rsplit("bytes: ").next().unwrap_or("").trim();
+                        let data: Vec<u8> = (0..h.len() / 2).filter_map(|i| u8::from_str_radix(h.get(2 * i..2 * i + 2)?, 16).ok()).collect();
+                        let Some(info) = (mao_net::n3::Message { kind: mao_net::n3::ENTITY_INFO, identity: (mao_net::n3::CHARACTER, 1), data }).entity_info() else { continue };
+                        if info.natural_weapons.is_empty() || !creatures.insert(info.name.clone()) {
+                            continue;
+                        }
+                        for &(low, ..) in &info.natural_weapons {
+                            let Some((ammo, weapon)) = look(low) else { continue };
+                            let e = seen.entry(format!("{ammo:?}")).or_default();
+                            e.0 += 1;
+                            if e.1.len() < 10 {
+                                e.1.push(format!("{} ({weapon})", info.name));
+                            }
+                        }
+                    }
+                }
+                println!("{} kinds of creature with natural weapons in the captures", creatures.len());
+                for (ammo, (n, names)) in seen {
+                    println!("captured {ammo}: {n}: {}", names.join("; "));
+                }
+                let mut all: std::collections::BTreeMap<String, usize> = Default::default();
+                for id in db.ids().map_err(|e| e.to_string())?.filter_map(Result::ok).filter(|i| i.kind == mao_formats::item::TEMPLATE) {
+                    let Some(item) = db.get(id).ok().flatten().and_then(|d| mao_formats::item::Item::parse(&d)) else { continue };
+                    if item.stat(76) == Some(1) && item.stat(23) == Some(17153) && item.stat(420).is_none() {
+                        *all.entry(format!("{:?}", item.stat(436).and_then(|d| gunfire::Ammo::of_damage(d as i32 as i64)))).or_default() += 1;
+                    }
+                }
+                println!("every weapon of the natural weapons' kind (stat 23 = 17153): {all:?}");
+            }
+            // (`MAO_GUNS_NOTES`: of the creatures' attack animations (actions 0xb and 0x40a), how many have an attack note)
+            if std::env::var_os("MAO_GUNS_NOTES").is_some() {
+                let mut seen: std::collections::HashMap<u32, Option<Vec<i32>>> = Default::default();
+                let mut tally: std::collections::BTreeMap<(u32, &str), usize> = Default::default();
+                let mut events: std::collections::BTreeMap<i32, usize> = Default::default();
+                for id in db.ids().map_err(|e| e.to_string())?.filter_map(Result::ok).filter(|i| i.kind == mao_formats::npc::TEMPLATE) {
+                    let Some(t) = db.get(id).ok().flatten().and_then(|d| mao_formats::npc::Template::parse(&d)) else { continue };
+                    for &(action, anim) in t.animations.iter().filter(|a| matches!(a.0, 0xb | 0x40a)) {
+                        let notes = seen.entry(anim).or_insert_with(|| {
+                            let a = mao_formats::catanim::parse(&db.get(Id { kind: 0xf6953, instance: anim }).ok()??).ok()?;
+                            Some(a.notes.iter().map(|n| n.event()).collect())
+                        });
+                        let what = match notes {
+                            None => "no animation",
+                            Some(n) if n.iter().any(|e| matches!(e, 0xb | 0x8e..=0x91)) => "an attack note",
+                            Some(n) if n.is_empty() => "no notes",
+                            Some(n) => {
+                                for e in n.iter() {
+                                    *events.entry(*e).or_default() += 1;
+                                }
+                                "other notes only"
+                            }
+                        };
+                        *tally.entry((action, what)).or_default() += 1;
+                    }
+                }
+                for ((action, what), n) in tally {
+                    println!("action {action:#x}: {n} with {what}");
+                }
+                println!("the other notes' events: {events:?}");
+            }
+            // (`MAO_GUNS_BODIES`: the attractors of every body mesh, by name, with how many bodies have each)
+            if std::env::var_os("MAO_GUNS_BODIES").is_some() {
+                let mut names: std::collections::BTreeMap<String, usize> = Default::default();
+                let (mut bodies, mut headed) = (0, 0);
+                for id in db.ids().map_err(|e| e.to_string())?.filter_map(Result::ok).filter(|i| i.kind == 0xf6952) {
+                    let Some(mesh) = db.get(id).ok().flatten().and_then(|d| mao_formats::catmesh::parse(&d).ok()) else { continue };
+                    bodies += 1;
+                    let own: std::collections::BTreeSet<String> = mesh.groups.iter().flat_map(|g| &g.attractors).map(|a| a.name.trim().to_lowercase()).collect();
+                    headed += own.contains("attractor01_head") as usize;
+                    for n in own {
+                        *names.entry(n).or_default() += 1;
+                    }
+                }
+                println!("{bodies} bodies, {headed} with a head attractor");
+                // (the creatures drawn with a body that has its own attack point: template and mesh)
+                for id in db.ids().map_err(|e| e.to_string())?.filter_map(Result::ok).filter(|i| i.kind == mao_formats::npc::TEMPLATE) {
+                    let Some(t) = db.get(id).ok().flatten().and_then(|d| mao_formats::npc::Template::parse(&d)) else { continue };
+                    let Some(mesh) = t.mesh.and_then(|m| db.get(Id { kind: 0xf6952, instance: m }).ok().flatten()).and_then(|d| mao_formats::catmesh::parse(&d).ok()) else { continue };
+                    let points: Vec<&str> = mesh.groups.iter().flat_map(|g| &g.attractors).map(|a| a.name.trim()).filter(|n| ["_attack", "weaponfire", "shoot-beam"].iter().any(|w| n.to_lowercase().contains(w))).collect();
+                    if !points.is_empty() {
+                        println!("template {} mesh {:?}: {points:?}", id.instance, t.mesh);
+                    }
+                    let has = |w: &str| mesh.groups.iter().flat_map(|g| &g.attractors).any(|a| a.name.to_lowercase().contains(w));
+                    if has("attractor01_head") && !has("hand") && id.instance % 37 == 0 {
+                        println!("headed {} mesh {:?}", id.instance, t.mesh);
+                    }
+                    if !has("attractor01_head") && !has("hand") && points.is_empty() {
+                        println!("bare {} mesh {:?}", id.instance, t.mesh);
+                    }
+                }
+                let mut names: Vec<_> = names.into_iter().collect();
+                names.sort_by_key(|n| std::cmp::Reverse(n.1));
+                for (name, n) in names.iter().take(60) {
+                    println!("{n:>5} {name}");
+                }
+            }
+            // (`MAO_GUNS_RANGED`: the weapons without an ammunition kind, by their attack range, stat 287, with a few names of each)
+            if std::env::var_os("MAO_GUNS_RANGED").is_some() {
+                let mut ranges: std::collections::BTreeMap<u32, (usize, Vec<String>)> = Default::default();
+                for id in db.ids().map_err(|e| e.to_string())?.filter_map(Result::ok).filter(|i| i.kind == mao_formats::item::TEMPLATE) {
+                    let Some(item) = db.get(id).ok().flatten().and_then(|d| mao_formats::item::Item::parse(&d)) else { continue };
+                    if item.stat(76) != Some(1) || item.stat(420).is_some_and(|k| gunfire::Ammo::of(k as i32 as i64).is_some()) {
+                        continue;
+                    }
+                    let e = ranges.entry(item.stat(287).unwrap_or(0)).or_default();
+                    e.0 += 1;
+                    if e.1.len() < 12 && !e.1.iter().any(|n| n[..n.len().min(14)] == item.name[..item.name.len().min(14)]) {
+                        e.1.push(format!("{} ({:#x}, 420={:?}, 436={:?}, 23={:?})", item.name, id.instance, item.stat(420).map(|k| k as i32), item.stat(436), item.stat(23)));
+                    }
+                }
+                for (range, (n, names)) in ranges {
+                    println!("range {range}: {n}: {}", names.join("; "));
+                }
+            }
+            // (`MAO_GUNS_SWINGS`: every attack action of the weapon sets, stat 353, in each hand, with the animation file each
+            // body plays for it and the events of that file's notes: a swing with no file plays nothing, and one with no
+            // attack note sounds and fires nothing)
+            if std::env::var_os("MAO_GUNS_SWINGS").is_some() {
+                let names = db.get(Id { kind: 0xf424a, instance: 1 }).map_err(|e| e.to_string())?.ok_or("no instance names")?;
+                let index = mao_formats::instances::Instances::parse(&names).map_err(|e| e.to_string())?;
+                let mut sets: std::collections::BTreeMap<u32, (usize, Vec<u8>, String)> = Default::default();
+                for id in db.ids().map_err(|e| e.to_string())?.filter_map(Result::ok).filter(|i| i.kind == mao_formats::item::TEMPLATE) {
+                    let Some(data) = db.get(id).ok().flatten() else { continue };
+                    let Some(item) = mao_formats::item::Item::parse(&data) else { continue };
+                    if item.stat(76) != Some(1) {
+                        continue;
+                    }
+                    let e = sets.entry(item.stat(353).unwrap_or(u32::MAX)).or_insert_with(|| (0, data.to_vec(), item.name.clone()));
+                    e.0 += 1;
+                }
+                for (set, (count, data, name)) in sets {
+                    for slot in [6u32, 8] {
+                        let actions = mao_formats::item::weapon_actions_as(&data, slot, 0xb, false);
+                        println!("set {} ({count} weapons, e.g. {name}) place {slot}: actions {actions:x?}", set as i32);
+                        let mut seen = std::collections::BTreeSet::new();
+                        for &first in actions.iter().filter(|a| seen.insert(**a)) {
+                            for (breed, sex, who) in [(1u8, 2u8, "male"), (1, 3, "female"), (4, 1, "atrox")] {
+                                let (mut action, mut found) = (first, None);
+                                for _ in 0..8 {
+                                    if let Some((files, _)) = mao_formats::appearance::action_animation_names(breed, sex, action) {
+                                        found = files.into_iter().find_map(|f| index.find(0xf6953, &f).map(|i| (f, i, action)));
+                                    }
+                                    action = mao_formats::appearance::action_fallback(action);
+                                    if found.is_some() || action == 0 {
+                                        break;
+                                    }
+                                }
+                                match found {
+                                    None => println!("  {first:#x} {who}: NO FILE ({:?})", mao_formats::appearance::action_animation_names(breed, sex, first).map(|n| n.0)),
+                                    Some((file, instance, played)) => {
+                                        let anim = db.get(Id { kind: 0xf6953, instance }).ok().flatten().and_then(|d| mao_formats::catanim::parse(&d).ok());
+                                        let notes: Option<Vec<(i32, f32)>> = anim.map(|a| a.notes.iter().map(|n| (n.event(), n.time)).collect());
+                                        let fires = notes.as_ref().is_some_and(|n| n.iter().any(|e| matches!(e.0, 0xb | 0x8e..=0x91)));
+                                        println!("  {first:#x} {who}: {file} (action {played:#x}){} notes {notes:x?}", if fires { "" } else { " NO ATTACK NOTE" });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // (`MAO_GUNS_MELEE_ENERGY`: the weapons that attack with Melee Energy, skill 104 at 51 percent or more as
+            // `weapon_flags` counts it, by their animation set, stat 353, with how many have a swing of their own and a
+            // few names; and by their damage type, stat 436)
+            if std::env::var_os("MAO_GUNS_MELEE_ENERGY").is_some() {
+                let mut sets: std::collections::BTreeMap<Option<u32>, (usize, usize, Vec<String>)> = Default::default();
+                let mut types: std::collections::BTreeMap<Option<u32>, usize> = Default::default();
+                for id in db.ids().map_err(|e| e.to_string())?.filter_map(Result::ok).filter(|i| i.kind == mao_formats::item::TEMPLATE) {
+                    let Some(data) = db.get(id).ok().flatten() else { continue };
+                    let Some(item) = mao_formats::item::Item::parse(&data) else { continue };
+                    let energy = mao_formats::item::skill_lists(&data).iter().any(|(list, skills)| *list == 12 && skills.iter().any(|&(skill, share)| skill == 0x68 && share >= 0x33));
+                    if item.stat(76) != Some(1) || !energy {
+                        continue;
+                    }
+                    *types.entry(item.stat(436)).or_default() += 1;
+                    let e = sets.entry(item.stat(353)).or_default();
+                    e.0 += 1;
+                    e.1 += usize::from(!mao_formats::item::attack_actions(&data, 6).is_empty());
+                    if e.2.len() < 14 && !e.2.iter().any(|n| n[..n.len().min(12)] == item.name[..item.name.len().min(12)]) {
+                        e.2.push(format!("{} ({:#x}, 420={:?}, 436={:?}, 287={:?})", item.name, id.instance, item.stat(420).map(|k| k as i32), item.stat(436), item.stat(287)));
+                    }
+                }
+                for (set, (n, swings, names)) in sets {
+                    println!("melee energy, animation set {set:?}: {n} weapons, {swings} with a swing: {}", names.join("; "));
+                }
+                println!("melee energy by damage type (436): {types:?}");
+            }
+            // (`MAO_GUNS_BLADES`: the meshes the melee energy weapons are held as, stat 209, each with how many weapons
+            // hold it, its box in the hand's frame and its connectors; and every mesh of the name index with a light
+            // sabre connector, `eff_lightsabre...` or `eff_universal90000`)
+            if std::env::var_os("MAO_GUNS_BLADES").is_some() {
+                let index = mao_formats::instances::Instances::parse(&db.get(Id { kind: 0xf424a, instance: 1 }).map_err(|e| e.to_string())?.ok_or("no index")?).map_err(|e| e.to_string())?;
+                let names: std::collections::HashMap<u32, String> = index.iter().filter(|(kind, ..)| *kind == 0xf6951).map(|(_, name, instance)| (instance, name.to_string())).collect();
+                let mut held: std::collections::BTreeMap<u32, (usize, String, std::collections::BTreeSet<u32>)> = Default::default();
+                let mut none = 0;
+                for id in db.ids().map_err(|e| e.to_string())?.filter_map(Result::ok).filter(|i| i.kind == mao_formats::item::TEMPLATE) {
+                    let Some(data) = db.get(id).ok().flatten() else { continue };
+                    let Some(item) = mao_formats::item::Item::parse(&data) else { continue };
+                    let energy = mao_formats::item::skill_lists(&data).iter().any(|(list, skills)| *list == 12 && skills.iter().any(|&(skill, share)| skill == 0x68 && share >= 0x33));
+                    if item.stat(76) != Some(1) || !energy {
+                        continue;
+                    }
+                    match item.stat(209).filter(|&m| m as i32 > 0) {
+                        Some(mesh) => {
+                            let e = held.entry(mesh).or_default();
+                            e.0 += 1;
+                            e.2.extend(item.stat(436));
+                            if e.1.is_empty() {
+                                e.1 = format!("{} ({:#x})", item.name, id.instance);
+                            }
+                        }
+                        None => none += 1,
+                    }
+                }
+                println!("melee energy weapons without a held mesh: {none}; held meshes: {}", held.len());
+                let describe = |mesh: u32| -> Option<String> {
+                    let object = db.get(Id { kind: 0xf6951, instance: mesh }).ok().flatten()?;
+                    let parsed = mesh::parse(&object).ok()?;
+                    let built = model::build(&parsed).ok()?;
+                    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+                    for p in &built.parts {
+                        for v in p.vertices.iter() {
+                            let q = v.position;
+                            for k in 0..3 {
+                                let c = q[0] * p.world[k] + q[1] * p.world[4 + k] + q[2] * p.world[8 + k] + p.world[12 + k];
+                                (lo[k], hi[k]) = (lo[k].min(c), hi[k].max(c));
+                            }
+                        }
+                    }
+                    let connectors: Vec<String> = model::connectors(&parsed).ok()?.iter().map(|(n, m)| format!("{} at {:.2} {:.2} {:.2} z {:.2} {:.2} {:.2}", n.trim(), m[12], m[13], m[14], m[8], m[9], m[10])).collect();
+                    let parts: Vec<&str> = built.parts.iter().map(|p| p.name.as_str()).collect();
+                    Some(format!("box {:.2} {:.2} {:.2} to {:.2} {:.2} {:.2}; parts {}; {}", lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], parts.join(","), connectors.join("; ")))
+                };
+                for (mesh, (n, example, types)) in &held {
+                    println!("held {mesh} {}: {n} weapons, damage {types:?}, e.g. {example}: {}", names.get(mesh).map_or("?", |s| s.as_str()), describe(*mesh).unwrap_or_else(|| "unreadable".into()));
+                }
+                for (kind, name, instance) in index.iter() {
+                    if kind != 0xf6951 {
+                        continue;
+                    }
+                    let Some(object) = db.get(Id { kind, instance }).ok().flatten() else { continue };
+                    if object.windows(14).any(|w| w == b"eff_lightsabre") || object.windows(18).any(|w| w == b"eff_universal90000") {
+                        println!("sabre {instance} {name}: {}", describe(instance).unwrap_or_else(|| "unreadable".into()));
+                    }
+                }
+            }
+            let index = mao_formats::instances::Instances::parse(&db.get(Id { kind: 0xf424a, instance: 1 }).map_err(|e| e.to_string())?.ok_or("no index")?).map_err(|e| e.to_string())?;
+            let (mut with, mut without) = (0, 0);
+            for (kind, name, instance) in index.iter() {
+                if kind != 0xf6951 || !name.to_lowercase().contains("weapon") {
+                    continue;
+                }
+                let Some(object) = db.get(Id { kind, instance }).ok().flatten() else { continue };
+                let point = net::fire_point(&object);
+                if wanted.as_ref().is_some_and(|w| name.to_lowercase().contains(w)) {
+                    println!("mesh {instance} {name}: fire point {:?}", point.map(|m| [m[12], m[13], m[14]]));
+                }
+                if point.is_some() { with += 1 } else { without += 1 }
+            }
+            println!("weapon meshes: {with} with a fire point, {without} without");
             return Ok(());
         }
     }

@@ -4,6 +4,40 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Combat
+
+- Attacks are swung. A character's attack moved its legs and nothing else: the arms now swing the blade, club or
+  fist and raise and fire the gun, in the right hand and the left, standing or running, as the original plays them.
+- A character turned into a creature (a polymorph) or riding a mech now takes its fighting stance and swings that
+  body's own attack.
+
+### Effects
+
+- A nano deck casts. An attack with a Cyberdeck is no gunshot: a glow gathers at the hand, a bolt of light in the
+  colour of the deck's damage flies to the target with motes winding behind it, and a hit opens into a ring of
+  motes, wider on a critical hit. No muzzle flash and no casing.
+- Guns fire. Every round a gun shoots now shows: a flash at the end of the barrel, a tracer from the gun to the
+  target, sparks where it hits (more on a critical hit) and, for bullets and shotgun shells, a spent casing thrown
+  to the gun's right that falls, bounces once and lies a moment. Each kind of ammunition has its own look: bullets
+  a pale streak, shotguns five pellets in a cone and a red shell, energy weapons a blue flash and a glowing bolt,
+  flamethrowers a stream of fire, bows a dark shaft, grenades a lobbed glow that bursts where it lands, rocket
+  launchers a rocket trailing fire. A miss flies past its target. Creatures fire too: one whose own weapon does
+  projectile, energy, cold, fire, chemical, radiation or poison damage shows a bullet, a bolt, a flame or a green
+  spit when it attacks from a distance (from more than three metres beyond the two bodies), from its own attack point
+  (a turret's, a mech's), else its hand or its head; up close its blow stays the blow its animation shows. This is the client's own: the original shows
+  nothing when a held gun fires. It is on by default; the Effects options "Muzzle flash" (the flash and the
+  casings) and "Tracers" (the tracer and the impact) switch it off.
+- Blades of light. The weapons whose blade is light and nothing else now have one: the Swords of Dawn and Dusk,
+  Tamtor's Vorpal Rapier, the Kyr'Ozch energy rapier and the energy knives were a hilt in the hand; they now
+  carry a bright blade in the weapon's own colour and length. Every other melee energy weapon (E-Blades, energy
+  swords and hammers, crystals and the rest: 244 weapons) glows along its blade in the colour of its damage:
+  energy blue, cold pale blue, radiation yellow-green, chemical green, poison violet, fire orange. A swing leaves
+  an arc of that colour behind the blade, and a hit with a melee energy weapon flashes on the target with a cut
+  of light and sparks, larger on a critical hit. The glows and arcs are the client's own drawing. On by default;
+  the Effects option "Environment effects" switches the glow off and "Tracers" the arc and the hit.
+
 ## 0.1.31 (2026-12-21)
 
 Loot windows are never smaller than three slots by three, lists of items show each item in its rarity's colour, and

@@ -6,7 +6,7 @@
 //!
 //! # The rules
 //! - An animation is set with an id, a priority, a loop count (-1 forever), the layers it claims (bits 1 and 2: the player
-//!   animations tag each bone track 1 or 2, the root both; Gamecode's movement claims 2, a social or attack 0, `wield` 1), a
+//!   animations tag each bone track 1 or 2, the root both; Gamecode's movement, a social or an attack claim 0, `wield` 1), a
 //!   direction (0 forward, 1 backward, 2 to and fro, 3 once) and a speed. The list is kept by priority, highest first, a new
 //!   one after the others of its priority. Setting a looping animation already playing at that priority (same id and
 //!   direction) only returns it, its remaining time topped up to at least 200 ms.
