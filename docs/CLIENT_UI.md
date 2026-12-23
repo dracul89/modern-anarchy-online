@@ -11295,3 +11295,46 @@ beside a long name was a few points wide and nine high.
 - **Tried** in the offscreen preview of a 196-wide bag window (`MAO_UI_PREVIEW=loot`, `MAO_FIT_START=196x453`,
   `MAO_DRAG`): a drag from the tab moves the window as far as the same drag from the strip beside it; a click on
   the tab moves nothing; a drag begun above or under the strip's heights moves nothing.
+
+## A character announced with programs running on it (2026-12-22)
+
+From the user's report: the bosses of the camps on the map ("dyna" bosses) should stand taller than the creatures
+around them and carry the effects of the programs cast on them. The screenshot's boss ("Avenger Ordo of the Outcast",
+Wailing Wastes) was announced with `Scale` 136, the flags' bit 24 with a byte of 100, and two running programs:
+
+- **160067**: one spell, 0xcf35, which adds 100 to stat 360 (`Scale`);
+- **160074**: one spell, 0xcf26, which makes the effect 43756 (a shell on the body) with a duration of -1.
+
+The original (the full update's exec, Gamecode FUN_1007835c):
+
+- At 0x1007896f FUN_10051c0c takes the listed programs. Each goes on the character's list; one whose template has the
+  flag 0x10000 is then started by FUN_100517f3 with its time (1 for none), no caster and its third argument 0 (the
+  programs of its line are not ended first). FUN_100517f3 runs the program's own lists on the character, the same
+  as for a program cast in view (`CharacterAction` 0x62).
+- 0xcf35 is FUN_100a517a: `AddModifier` (FUN_10064a0e) adds the amount to the stat's part of the modifier map, and
+  for stat 360 sizes the body at once (FUN_10044eb0: `SetBodyScale` with the stat in mode 3, the stored value and
+  the map's part, over 100). The boss stands at 236.
+- At 0x10078a31 the byte with bit 24 (FUN_1007916d's `+0x121`, a signed byte read after the kept scale's byte) is
+  set as the `Scale`'s part of the modifier map by FUN_10064e5c, on any character but the client's own. It sets the
+  map alone: the body is not sized anew by it.
+
+What the client did: it kept the list (for the running programs' own effects and the times) and started nothing, and
+it had no reader for the byte. The boss stood at 136 with no shell. The earlier answer in this session, that the
+update listed no programs and the byte was 0, was a misreading of the update's bytes.
+
+Now (`net/entities.rs` `listed_programs_start`, `spelllist::Outcome::Modify`, `World::body_scale`):
+
+- The programs a full update lists that were not running on the character already are started in the update's order
+  after the character is taken in: their lists run with no caster. A character announced again while known has
+  nothing started twice (the original makes its character anew with every full update).
+- 0xcf35 is run: another character's `Scale` modifier is kept (`scale_mods`: the map's part, and the part the body
+  was last sized with) and the body drawn with it, creature or person; the list ending takes it away. One's own
+  modifiers are worked out from its programs and items as before (`derived`), so the outcome is passed over there.
+- The update's byte is read (`EntityInfo::scale_modifier`, where the flags 0x10 and 0x400 are clear) and set as the
+  map's part after the programs are started.
+- A 0xcf26 or 0xcfd4 with a duration under 0 makes an effect with no end: the effects' controls end only by a
+  duration above 0. It was taken as a duration that had run out, so the effect went at once.
+
+Not done: one's own character's listed programs are not started this way (its flight, its stats and its stuns are
+read from its list and its messages); a `Stat` message that sets another character's `Scale` is not followed (none
+in the captures' 30,000 `Stat` messages).

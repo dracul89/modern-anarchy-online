@@ -50,8 +50,11 @@
 //!   byte +0x21d set meanwhile, which refuses its own special attacks (`N3Msg_SecondarySpecialAttack`). Ported:
 //!   [`Outcome::Control`], [`Control`]. (Each also hands a player's character to an `NPCVehicle_t`, FUN_1005ac62(1), so
 //!   that the server moves it: not ported.)
-//! * Not ported (rare in the captures): 0xcf44 (FUN_100a7aa2: stat 0x167), 0xcf35 (FUN_100a517a, an item's modify), and
-//!   0xcf16 runs (left out).
+//! * 0xcf35 (FUN_100a517a): on a character, the amount (stat 39) added to the stat's (stat 0) part of the modifier map
+//!   as the spell begins (`AddModifier`, FUN_10064a0e) and taken away as its list ends (FUN_10064be1). Ported:
+//!   [`Outcome::Modify`], of which another character's `Scale` (360) is kept, which sizes its body at once (FUN_10044eb0);
+//!   one's own modifiers are worked out from its programs and items (`derived`).
+//! * Not ported (rare in the captures): 0xcf44 (FUN_100a7aa2: stat 0x167) and 0xcf16 runs (left out).
 //! * 0xcfff (FUN_100a9af8): its string 0 told in the notification window (`GlobalSignals_c` +0x298), see
 //!   [`crate::notifications`]. Ported: [`Outcome::Text`]. None of the captures has one.
 //!
@@ -133,6 +136,9 @@ pub enum Outcome {
     StunNoTarget { caster: Holder },
     /// 0xcf22 (FUN_100a4f8a): the stat set to the value (vtable +0x40, or +0x44 for a stat the dynel does not have yet).
     SetStat { stat: u32, value: i32 },
+    /// 0xcf35 (FUN_100a517a) on a character: the amount (spell stat 39) added to the stat's part of the modifier map
+    /// (`AddModifier`, FUN_10064a0e) as the spell begins, and taken away again as its list ends (FUN_10064be1).
+    Modify { stat: u32, amount: i32, begin: bool },
     /// 0xcf76 (FUN_100a95c7) on a character: the stat set to the value for as long as the list lasts. Beginning, the value
     /// the stat had is kept, unless one is kept for it already (FUN_10064d77); the list ending puts the kept value back
     /// (FUN_1006420f). A Yalmaha's `Scale` of 20.
@@ -262,9 +268,11 @@ pub fn fire(run: &mut Run, scene: &dyn Scene, now: f64) -> Vec<Outcome> {
         // (FUN_100a55d9, FUN_100a9159: ending deletes the effect whose handle is the spell's stat 0x42, which a spell fresh
         // from the message never has, so nothing is made or seen to end)
         0xcf26 | 0xcfd4 if !run.ending => {
+            // (`SetDuration` with any duration but 0; one under 0 is no end, as the effects' controls take a duration
+            // that is not above 0: the camp bosses' 160074 has -1)
             let hundredths = spell.stat(49);
             let colours = (spell.kind == 0xcfd4).then(|| colours(spell));
-            vec![Outcome::Effect { effect: spell.stat(39), seconds: (hundredths != 0).then(|| hundredths as f32 / 100.0), colours }]
+            vec![Outcome::Effect { effect: spell.stat(39), seconds: (hundredths > 0).then(|| hundredths as f32 / 100.0), colours }]
         }
         // (FUN_100a879c: on a character only; on anything else but an item the caster, when it is the client's, is told
         // "Feedback_YouNeedToSelectATargetForProgram", [`Outcome::StunNoTarget`])
@@ -310,6 +318,9 @@ pub fn fire(run: &mut Run, scene: &dyn Scene, now: f64) -> Vec<Outcome> {
         }
         // (FUN_100a95c7: on a character, FUN_100aa80d; stat 0x167 `MonsterData` also has its mesh taken anew, FUN_10052686,
         // not ported)
+        // (FUN_100a517a: on a character only. An ending run that kept what it added, +0x1c and +0x18, takes that away: a
+        // run fresh from its list, as every ending run here is, takes the spell's amount.)
+        0xcf35 if run.on.0 == crate::requirements::CHARACTER => vec![Outcome::Modify { stat: spell.stat(0) as u32, amount: spell.stat(39), begin: !run.ending }],
         0xcf76 if run.on.0 == crate::requirements::CHARACTER && spell.stat(0) > 0 => vec![Outcome::TempStat { stat: spell.stat(0) as u32, value: spell.stat(39), begin: !run.ending }],
         _ => Vec::new(),
     }
@@ -771,6 +782,8 @@ mod tests {
                             Outcome::StunNoTarget { .. } => "stun with no target",
                             Outcome::SetStat { .. } => "stat",
                             Outcome::TempStat { .. } => "stat for a while",
+                            Outcome::Modify { begin: true, .. } => "modifier",
+                            Outcome::Modify { begin: false, .. } => "modifier ends",
                             Outcome::Text { .. } => "text",
                             Outcome::Fly { begin: true } => "fly",
                             Outcome::Fly { begin: false } => "fly ends",
@@ -785,9 +798,9 @@ mod tests {
             }
         }
         assert_eq!(lists, 4128);
-        // (the two flights of the 08:42 capture: a Banshee's and a Wraith's program begun and ended, each with its 0xcf4c;
-        // five 0xcf7d attack checks)
-        assert_eq!(tally, [("effect", 576), ("stun", 720), ("stun ends", 716), ("stat", 36), ("fly", 2), ("fly ends", 2), ("flags off", 2), ("flags on", 2), ("attack check", 5)].into_iter().collect());
+        // (the two flights of the 08:42 capture: a Banshee's and a Wraith's program begun and ended, each with its 0xcf4c
+        // and its 0xcf35 on the `RunSpeed`; five 0xcf7d attack checks)
+        assert_eq!(tally, [("effect", 576), ("stun", 720), ("stun ends", 716), ("stat", 36), ("fly", 2), ("fly ends", 2), ("flags off", 2), ("flags on", 2), ("modifier", 2), ("modifier ends", 2), ("attack check", 5)].into_iter().collect());
     }
 
     /// 0xcf81 (fear) and 0xcff0 put a player's character in state 1 or 5 and set the byte that refuses its special attacks
@@ -888,8 +901,10 @@ mod tests {
     fn the_fly_spell() {
         let fly = |ending: bool| list(vec![spell(0xcf35, 1, 0, 1, &[(0, 156), (39, 800)]), spell(0xcf4c, 1, 0, 1, &[(73, 2), (25, 0)]), spell(0xcf92, 1, 0, 1, &[])], ending);
         // (its 0xcf4c takes the state flag 2 away as it begins and gives it back as it ends)
-        assert_eq!(shown(&fly(false)), vec![Outcome::Flags { mask: 2, add: false }, Outcome::Fly { begin: true }]);
-        assert_eq!(shown(&fly(true)), vec![Outcome::Flags { mask: 2, add: true }, Outcome::Fly { begin: false }]);
+        // (and its 0xcf35 adds 800 to the `RunSpeed`'s modifier, taken away again as it ends)
+        let speed = |begin: bool| Outcome::Modify { stat: 156, amount: 800, begin };
+        assert_eq!(shown(&fly(false)), vec![speed(true), Outcome::Flags { mask: 2, add: false }, Outcome::Fly { begin: true }]);
+        assert_eq!(shown(&fly(true)), vec![speed(false), Outcome::Flags { mask: 2, add: true }, Outcome::Fly { begin: false }]);
         // (with stat 0x19 the begun 0xcf4c also queues its undoing, the flags given back that many seconds later; 0xcf4b's
         // undoing takes them away; an ending list queues nothing)
         let later = |kind: u32, ending: bool| list(vec![spell(kind, 1, 0, 1, &[(73, 0x2000000), (25, 30)])], ending);
@@ -910,6 +925,27 @@ mod tests {
         let flare = gfx.get(0xa8e3).and_then(mao_formats::gfx::Flare::read).expect("0xa8e3 is a flare");
         assert_eq!(flare.duration, 4.0);
         assert!(matches!(gfx.visual(0xa871), Some(mao_formats::gfx::Visual::Stars(_))));
+    }
+
+    /// `MAO_GAME`: the two programs a camp's boss was announced with on 2026-12-22 ("Avenger Ordo of the Outcast"): 160067
+    /// adds 100 to its `Scale`, 160074 makes an effect with no end on it, each in a list the client runs as the program starts.
+    #[test]
+    fn a_camp_bosss_programs() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap();
+        let get = |n: u32| db.get(mao_formats::resource::Id { kind: mao_formats::item::NANO_TEMPLATE, instance: n }).unwrap().unwrap();
+        let fired = |n: u32, ending: bool| {
+            let lists = program_lists(&get(n), !ending);
+            assert_eq!(lists.len(), 1, "{n}");
+            shown(&list(lists[0].0.clone(), ending))
+        };
+        assert_eq!(fired(160067, false), vec![Outcome::Modify { stat: 360, amount: 100, begin: true }]);
+        assert_eq!(fired(160067, true), vec![Outcome::Modify { stat: 360, amount: 100, begin: false }]);
+        assert_eq!(fired(160074, false), vec![Outcome::Effect { effect: 43756, seconds: None, colours: None }]);
+        let data = std::fs::read(std::path::Path::new(&game).join("Setupf").join("gfxtweak.bin")).unwrap();
+        let gfx = mao_formats::gfx::Gfx::parse(&data).unwrap();
+        // (the effect is a shell on the body, with no end of its own)
+        assert!(matches!(gfx.visual(43756), Some(mao_formats::gfx::Visual::Shield(s)) if s.duration == -1.0));
     }
 
     /// A nano program's template, little-endian as the database holds it: its flags (stat 0), a name, then the lists given

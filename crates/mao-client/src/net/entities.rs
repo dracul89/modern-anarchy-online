@@ -6,28 +6,59 @@ use super::*;
 
 impl World {
     pub(super) fn add_entities(&mut self, m: &Message) {
-        self.others_programs(m);
+        let listed = self.others_programs(m);
         self.own_programs(m);
         self.world_entered(m);
         self.others_stat_changed(m);
         self.own_stat_changed(m);
         self.facing_announced(m);
         self.character_announced(m);
+        self.listed_programs_start(m, listed);
         self.moved(m);
         self.stands(m);
     }
 
-    /// The programs that run on another character, from its announcement.
-    fn others_programs(&mut self, m: &Message) {
-        if m.kind == mao_net::n3::ENTITY_INFO && m.identity.1 != self.own {
-            // (the programs its update lists are the ones running on it: FUN_10051c0c installs them at its making)
-            let times = m.active_nano_times();
-            if times.is_empty() {
-                self.others_nanos.remove(&m.identity.1);
-            } else {
-                let now = Instant::now();
-                self.others_nanos.insert(m.identity.1, times.into_iter().map(|(nano, ms)| (nano, (ms, now))).collect());
+    /// The programs that run on another character, from its announcement. Returns those that were not running on it
+    /// already, in the update's order: the ones to start ([`World::listed_programs_start`]).
+    fn others_programs(&mut self, m: &Message) -> Vec<u32> {
+        if m.kind != mao_net::n3::ENTITY_INFO || m.identity.1 == self.own {
+            return Vec::new();
+        }
+        // (the programs its update lists are the ones running on it: FUN_10051c0c installs them at its making)
+        let times = m.active_nano_times();
+        let before = self.others_nanos.remove(&m.identity.1).unwrap_or_default();
+        let new = times.iter().map(|t| t.0).filter(|nano| !before.contains_key(nano)).collect();
+        if !times.is_empty() {
+            let now = Instant::now();
+            self.others_nanos.insert(m.identity.1, times.into_iter().map(|(nano, ms)| (nano, (ms, now))).collect());
+        }
+        new
+    }
+
+    /// The programs another character's full update lists are started on it: FUN_10051c0c (from the update's exec,
+    /// FUN_1007835c at 0x1007896f) puts each on the character's list and, for one whose template has the flag 0x10000,
+    /// calls FUN_100517f3 with it, its time (1 for none), no caster (the null identity) and its third argument 0: the
+    /// programs of its line are not ended first, and its own lists run on the character as for one cast in view
+    /// ([`World::program_started`], `spelllist::program_lists`). Until 2026-12-22 the list was only kept: a camp's boss,
+    /// announced with a program that adds 100 to its `Scale` and one that makes an effect on it, stood at its own 136
+    /// with nothing on it. A program already running on a character that is announced again is not started again (the
+    /// original makes its character anew with every full update).
+    ///
+    /// After them the exec sets the `Scale` stat's part of the modifier map to the update's own byte, where it has one
+    /// (`EntityInfo::scale_modifier`, FUN_10064e5c at 0x10078a53, not for one's own character): the map's part alone,
+    /// the body is not sized anew by it.
+    fn listed_programs_start(&mut self, m: &Message, listed: Vec<u32>) {
+        if m.kind != mao_net::n3::ENTITY_INFO || m.identity.1 == self.own {
+            return;
+        }
+        let id = m.identity.1;
+        for nano in listed {
+            if let Some(program) = self.program(nano) {
+                self.run_program_lists(id, 0, &program.start);
             }
+        }
+        if let Some(by) = self.infos.get(&id).and_then(|i| i.scale_modifier) {
+            self.scale_mods.entry(id).or_default().0 = by as i64;
         }
     }
 

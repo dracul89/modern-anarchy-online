@@ -2381,3 +2381,12 @@ Checked offline only: the pass on the graphics card against its matrix (a test),
 - [ ] **2** The right button on a tab still carries the tab out to dock it elsewhere
 - [ ] **2** The moved window keeps its place after closing and opening it, and after logging in again
 - [ ] **3** A tab view inside a window (the option window's pages): its tabs do not move the window
+
+## A character announced with running programs (2026-12-22)
+
+- [ ] **1** A camp's boss on the map (a "dyna" boss): it stands clearly taller than the creatures of its camp, more than twice their height where its program adds 100
+- [ ] **1** The same boss carries its shell effect, from the first moment it is seen and for as long as it is in view
+- [ ] **2** Its name, its health bar and the mouse's pick of it sit on the larger body
+- [ ] **2** Walk away until it is gone and come back: the same size and effect, not added twice
+- [ ] **2** Players in a city seen on arriving: their running programs' effects as before, nobody at an odd size
+- [ ] **3** A player on a hoverbike or a Yalmaha seen on arriving: flying and at the craft's size as before

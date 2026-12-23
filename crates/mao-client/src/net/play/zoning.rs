@@ -163,6 +163,7 @@ impl Play {
         self.state.flying.clear();
         self.state.crafts.retain(|id, _| *id == self.own);
         self.state.others_nanos.clear();
+        self.state.scale_mods.clear();
     }
 
     /// Zoned from a booth: that booth leads here.
