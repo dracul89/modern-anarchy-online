@@ -11439,3 +11439,54 @@ Tests: `span::tests` (three in a row from each, the desk's three unlike monitors
 that touches at a corner, a gap, a stack, a lone monitor, the room with taskbars, the framed window across a join,
 the verdicts by the device's limit, the notes, `MAO_MONITORS`' text), `the_monitor_setting_through_its_text`, and the
 list's names and lines in `launchwindow::tests`.
+
+## The Display page and the picture of the desk (2026-12-24)
+
+The user: "I think we need a tab in settings dedicated to display I would also like a screen like display in MacOS
+where you select the monitors to play on." The client's own: the original's launcher has one list of display devices.
+This replaces the two list entries of the section above ("All in a row: ...") and the setting's words `span` and
+`span-fill`, which were never released; the rules of a row, the window, the device's limit and the framed window's
+room are as that section says.
+
+**The pages.** The launcher's settings (`launchwindow.rs`) have five tabs: Display (`Dialog::display`: the graphics
+device first, at the user's word, then the window's mode and size, the monitors, the frame rate; the page is kept to
+what its window shows without scrolling), Visual (the quality only), GUI, Connection, Files;
+`MAO_LAUNCH_SETTINGS=<0-4>` opens one for a picture. The client's own options window (`ui::options_window`) has four:
+Display (the mode, the size, the monitors, the frame rate), Quality, Interface, Keys; the one open is kept in the
+interface's memory while the game runs (`MAO_OPTIONS_TAB=<0-3>` opens another first), and a key waiting to be pressed
+is given up when the Keys tab is left.
+
+**The setting** (`span::Chosen` in `Settings::monitors`, `Settings::span_fill`): `[window] monitors = own` (whichever
+monitor the window is on, the default), `all` (every monitor of the window's row), or the system's numbers from 1 as
+`2,3`; `span_height = shared | fill`. The earlier `monitor = n | span | span-fill` is read into them
+(`span::chosen_from_old`) and no longer written. The numbers are the order the system lists the monitors in: after
+re-plugging they may name others, and the picture shows what is then chosen.
+
+**What the chosen come to** (`span::chosen_span`): `own` the window's monitor alone; `all` its row (`span::of`); of a
+list, the row of the first listed monitor that is there among those of the list that are there, so a monitor that is
+gone or does not stand beside the others is left out, and a list with none there is the window's own monitor.
+`viewer::apply_mode(window, mode, &chosen, fill)` puts the borderless window over a span of two or more
+(`span_window`), and gives the modes of one monitor (full screen; a borderless window over one) the span's one
+monitor, else the first listed (`span::one`), else the window's own.
+
+**The picture** (`deskpick::show`, shared by both windows and drawn from the style's own colours): the monitors as
+rectangles at one scale where they stand (`span::drawn`), each with its number and, where there is room, its size; its
+name on a hover. Lit (`deskpick::lit`): in the borderless mode the chosen span's monitors, in full screen the one it
+takes, in a window the window's own with the picture greyed. An outline is the window the game takes. A click
+(`span::click`): a monitor outside is added with those between it and the lit ones along the row, and one in no row
+with them is taken alone; a lit one is taken off, and from the middle the shorter side goes with it; the last stays;
+in full screen the one clicked alone. The result is stored as `all` when it is every monitor of a desk of two or
+more, else as the list (`span::chosen_of`). Under it the line of `span::describe` ("Play on 2 and 3: 7040x1080"; with
+the filled height of unlike monitors "the picture's edges fall off the smaller monitors"; a span over the device's
+limit and a list that is no row say so), the two heights where the chosen monitors differ, and a box "Whichever
+monitor the window is on" for `own`. In the game a change is applied at once (`requests.mode`); the launcher keeps it
+with the rest at OK. The game's window tells the desk whenever its mode is applied (`viewer::desk`, `ui::set_desk`).
+
+Tried (2026-12-24): the options window pictured with the user's three monitors named by `MAO_MONITORS`, with 2 and 3
+chosen, with all filled, and in full screen; the launcher's Display page pictured from its own window; and in a
+window beside the desk, `monitors = 2,3` opened at the second monitor's corner as 7040x1080 without a frame and
+`monitors = 1,2` with `span_height = fill` as 7680x1600, F11 out to the framed window and back each time.
+
+Tests: `span::tests` (the texts both ways and the earlier form, the span of the chosen with monitors gone and apart,
+the clicks, the setting of the monitors lit, the desk drawn in a box, the line under it), `deskpick::tests` (the
+monitors lit), `the_chosen_monitors_through_the_settings_text`.

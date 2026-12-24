@@ -860,7 +860,7 @@ impl ApplicationHandler for Launcher {
         // system's white filled it for the half second the graphics device takes to start, a white box at every login)
         let window = Arc::new(or_end!(event_loop.create_window(Window::default_attributes().with_title("Modern Anarchy Online").with_window_icon(crate::icon::window_icon()).with_inner_size(size).with_visible(small)), "The login's window could not be opened"));
         if !small {
-            crate::viewer::apply_mode(&window, self.settings.mode, self.settings.monitor);
+            crate::viewer::apply_mode(&window, self.settings.mode, &self.settings.monitors, self.settings.span_fill);
             // (a framed window opens where it was last closed, else centred, as the original's windowed start)
             if self.settings.mode == crate::settings::WindowMode::Windowed {
                 crate::viewer::place_window(&window, crate::viewer::kept_place());
@@ -871,8 +871,8 @@ impl ApplicationHandler for Launcher {
         let gpu = or_end!(Gpu::new(instance, Some(&surface)), "No graphics device could be started (the client needs Direct3D 12, Vulkan or Metal)");
         // (a span of monitors, taken above unjudged: by this device's limit now that it is known)
         crate::span::set_limit(gpu.device.limits().max_texture_dimension_2d);
-        if !small && self.settings.mode == crate::settings::WindowMode::Borderless && crate::span::is_choice(self.settings.monitor) {
-            crate::viewer::apply_mode(&window, self.settings.mode, self.settings.monitor);
+        if !small && crate::viewer::spanned() {
+            crate::viewer::apply_mode(&window, self.settings.mode, &self.settings.monitors, self.settings.span_fill);
         }
         let size = window.inner_size();
         let config = or_end!(surface.get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1)).ok_or("no format they share"), "The graphics device cannot draw to the login's window");

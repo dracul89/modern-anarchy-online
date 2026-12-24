@@ -309,7 +309,7 @@ impl App {
         }
         if let Some(mode) = requests.mode {
             self.settings.mode = mode;
-            apply_mode(&w.window, mode, self.settings.monitor);
+            apply_mode(&w.window, mode, &self.settings.monitors, self.settings.span_fill);
             self.settings.save();
         }
         if let Some((width, height)) = requests.size {

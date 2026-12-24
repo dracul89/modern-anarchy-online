@@ -8,21 +8,27 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ### Display
 
-- The game across several monitors. The monitor list in the launcher's settings (Visual) and in the options (F10) has
-  two new choices for the borderless mode, and the game's window then covers every monitor of the row it is on, the
-  world drawn across all of them:
-  - "All in a row: the height they share" takes the height that every monitor of the row shows, so nothing of the
-    picture or the interface is where no monitor shows it; a taller monitor keeps a strip of the desktop.
-  - "All in a row: every monitor filled" takes the height of the tallest, so every monitor is filled and the
-    picture's lower or upper edge falls off the smaller ones.
-  The monitors need not be of one size: a laptop's screen beside two others is a row. A monitor is part of it when
-  it touches the next and stands beside it for at least half its height (or, with none side by side, one above the
-  other in the same way). With monitors of one size the two choices are the same. Under the list the settings say
-  what the span takes ("3 monitors, 9600x1080"). The login spans as well. F11 and Alt+Enter change the mode as
-  before, and the framed window comes back at the size and place it had. In mao.ini: `monitor = span` or
-  `monitor = span-fill` under `[window]`.
-- Full screen covers one monitor, as before: with a span chosen it takes the monitor the game is on, and the list
-  says so.
+- A Display page. The launcher's settings open on a new "Display" tab with the graphics device, the window's mode and
+  size, the monitors to play on and the frame rate; "Visual" keeps the picture's quality. The client's own options
+  window in the game has tabs now: Display, Quality, Interface, Keys.
+- Choose your monitors in a picture of your desk. The Display page draws the monitors to scale where they stand, each
+  with its number and size. Click one to play on it; click the one beside it to play on both, and so on along the
+  row; click a chosen one to take it off. The chosen ones are lit, an outline shows the window the game will take,
+  and the line under the picture says it ("Play on 2 and 3: 7040x1080"). The game is one window, so the monitors
+  chosen are always neighbours: a click on a monitor further along takes those between as well. In the game a change
+  is applied at once; in the launcher at OK.
+- The game across several monitors. In the borderless mode the game's window covers every monitor chosen, the world
+  drawn across all of them. They need not be of one size (a laptop's screen beside two others is a row), and where
+  they differ the page asks which height to take:
+  - "The height they share": the height every one of them shows, so nothing of the picture or the interface is
+    where no monitor shows it; a taller monitor keeps a strip of the desktop.
+  - "Fill every monitor": the height of the tallest, so every monitor is filled and the picture's lower or upper
+    edge falls off the smaller ones.
+  The login spans as well. F11 and Alt+Enter change the mode as before, and the framed window comes back at the size
+  and place it had. In mao.ini, under `[window]`: `monitors = all`, or the numbers as `monitors = 2,3`, or `own` for
+  whichever monitor the window is on; `span_height = shared` or `fill`. (`monitor = 2` of earlier versions is still
+  read.)
+- Full screen covers one monitor, as before: a click in the picture chooses it.
 - The client now asks the graphics card for the largest picture it can draw (16384 pixels a side on most cards)
   where it asked for 8192, so three monitors of 2560 and more across can be spanned. A span that is still larger
   than the card draws is not taken: the game covers one monitor, and a line in the chat says why. The same under

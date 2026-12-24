@@ -432,9 +432,8 @@ pub fn readable(v: &mut egui::Visuals) {
 #[derive(Default)]
 struct Screens {
     sizes: Vec<(u32, u32)>,
-    monitors: Vec<String>,
-    /// What a span of the window's monitor takes, at the shared height and filled (`span::note`).
-    span: (String, String),
+    /// The monitors and the one the window is on (`viewer::desk`), for the Display page's picture.
+    desk: crate::span::Desk,
 }
 
 /// The settings' window while it is open: copies that OK writes back.
@@ -447,8 +446,7 @@ struct Dialog {
     adapters: Vec<String>,
     choosing_device: bool,
     sizes: Vec<(u32, u32)>,
-    monitors: Vec<String>,
-    span: (String, String),
+    desk: crate::span::Desk,
     themes: Vec<String>,
     network: String,
     dimension: String,
@@ -484,8 +482,8 @@ impl Dialog {
             adapters: mao_render::adapter_names(),
             choosing_device: false,
             sizes: predefined(screens.sizes.into_iter(), (settings.width, settings.height)),
-            monitors: screens.monitors,
-            span: screens.span,
+            // (with no window to tell the desk, a picture of the page: `MAO_MONITORS`' monitors)
+            desk: if screens.desk.screens.is_empty() { crate::span::Desk { screens: crate::span::pretended().unwrap_or_default(), names: Vec::new(), own: 0 } } else { screens.desk },
             themes: crate::theme::available(&settings.aou_mod),
             network: prefs.network_timeout.to_string(),
             dimension: prefs.dimension_timeout.to_string(),
@@ -764,7 +762,9 @@ impl Dialog {
         };
     }
 
-    fn visual(&mut self, ui: &mut egui::Ui) {
+    /// The Display page: the graphics device, the window's mode and size, the monitors to play on and the frame rate.
+    /// (The device first, at the user's word: at the foot it lay under the page's edge.)
+    fn display(&mut self, ui: &mut egui::Ui) {
         ui.group(|ui| {
             ui.set_width(ui.available_width());
             ui.strong("Rendering Device");
@@ -792,58 +792,66 @@ impl Dialog {
         });
         ui.group(|ui| {
             ui.set_width(ui.available_width());
-            ui.strong("Resolution");
+            ui.strong("Window");
             let (mut window, mut borderless) = mode_boxes(self.settings.mode);
             ui.horizontal(|ui| {
                 ui.checkbox(&mut window, "Run In Window");
-                ui.add_enabled(window, egui::Checkbox::new(&mut borderless, "Borderless"));
+                ui.add_enabled(window, egui::Checkbox::new(&mut borderless, "Borderless")).on_hover_text("A window without a frame over the whole of the monitors chosen below.");
             });
             self.settings.mode = boxes_mode(window, borderless);
-            // (a size is the window's own only: the borderless and full-screen modes take the monitor's)
+            // (a size is the framed window's own only: the borderless and full-screen modes take the monitors')
             let sized = self.settings.mode == WindowMode::Windowed;
             ui.add_enabled_ui(sized, |ui| {
+                // (one row, for the page to fit its window: the usual sizes, and the two numbers to type another)
                 ui.horizontal(|ui| {
-                    ui.label("Predefined");
+                    let why = "The size is the framed window's: the borderless and full-screen modes take the monitors' own.";
+                    ui.label("Size").on_disabled_hover_text(why);
                     let current = format!("{}x{}", self.width.trim(), self.height.trim());
-                    egui::ComboBox::from_id_salt("launcher-sizes").selected_text(current).width(150.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("launcher-sizes").selected_text(current).width(130.0).show_ui(ui, |ui| {
                         for (w, h) in self.sizes.clone() {
                             if ui.selectable_label(self.width.trim() == w.to_string() && self.height.trim() == h.to_string(), format!("{w}x{h}")).clicked() {
                                 (self.width, self.height) = (w.to_string(), h.to_string());
                             }
                         }
-                    });
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Custom");
-                    ui.add(egui::TextEdit::singleline(&mut self.width).desired_width(60.0));
+                    }).response.on_disabled_hover_text(why);
+                    ui.label("or");
+                    ui.add(egui::TextEdit::singleline(&mut self.width).desired_width(54.0)).on_disabled_hover_text(why);
                     ui.label("x");
-                    ui.add(egui::TextEdit::singleline(&mut self.height).desired_width(60.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.height).desired_width(54.0)).on_disabled_hover_text(why);
                 });
             });
-            if !sized {
-                ui.weak("The monitor's own size is used.");
-            }
-            ui.add_enabled_ui(!sized, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Monitor");
-                    let name = monitor_choice;
-                    egui::ComboBox::from_id_salt("launcher-monitors").selected_text(name(self.settings.monitor, &self.monitors)).width(220.0).show_ui(ui, |ui| {
-                        for i in 0..=self.monitors.len() as u32 {
-                            ui.selectable_value(&mut self.settings.monitor, i, name(i, &self.monitors));
-                        }
-                        // (the monitors of a row as one: the borderless mode's, full screen being one monitor's)
-                        ui.add_enabled_ui(self.settings.mode == WindowMode::Borderless, |ui| {
-                            let hint = "Full screen covers one monitor: tick Run In Window and Borderless to span";
-                            ui.selectable_value(&mut self.settings.monitor, crate::span::CHOICE, crate::span::LABEL).on_disabled_hover_text(hint);
-                            ui.selectable_value(&mut self.settings.monitor, crate::span::CHOICE_FILL, crate::span::LABEL_FILL).on_disabled_hover_text(hint);
-                        });
-                    });
-                });
-            });
-            if let Some(line) = crate::ui::span_line(self.settings.mode, self.settings.monitor, &self.span) {
-                ui.weak(line);
-            }
         });
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.strong("Monitors");
+            // (which to play on, chosen in a picture of the desk; kept with the rest at OK)
+            crate::deskpick::show(ui, &self.desk, self.settings.mode, &mut self.settings.monitors, &mut self.settings.span_fill);
+        });
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.strong("Frame rate");
+            ui.checkbox(&mut self.settings.vsync, "Wait for the monitor's refresh (VSync)");
+            ui.horizontal(|ui| {
+                ui.label("Limit");
+                egui::ComboBox::from_id_salt("launcher-limit").selected_text(limit_name(self.settings.fps_limit, "None")).width(120.0).show_ui(ui, |ui| {
+                    for fps in FRAME_LIMITS {
+                        ui.selectable_value(&mut self.settings.fps_limit, fps, limit_name(fps, "None"));
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.label("In the background");
+                egui::ComboBox::from_id_salt("launcher-background").selected_text(limit_name(self.settings.background_fps, "The same")).width(120.0).show_ui(ui, |ui| {
+                    for fps in BACKGROUND_LIMITS {
+                        ui.selectable_value(&mut self.settings.background_fps, fps, limit_name(fps, "The same"));
+                    }
+                });
+            });
+        });
+    }
+
+    /// The Visual page: the picture's quality.
+    fn visual(&mut self, ui: &mut egui::Ui) {
         ui.group(|ui| {
             ui.set_width(ui.available_width());
             ui.strong("Quality");
@@ -918,27 +926,6 @@ impl Dialog {
             }
             ui.add(egui::Slider::new(&mut self.settings.view_distance, 150.0..=6000.0).text("View distance").fixed_decimals(0));
             ui.add(egui::Slider::new(&mut self.settings.char_distance, 0.0..=400.0).step_by(5.0).custom_formatter(|v, _| if v < 1.0 { "all".to_string() } else { format!("{v:.0}") }).text("Character distance"));
-        });
-        ui.group(|ui| {
-            ui.set_width(ui.available_width());
-            ui.strong("Frame rate");
-            ui.checkbox(&mut self.settings.vsync, "Wait for the monitor's refresh (VSync)");
-            ui.horizontal(|ui| {
-                ui.label("Limit");
-                egui::ComboBox::from_id_salt("launcher-limit").selected_text(limit_name(self.settings.fps_limit, "None")).width(120.0).show_ui(ui, |ui| {
-                    for fps in FRAME_LIMITS {
-                        ui.selectable_value(&mut self.settings.fps_limit, fps, limit_name(fps, "None"));
-                    }
-                });
-            });
-            ui.horizontal(|ui| {
-                ui.label("In the background");
-                egui::ComboBox::from_id_salt("launcher-background").selected_text(limit_name(self.settings.background_fps, "The same")).width(120.0).show_ui(ui, |ui| {
-                    for fps in BACKGROUND_LIMITS {
-                        ui.selectable_value(&mut self.settings.background_fps, fps, limit_name(fps, "The same"));
-                    }
-                });
-            });
         });
     }
 
@@ -1095,7 +1082,7 @@ impl Dialog {
         let mut closed = None;
         egui::Window::new("Settings").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).fixed_size(egui::vec2(440.0, 520.0)).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                for (i, name) in ["Visual", "GUI", "Connection", "Files"].into_iter().enumerate() {
+                for (i, name) in ["Display", "Visual", "GUI", "Connection", "Files"].into_iter().enumerate() {
                     if ui.selectable_label(self.tab == i, name).clicked() {
                         self.tab = i;
                     }
@@ -1103,9 +1090,10 @@ impl Dialog {
             });
             ui.separator();
             egui::ScrollArea::vertical().max_height(440.0).show(ui, |ui| match self.tab {
-                0 => self.visual(ui),
-                1 => self.gui(ui),
-                2 => self.connection(ui),
+                0 => self.display(ui),
+                1 => self.visual(ui),
+                2 => self.gui(ui),
+                3 => self.connection(ui),
                 _ => self.files(ui),
             });
             ui.separator();
@@ -1457,7 +1445,7 @@ impl Launch {
             match self.getting.show(ctx) {
                 Some(Outcome::ChooseFolder) => {
                     let mut dialog = Dialog::new(&self.settings, &self.prefs, monitor());
-                    dialog.tab = 1;
+                    dialog.tab = 2;
                     self.dialog = Some(dialog);
                 }
                 Some(Outcome::Began(folder)) => {
@@ -1491,25 +1479,10 @@ impl Launch {
     }
 }
 
-/// The sizes of the monitor the window is on (its video modes and its own) and every monitor's name with its size.
+/// The sizes of the monitor the window is on (its video modes and its own), and the desk.
 fn screens(window: &Window) -> Screens {
     let sizes = window.current_monitor().map(|m| m.video_modes().map(|v| (v.size().width, v.size().height)).chain(std::iter::once((m.size().width, m.size().height))).collect()).unwrap_or_default();
-    let span = crate::viewer::window_span(window);
-    Screens { sizes, monitors: monitor_names(window), span: (crate::span::note(&span, false), crate::span::note(&span, true)) }
-}
-
-/// The system's monitors as the settings name them: their number (the settings' `monitor`), name and size.
-pub fn monitor_names(window: &Window) -> Vec<String> {
-    window.available_monitors().enumerate().map(|(i, m)| format!("{}: {} ({}x{})", i + 1, m.name().unwrap_or_else(|| "monitor".into()), m.size().width, m.size().height)).collect()
-}
-
-/// A monitor choice's name: 0 the window's own, a span of its row (`span::CHOICE`, `CHOICE_FILL`), else the system's
-/// n-th.
-pub fn monitor_choice(choice: u32, monitors: &[String]) -> String {
-    if crate::span::is_choice(choice) {
-        return if crate::span::fills(choice) { crate::span::LABEL_FILL } else { crate::span::LABEL }.to_string();
-    }
-    if choice == 0 { "The one the window is on".to_string() } else { monitors.get(choice as usize - 1).cloned().unwrap_or_else(|| format!("Monitor {choice}")) }
+    Screens { sizes, desk: crate::viewer::desk(window) }
 }
 
 /// A frame limit's name (`none` for 0).
@@ -1857,10 +1830,10 @@ pub fn run(named: Option<&str>) -> Result<(), String> {
         launch.patching = true;
         launch.patch_failed = Some(patch_failed_text("Windows was not given the permission it asked for (the patcher changes the game's files, so it runs as an administrator).","Rubi-Ka", "18.8.63", &launch.local_version, game));
     }
-    // (MAO_LAUNCH_SETTINGS=<page 0-3>: the settings open at that page, for pictures)
+    // (MAO_LAUNCH_SETTINGS=<page 0-4>: the settings open at that page, for pictures)
     if let Some(tab) = std::env::var("MAO_LAUNCH_SETTINGS").ok().and_then(|v| v.parse::<usize>().ok()) {
         let mut dialog = Dialog::new(&launch.settings, &launch.prefs, Screens::default());
-        dialog.tab = tab.min(3);
+        dialog.tab = tab.min(4);
         launch.dialog = Some(dialog);
     }
     let event_loop = EventLoop::new().map_err(|e| format!("The launcher's window could not be opened: {e}"))?;
@@ -1960,22 +1933,7 @@ mod tests {
         assert_eq!(scale_name(0.77), "Ultra quality (77%)");
         assert_eq!(scale_name(1.0), "Native (100%)");
         assert_eq!(scale_name(0.9), "90%");
-        // (the names the launcher's page and the game's options window share for a monitor and a frame limit)
-        let monitors = vec!["1: Left (2560x1440)".to_string()];
-        assert_eq!(monitor_choice(0, &monitors), "The one the window is on");
-        assert_eq!(monitor_choice(1, &monitors), "1: Left (2560x1440)");
-        assert_eq!(monitor_choice(3, &monitors), "Monitor 3");
-        assert_eq!(monitor_choice(crate::span::CHOICE, &monitors), "All in a row: the height they share");
-        assert_eq!(monitor_choice(crate::span::CHOICE_FILL, &monitors), "All in a row: every monitor filled");
-        // (beside the list while a span is chosen: what it takes, or why full screen takes none)
-        let notes = ("3 monitors, 9600x1080".to_string(), "3 monitors, 9600x1600".to_string());
-        let line = |mode, monitor| crate::ui::span_line(mode, monitor, &notes);
-        assert_eq!(line(WindowMode::Borderless, crate::span::CHOICE).as_deref(), Some("3 monitors, 9600x1080"));
-        assert_eq!(line(WindowMode::Borderless, crate::span::CHOICE_FILL).as_deref(), Some("3 monitors, 9600x1600"));
-        assert_eq!(line(WindowMode::Fullscreen, crate::span::CHOICE_FILL).as_deref(), Some("full screen covers one monitor"));
-        assert_eq!(line(WindowMode::Windowed, crate::span::CHOICE), None);
-        assert_eq!(line(WindowMode::Borderless, 1), None);
-        assert_eq!(crate::ui::span_line(WindowMode::Borderless, crate::span::CHOICE, &(String::new(), String::new())), None);
+        // (the name the launcher's page and the game's options window share for a frame limit)
         assert_eq!((limit_name(0, "None"), limit_name(144, "None")), ("None".to_string(), "144 a second".to_string()));
     }
 

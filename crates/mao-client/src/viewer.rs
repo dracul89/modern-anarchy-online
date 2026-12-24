@@ -1617,22 +1617,22 @@ fn screens_of(window: &Window) -> Screens {
     Screens { rects, own, handles }
 }
 
-/// The span of the monitor the window is on: the monitors that line up with it (`span::of`).
-pub(crate) fn window_span(window: &Window) -> crate::span::Span {
+/// The desk as the settings draw it: the monitors' rectangles and names, and the one the window is on.
+pub(crate) fn desk(window: &Window) -> crate::span::Desk {
     let screens = screens_of(window);
-    crate::span::of(screens.own, &screens.rects)
+    let names = screens.handles.iter().map(|m| m.name().unwrap_or_default()).collect();
+    crate::span::Desk { screens: screens.rects, names, own: screens.own }
 }
 
-/// Puts the window over the span of its monitor: no frame, the span's place and size. `false`, with the window left
-/// as it is, where only one monitor lines up (the borderless mode covers it as ever) and where the span is larger
+/// Puts the window over the span of the chosen monitors: no frame, the span's place and size. `false`, with the
+/// window left as it is, where the span is one monitor (the borderless mode covers it as ever) and where it is larger
 /// than the graphics device draws or the system places no windows, which the chat and the log are told.
-fn span_window(window: &Window, fill: bool) -> bool {
-    let span = window_span(window);
-    match crate::span::verdict(&span, fill, crate::span::limit()) {
+fn span_window(window: &Window, span: &crate::span::Span, fill: bool) -> bool {
+    match crate::span::verdict(span, fill, crate::span::limit()) {
         crate::span::Verdict::Taken => {}
         crate::span::Verdict::Lone => return false,
         crate::span::Verdict::TooLarge => {
-            let text = crate::span::too_large(&span, fill, crate::span::limit());
+            let text = crate::span::too_large(span, fill, crate::span::limit());
             eprintln!("{text}");
             crate::span::tell(text);
             return false;
@@ -1656,7 +1656,7 @@ fn span_window(window: &Window, fill: bool) -> bool {
     window.set_decorations(false);
     window.set_outer_position(winit::dpi::PhysicalPosition::new(rect.0, rect.1));
     let _ = window.request_inner_size(PhysicalSize::new(rect.2, rect.3));
-    eprintln!("the window spans {} at {},{}", crate::span::note(&span, fill), rect.0, rect.1);
+    eprintln!("the window spans {} at {},{}", crate::span::note(span, fill), rect.0, rect.1);
     true
 }
 
@@ -1674,18 +1674,22 @@ fn leave_span(window: &Window) {
     }
 }
 
-/// Puts the window in a mode. `monitor` is the settings' choice for the borderless and full-screen modes: 0 the monitor
-/// the window is on, else the system's n-th (the window's own when there is no such monitor); a span (`span::CHOICE`, `CHOICE_FILL`) with the
-/// borderless mode is the span of the window's monitor ([`span_window`]), and with full screen the window's own
-/// (the exclusive mode is one monitor's).
-pub(crate) fn apply_mode(window: &Window, mode: WindowMode, monitor: u32) {
-    let chosen = if monitor == 0 || crate::span::is_choice(monitor) { None } else { window.available_monitors().nth(monitor as usize - 1) };
+/// Puts the window in a mode. `chosen` is the settings' monitors for the borderless and full-screen modes
+/// (`span::Chosen`): borderless covers them all with one window without a frame ([`span_window`]: `fill` for every
+/// monitor filled, else the height they share), and where they come to one monitor, that one as ever; full screen
+/// takes the first of them (the exclusive mode is one monitor's). A monitor chosen that is not there is left out,
+/// and with none there the window's own is taken.
+pub(crate) fn apply_mode(window: &Window, mode: WindowMode, chosen: &crate::span::Chosen, fill: bool) {
+    let screens = screens_of(window);
+    let span = crate::span::chosen_span(chosen, screens.own, &screens.rects);
+    // (the one monitor a mode of one takes: the span's when it is one, else the first chosen; none: the window's own)
+    let one = if span.members.len() == 1 && !matches!(chosen, crate::span::Chosen::Own) { span.members.first().copied() } else { crate::span::one(chosen, screens.rects.len()) };
+    let chosen = one.and_then(|i| screens.handles.get(i).cloned());
     // (whether the game owns the screen, which `/start` asks: set true below where the exclusive mode is taken)
     crate::chatwindow::EXCLUSIVE.store(false, std::sync::atomic::Ordering::Relaxed);
-    // (what a span would take from where the window is now, for the options' note)
-    let span = window_span(window);
-    crate::ui::set_span_notes((crate::span::note(&span, false), crate::span::note(&span, true)));
-    if mode == WindowMode::Borderless && crate::span::is_choice(monitor) && span_window(window, crate::span::fills(monitor)) {
+    // (the desk, for the settings' picture of it)
+    crate::ui::set_desk(desk(window));
+    if mode == WindowMode::Borderless && span_window(window, &span, fill) {
         return;
     }
     leave_span(window);
@@ -2237,7 +2241,7 @@ impl App {
             } else {
                 WindowMode::Windowed
             };
-            apply_mode(&w.window, self.settings.mode, self.settings.monitor);
+            apply_mode(&w.window, self.settings.mode, &self.settings.monitors, self.settings.span_fill);
             eprintln!("window mode: {} (set `mode` in {} to keep it)", self.settings.mode.name(), Settings::path().display());
         }
         Action::CloseWindows if !repeat => {
@@ -2573,7 +2577,7 @@ impl ApplicationHandler for App {
         }
         // (hidden until its first frame is presented: otherwise the system's white fills it first, then the black)
         let window = Arc::new(event_loop.create_window(Window::default_attributes().with_title("Modern Anarchy Online").with_window_icon(crate::icon::window_icon()).with_inner_size(PhysicalSize::new(self.settings.width, self.settings.height)).with_visible(false)).expect("a window"));
-        apply_mode(&window, self.settings.mode, self.settings.monitor);
+        apply_mode(&window, self.settings.mode, &self.settings.monitors, self.settings.span_fill);
         // (a framed window's place: `MAO_WINDOW_AT=x,y`, where the character list's window was, so that the game's opens
         // in its place; else, in the game, the place kept when it last closed (`DisplayXPos` / `DisplayYPos`), and
         // centred without one, as the original's windowed start (FUN_10002c67). The offline views keep the system's place.)
@@ -2593,13 +2597,12 @@ impl ApplicationHandler for App {
         eprintln!("graphics device: {}", mao_render::adapter_name(&gpu.adapter));
         // (a span of monitors was taken above unjudged: by this device's limit now that it is known)
         crate::span::set_limit(gpu.device.limits().max_texture_dimension_2d);
-        if self.settings.mode == WindowMode::Borderless && crate::span::is_choice(self.settings.monitor) {
-            apply_mode(&window, self.settings.mode, self.settings.monitor);
+        if spanned() {
+            apply_mode(&window, self.settings.mode, &self.settings.monitors, self.settings.span_fill);
         }
         let size = window.inner_size();
         let mut config = surface.get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1)).expect("a surface format");
         config.present_mode = present_mode(&surface, &gpu, self.settings.vsync);
-        crate::ui::set_monitors(crate::launchwindow::monitor_names(&window));
         eprintln!("present mode: {:?}", config.present_mode);
         surface.configure(&gpu.device, &config);
         let mut renderer = Renderer::new(&gpu, config.format);
