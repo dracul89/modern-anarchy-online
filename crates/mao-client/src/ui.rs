@@ -3434,258 +3434,238 @@ fn target_frame(ctx: &egui::Context, skin: &crate::skin::Skin, bar: &TargetBar, 
     });
 }
 
-/// The system's monitors by name (`launchwindow::monitor_names`), told by the game's window when it opens, for the
-/// options' Monitor list.
-static MONITORS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// The desk (`viewer::desk`: the monitors and the one the game's window is on), told by the window whenever its mode
+/// is set, for the options' picture of it.
+static DESK: std::sync::Mutex<Option<crate::span::Desk>> = std::sync::Mutex::new(None);
 
-pub fn set_monitors(names: Vec<String>) {
-    *MONITORS.lock().unwrap_or_else(|e| e.into_inner()) = names;
+pub fn set_desk(desk: crate::span::Desk) {
+    *DESK.lock().unwrap_or_else(|e| e.into_inner()) = Some(desk);
 }
 
-/// What a span of the game's monitor takes, at the shared height and filled (`span::note`), told by the game's window
-/// with the monitors' names.
-static SPAN_NOTES: std::sync::Mutex<(String, String)> = std::sync::Mutex::new((String::new(), String::new()));
-
-pub fn set_span_notes(notes: (String, String)) {
-    *SPAN_NOTES.lock().unwrap_or_else(|e| e.into_inner()) = notes;
-}
-
-/// The notes as told; with no window to tell them (a picture of the options), `MAO_MONITORS`' span.
-fn span_notes() -> (String, String) {
-    let told = SPAN_NOTES.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if !told.0.is_empty() {
-        return told;
+/// The desk as told; with no window to tell it (a picture of the options), `MAO_MONITORS`' monitors.
+fn desk() -> crate::span::Desk {
+    if let Some(desk) = DESK.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return desk;
     }
-    crate::span::pretended().map(|screens| crate::span::of(0, &screens)).map(|span| (crate::span::note(&span, false), crate::span::note(&span, true))).unwrap_or_default()
+    crate::span::Desk { screens: crate::span::pretended().unwrap_or_default(), names: Vec::new(), own: 0 }
 }
 
-/// What the settings say beside their monitor list while a span is chosen: what it takes in the borderless mode,
-/// and why it takes nothing in full screen.
-pub fn span_line(mode: WindowMode, monitor: u32, notes: &(String, String)) -> Option<String> {
-    if !crate::span::is_choice(monitor) {
-        return None;
-    }
-    let note = if crate::span::fills(monitor) { &notes.1 } else { &notes.0 };
-    match mode {
-        WindowMode::Borderless => (!note.is_empty()).then(|| note.clone()),
-        WindowMode::Fullscreen => Some("full screen covers one monitor".to_string()),
-        WindowMode::Windowed => None,
-    }
-}
+/// The pages of the client's own options window.
+const OPTION_TABS: [&str; 4] = ["Display", "Quality", "Interface", "Keys"];
 
 fn options_window(ctx: &egui::Context, open: &mut bool, rebinding: &mut Option<Action>, settings: &mut Settings, requests: &mut Requests, palette: &Palette, themes: &[String]) {
     let mut is_open = *open;
     let mut close = false;
     crate::chrome::window(ctx, palette, "Options", "Options", &mut is_open, |w| w.resizable(true).default_width(520.0).anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)), |ui| {
-        ui.heading("Window");
+        // (the pages, Display first; the one open is kept while the game runs. `MAO_OPTIONS_TAB=<0-3>` opens another
+        // first, for pictures)
+        let tab_id = egui::Id::unique("options-tab");
+        let mut tab = ui.data(|d| d.get_temp::<usize>(tab_id)).unwrap_or_else(|| std::env::var("MAO_OPTIONS_TAB").ok().and_then(|v| v.parse().ok()).unwrap_or(0)).min(OPTION_TABS.len() - 1);
         ui.horizontal(|ui| {
-            for mode in [WindowMode::Windowed, WindowMode::Borderless, WindowMode::Fullscreen] {
-                if ui.selectable_label(settings.mode == mode, mode.name()).clicked() && settings.mode != mode {
-                    requests.mode = Some(mode);
+            for (i, name) in OPTION_TABS.into_iter().enumerate() {
+                if ui.selectable_label(tab == i, egui::RichText::new(name).size(15.0)).clicked() {
+                    tab = i;
                 }
             }
         });
-        ui.horizontal(|ui| {
-            ui.label("Window size");
-            ui.add(egui::DragValue::new(&mut settings.width).range(640..=7680).speed(8));
-            ui.label("x");
-            ui.add(egui::DragValue::new(&mut settings.height).range(480..=4320).speed(8));
-            if crate::chrome::button(ui, palette, "Apply", true).clicked() {
-                requests.size = Some((settings.width, settings.height));
-            }
-        });
-        ui.horizontal(|ui| {
-            // (the monitor a borderless or full-screen window covers; in a window it is where the window stands)
-            let monitors = MONITORS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            ui.add_enabled_ui(settings.mode != WindowMode::Windowed, |ui| {
-                ui.label("Monitor");
-                let before = settings.monitor;
-                egui::ComboBox::from_id_salt("options-monitor").selected_text(crate::launchwindow::monitor_choice(settings.monitor, &monitors)).width(240.0).show_ui(ui, |ui| {
-                    for i in 0..=monitors.len() as u32 {
-                        ui.selectable_value(&mut settings.monitor, i, crate::launchwindow::monitor_choice(i, &monitors));
+        ui.data_mut(|d| d.insert_temp(tab_id, tab));
+        // (a key waiting to be pressed is the Keys page's: leaving the page gives it up)
+        if tab != 3 {
+            *rebinding = None;
+        }
+        ui.separator();
+        if tab == 0 {
+            ui.heading("Window");
+            ui.horizontal(|ui| {
+                for mode in [WindowMode::Windowed, WindowMode::Borderless, WindowMode::Fullscreen] {
+                    if ui.selectable_label(settings.mode == mode, mode.name()).clicked() && settings.mode != mode {
+                        requests.mode = Some(mode);
                     }
-                    // (the monitors of a row as one: the borderless mode's, full screen being one monitor's)
-                    ui.add_enabled_ui(settings.mode == WindowMode::Borderless, |ui| {
-                        let hint = "Full screen covers one monitor: choose the borderless mode to span";
-                        ui.selectable_value(&mut settings.monitor, crate::span::CHOICE, crate::span::LABEL).on_disabled_hover_text(hint);
-                        ui.selectable_value(&mut settings.monitor, crate::span::CHOICE_FILL, crate::span::LABEL_FILL).on_disabled_hover_text(hint);
-                    });
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Window size");
+                ui.add(egui::DragValue::new(&mut settings.width).range(640..=7680).speed(8));
+                ui.label("x");
+                ui.add(egui::DragValue::new(&mut settings.height).range(480..=4320).speed(8));
+                if crate::chrome::button(ui, palette, "Apply", true).clicked() {
+                    requests.size = Some((settings.width, settings.height));
+                }
+            });
+            ui.separator();
+            ui.heading("Monitors");
+            // (the monitors to play on, chosen in a picture of the desk: applied at once)
+            if crate::deskpick::show(ui, &desk(), settings.mode, &mut settings.monitors, &mut settings.span_fill) {
+                requests.mode = Some(settings.mode);
+            }
+            ui.separator();
+            ui.heading("Frame rate");
+            crate::chrome::checkbox(ui, palette, &mut settings.vsync, "Wait for the monitor's refresh (VSync)");
+            ui.horizontal(|ui| {
+                ui.label("Limit");
+                egui::ComboBox::from_id_salt("options-limit").selected_text(crate::launchwindow::limit_name(settings.fps_limit, "None")).width(120.0).show_ui(ui, |ui| {
+                    for fps in crate::launchwindow::FRAME_LIMITS {
+                        ui.selectable_value(&mut settings.fps_limit, fps, crate::launchwindow::limit_name(fps, "None"));
+                    }
                 });
-                if settings.monitor != before {
-                    requests.mode = Some(settings.mode);
-                }
-                if let Some(line) = span_line(settings.mode, settings.monitor, &span_notes()) {
-                    ui.label(egui::RichText::new(line).weak());
-                }
+                ui.label("In the background");
+                egui::ComboBox::from_id_salt("options-background").selected_text(crate::launchwindow::limit_name(settings.background_fps, "The same")).width(120.0).show_ui(ui, |ui| {
+                    for fps in crate::launchwindow::BACKGROUND_LIMITS {
+                        ui.selectable_value(&mut settings.background_fps, fps, crate::launchwindow::limit_name(fps, "The same"));
+                    }
+                });
             });
-        });
-        ui.separator();
-        ui.heading("Quality");
-        ui.horizontal(|ui| {
-            for preset in crate::launchwindow::Preset::ALL {
-                if ui.selectable_label(preset.matches(settings), preset.name()).clicked() {
-                    requests.preset = Some(preset);
-                }
-            }
-            ui.label(egui::RichText::new("(each sets the edges, the shadows, the scale, the distances and the costliest modern looks)").weak());
-        });
-        ui.horizontal(|ui| {
-            ui.label("Edges");
-            for (aa, label) in [(mao_render::Antialiasing::Off, "Off"), (mao_render::Antialiasing::Msaa, "MSAA 4x"), (mao_render::Antialiasing::Taa, "TAA"), (mao_render::Antialiasing::Fsr3, "FSR 3")] {
-                ui.radio_value(&mut settings.antialiasing, aa, label);
-            }
-            ui.label(egui::RichText::new("(TAA: smoother edges and less shimmer, a little softer; FSR 3: the same with the detail kept)").weak());
-        });
-        ui.horizontal(|ui| {
-            ui.label("Shadows");
-            for (value, label) in [(mao_render::Shadows::Off, "Off"), (mao_render::Shadows::Low, "Low"), (mao_render::Shadows::Medium, "Medium"), (mao_render::Shadows::High, "High")] {
-                ui.radio_value(&mut settings.shadows, value, label);
-            }
-        });
-        ui.horizontal(|ui| {
-            crate::chrome::checkbox(ui, palette, &mut settings.texture_compression, "Compressed textures");
-            ui.label(egui::RichText::new("(a quarter of the video memory; for the textures loaded from now on, all of them after the next zone)").weak());
-        });
-        ui.horizontal(|ui| {
-            ui.label("Drawing scale");
-            egui::ComboBox::from_id_salt("options-scale").selected_text(crate::launchwindow::scale_name(settings.render_scale)).width(170.0).show_ui(ui, |ui| {
-                for (scale, _) in crate::launchwindow::SCALES {
-                    ui.selectable_value(&mut settings.render_scale, scale, crate::launchwindow::scale_name(scale));
-                }
-            });
-            ui.label(egui::RichText::new("(below 100% the scene is drawn smaller and upscaled: with AMD FSR 3 under FSR 3 edges, else FSR 1)").weak());
-        });
-        if settings.render_scale < 0.999 {
+            ui.label(egui::RichText::new("The graphics device is chosen in the launcher's settings.").weak());
+        }
+        if tab == 1 {
             ui.horizontal(|ui| {
-                ui.label("Sharpening");
-                // (the setting counts stops down from the sharpest: shown the other way round, more to the right)
-                let mut sharpening = 2.0 - settings.sharpness.clamp(0.0, 2.0);
-                if ui.add(egui::Slider::new(&mut sharpening, 0.0..=2.0).step_by(0.05).show_value(false)).changed() {
-                    settings.sharpness = 2.0 - sharpening;
+                for preset in crate::launchwindow::Preset::ALL {
+                    if ui.selectable_label(preset.matches(settings), preset.name()).clicked() {
+                        requests.preset = Some(preset);
+                    }
                 }
+                ui.label(egui::RichText::new("(each sets the edges, the shadows, the scale, the distances and the costliest modern looks)").weak());
             });
-        }
-        ui.horizontal(|ui| {
-            ui.label("View distance");
-            ui.add(egui::Slider::new(&mut settings.view_distance, 200.0..=4000.0).logarithmic(true).step_by(10.0));
-        });
-        ui.horizontal(|ui| {
-            ui.label("Character distance");
-            ui.add(egui::Slider::new(&mut settings.char_distance, 0.0..=400.0).step_by(5.0).custom_formatter(|v, _| if v < 1.0 { "all".to_string() } else { format!("{v:.0}") }));
-        });
-        ui.separator();
-        ui.heading("Frame rate");
-        crate::chrome::checkbox(ui, palette, &mut settings.vsync, "Wait for the monitor's refresh (VSync)");
-        ui.horizontal(|ui| {
-            ui.label("Limit");
-            egui::ComboBox::from_id_salt("options-limit").selected_text(crate::launchwindow::limit_name(settings.fps_limit, "None")).width(120.0).show_ui(ui, |ui| {
-                for fps in crate::launchwindow::FRAME_LIMITS {
-                    ui.selectable_value(&mut settings.fps_limit, fps, crate::launchwindow::limit_name(fps, "None"));
-                }
-            });
-            ui.label("In the background");
-            egui::ComboBox::from_id_salt("options-background").selected_text(crate::launchwindow::limit_name(settings.background_fps, "The same")).width(120.0).show_ui(ui, |ui| {
-                for fps in crate::launchwindow::BACKGROUND_LIMITS {
-                    ui.selectable_value(&mut settings.background_fps, fps, crate::launchwindow::limit_name(fps, "The same"));
-                }
-            });
-        });
-        ui.label(egui::RichText::new("The graphics device is chosen in the launcher's settings.").weak());
-        ui.separator();
-        ui.heading("Interface");
-        crate::chrome::checkbox(ui, palette, &mut settings.perf_overlay, "Show performance: frame rate, processor, memory and graphics card (/perf)");
-        crate::chrome::checkbox(ui, palette, &mut settings.auto_loot, "Take everything from a corpse as soon as it opens");
-        crate::chrome::checkbox(ui, palette, &mut settings.own_map, "The round corner map and its overlay (O); the square map window is in the Map menu either way");
-        crate::chrome::checkbox(ui, palette, &mut settings.missing_in_tips, "An item's tip names what you are short of to wear, wield or use it");
-        crate::chrome::checkbox(ui, palette, &mut settings.smart_hotbar, "Smart hotbars (this client's own: priority lists, queued presses) instead of the original's shortcut bars");
-        if !settings.smart_hotbar {
             ui.horizontal(|ui| {
-                ui.label("Shortcut bars shown");
-                ui.add(egui::DragValue::new(&mut settings.hotbars).range(1..=10));
-                crate::chrome::checkbox(ui, palette, &mut settings.lock_hotbars, "Locked (not moved, turned or emptied)");
+                ui.label("Edges");
+                for (aa, label) in [(mao_render::Antialiasing::Off, "Off"), (mao_render::Antialiasing::Msaa, "MSAA 4x"), (mao_render::Antialiasing::Taa, "TAA"), (mao_render::Antialiasing::Fsr3, "FSR 3")] {
+                    ui.radio_value(&mut settings.antialiasing, aa, label);
+                }
+                ui.label(egui::RichText::new("(TAA: smoother edges and less shimmer, a little softer; FSR 3: the same with the detail kept)").weak());
+            });
+            ui.horizontal(|ui| {
+                ui.label("Shadows");
+                for (value, label) in [(mao_render::Shadows::Off, "Off"), (mao_render::Shadows::Low, "Low"), (mao_render::Shadows::Medium, "Medium"), (mao_render::Shadows::High, "High")] {
+                    ui.radio_value(&mut settings.shadows, value, label);
+                }
+            });
+            ui.horizontal(|ui| {
+                crate::chrome::checkbox(ui, palette, &mut settings.texture_compression, "Compressed textures");
+                ui.label(egui::RichText::new("(a quarter of the video memory; for the textures loaded from now on, all of them after the next zone)").weak());
+            });
+            ui.horizontal(|ui| {
+                ui.label("Drawing scale");
+                egui::ComboBox::from_id_salt("options-scale").selected_text(crate::launchwindow::scale_name(settings.render_scale)).width(170.0).show_ui(ui, |ui| {
+                    for (scale, _) in crate::launchwindow::SCALES {
+                        ui.selectable_value(&mut settings.render_scale, scale, crate::launchwindow::scale_name(scale));
+                    }
+                });
+                ui.label(egui::RichText::new("(below 100% the scene is drawn smaller and upscaled: with AMD FSR 3 under FSR 3 edges, else FSR 1)").weak());
+            });
+            if settings.render_scale < 0.999 {
+                ui.horizontal(|ui| {
+                    ui.label("Sharpening");
+                    // (the setting counts stops down from the sharpest: shown the other way round, more to the right)
+                    let mut sharpening = 2.0 - settings.sharpness.clamp(0.0, 2.0);
+                    if ui.add(egui::Slider::new(&mut sharpening, 0.0..=2.0).step_by(0.05).show_value(false)).changed() {
+                        settings.sharpness = 2.0 - sharpening;
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                ui.label("View distance");
+                ui.add(egui::Slider::new(&mut settings.view_distance, 200.0..=4000.0).logarithmic(true).step_by(10.0));
+            });
+            ui.horizontal(|ui| {
+                ui.label("Character distance");
+                ui.add(egui::Slider::new(&mut settings.char_distance, 0.0..=400.0).step_by(5.0).custom_formatter(|v, _| if v < 1.0 { "all".to_string() } else { format!("{v:.0}") }));
             });
         }
-        if crate::chrome::checkbox(ui, palette, &mut settings.original_font, "The original's chat font (its own 9 px bitmap font)").changed() {
-            crate::font::set_enabled(settings.original_font);
+        if tab == 2 {
+            crate::chrome::checkbox(ui, palette, &mut settings.perf_overlay, "Show performance: frame rate, processor, memory and graphics card (/perf)");
+            crate::chrome::checkbox(ui, palette, &mut settings.auto_loot, "Take everything from a corpse as soon as it opens");
+            crate::chrome::checkbox(ui, palette, &mut settings.own_map, "The round corner map and its overlay (O); the square map window is in the Map menu either way");
+            crate::chrome::checkbox(ui, palette, &mut settings.missing_in_tips, "An item's tip names what you are short of to wear, wield or use it");
+            crate::chrome::checkbox(ui, palette, &mut settings.smart_hotbar, "Smart hotbars (this client's own: priority lists, queued presses) instead of the original's shortcut bars");
+            if !settings.smart_hotbar {
+                ui.horizontal(|ui| {
+                    ui.label("Shortcut bars shown");
+                    ui.add(egui::DragValue::new(&mut settings.hotbars).range(1..=10));
+                    crate::chrome::checkbox(ui, palette, &mut settings.lock_hotbars, "Locked (not moved, turned or emptied)");
+                });
+            }
+            if crate::chrome::checkbox(ui, palette, &mut settings.original_font, "The original's chat font (its own 9 px bitmap font)").changed() {
+                crate::font::set_enabled(settings.original_font);
+            }
+            ui.horizontal(|ui| {
+                ui.label("Interface size");
+                // (the size is taken when the slider is let go: taken while it is dragged, the slider itself grew or shrank
+                // under the pointer with every step and the value ran to one end, which is how a size of 200% got kept)
+                let id = egui::Id::unique("interface-size-held");
+                let held: Option<f32> = ui.data(|d| d.get_temp(id));
+                let mut shown = held.unwrap_or(settings.ui_scale);
+                let response = ui.add(egui::Slider::new(&mut shown, 0.6..=2.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)));
+                match size_from_slider(settings.ui_scale, held, shown, response.dragged(), response.changed()) {
+                    (size, None) => {
+                        settings.ui_scale = size;
+                        ui.data_mut(|d| d.remove::<f32>(id));
+                    }
+                    (_, Some(held)) => {
+                        ui.data_mut(|d| d.insert_temp(id, held));
+                    }
+                }
+            });
+            // (the client's own colour filter for players who do not tell some colours apart: `mao_render::colourfilter`)
+            ui.horizontal(|ui| {
+                ui.label("Colour filter");
+                egui::ComboBox::from_id_salt("colour-filter")
+                    .selected_text(settings.colour_filter.label())
+                    .show_ui(ui, |ui| {
+                        for kind in mao_render::colourfilter::ColourVision::ALL {
+                            ui.selectable_value(&mut settings.colour_filter, kind, kind.label());
+                        }
+                    })
+                    .response
+                    .on_hover_text("For players who do not tell some colours apart: the whole picture with the colours that eye loses moved into the ones it sees.");
+                if settings.colour_filter != mao_render::colourfilter::ColourVision::Usual {
+                    ui.add(egui::Slider::new(&mut settings.colour_strength, 0.1..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)));
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Theme");
+                egui::ComboBox::from_id_salt("theme").selected_text(&settings.theme).show_ui(ui, |ui| {
+                    for name in themes {
+                        if ui.selectable_label(&settings.theme == name, name).clicked() && &settings.theme != name {
+                            requests.theme = Some(name.clone());
+                        }
+                    }
+                });
+                ui.label(egui::RichText::new("(the AOU mod's themes need its folder in the settings)").weak());
+            });
+            ui.horizontal(|ui| {
+                ui.label("Skin folder");
+                let edit = crate::chrome::text_edit(ui, palette, egui::TextEdit::singleline(&mut settings.gui_dir).desired_width(320.0).hint_text("a Gui/<skin> folder with Graphics.uvga; empty: the game's own"));
+                if edit.lost_focus() {
+                    requests.gui_dir = Some(settings.gui_dir.clone());
+                }
+            }).response.on_hover_text("The original's skins (the Gui folder under Funcom/Anarchy Online in your local app data, or the AOU mod's) are read as they are: what the folder lacks comes from the game's own pictures.");
         }
-        ui.horizontal(|ui| {
-            ui.label("Interface size");
-            // (the size is taken when the slider is let go: taken while it is dragged, the slider itself grew or shrank
-            // under the pointer with every step and the value ran to one end, which is how a size of 200% got kept)
-            let id = egui::Id::unique("interface-size-held");
-            let held: Option<f32> = ui.data(|d| d.get_temp(id));
-            let mut shown = held.unwrap_or(settings.ui_scale);
-            let response = ui.add(egui::Slider::new(&mut shown, 0.6..=2.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)));
-            match size_from_slider(settings.ui_scale, held, shown, response.dragged(), response.changed()) {
-                (size, None) => {
-                    settings.ui_scale = size;
-                    ui.data_mut(|d| d.remove::<f32>(id));
-                }
-                (_, Some(held)) => {
-                    ui.data_mut(|d| d.insert_temp(id, held));
-                }
-            }
-        });
-        // (the client's own colour filter for players who do not tell some colours apart: `mao_render::colourfilter`)
-        ui.horizontal(|ui| {
-            ui.label("Colour filter");
-            egui::ComboBox::from_id_salt("colour-filter")
-                .selected_text(settings.colour_filter.label())
-                .show_ui(ui, |ui| {
-                    for kind in mao_render::colourfilter::ColourVision::ALL {
-                        ui.selectable_value(&mut settings.colour_filter, kind, kind.label());
+        if tab == 3 {
+            ui.label("Click a key to change it, then press the new one (Esc cancels).");
+            crate::chrome::scroll(ui, palette, egui::ScrollArea::vertical().max_height(300.0), |ui| {
+                egui::Grid::new("keys").striped(true).num_columns(3).show(ui, |ui| {
+                    for &(action, name, _) in ACTIONS {
+                        ui.label(pretty(name));
+                        let keys = settings.keymap.keys(action);
+                        let text = if *rebinding == Some(action) {
+                            "press a key...".to_string()
+                        } else if keys.is_empty() {
+                            "(none)".to_string()
+                        } else {
+                            keys
+                        };
+                        if ui.add_sized([180.0, 20.0], egui::Button::new(text)).clicked() {
+                            *rebinding = Some(action);
+                        }
+                        if ui.small_button("x").on_hover_text("Unbind").clicked() {
+                            settings.keymap.set(action, "");
+                            requests.save = true;
+                        }
+                        ui.end_row();
                     }
-                })
-                .response
-                .on_hover_text("For players who do not tell some colours apart: the whole picture with the colours that eye loses moved into the ones it sees.");
-            if settings.colour_filter != mao_render::colourfilter::ColourVision::Usual {
-                ui.add(egui::Slider::new(&mut settings.colour_strength, 0.1..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)));
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label("Theme");
-            egui::ComboBox::from_id_salt("theme").selected_text(&settings.theme).show_ui(ui, |ui| {
-                for name in themes {
-                    if ui.selectable_label(&settings.theme == name, name).clicked() && &settings.theme != name {
-                        requests.theme = Some(name.clone());
-                    }
-                }
+                });
             });
-            ui.label(egui::RichText::new("(the AOU mod's themes need its folder in the settings)").weak());
-        });
-        ui.horizontal(|ui| {
-            ui.label("Skin folder");
-            let edit = crate::chrome::text_edit(ui, palette, egui::TextEdit::singleline(&mut settings.gui_dir).desired_width(320.0).hint_text("a Gui/<skin> folder with Graphics.uvga; empty: the game's own"));
-            if edit.lost_focus() {
-                requests.gui_dir = Some(settings.gui_dir.clone());
-            }
-        }).response.on_hover_text("The original's skins (the Gui folder under Funcom/Anarchy Online in your local app data, or the AOU mod's) are read as they are: what the folder lacks comes from the game's own pictures.");
-        ui.separator();
-        ui.heading("Keys");
-        ui.label("Click a key to change it, then press the new one (Esc cancels).");
-        crate::chrome::scroll(ui, palette, egui::ScrollArea::vertical().max_height(300.0), |ui| {
-            egui::Grid::new("keys").striped(true).num_columns(3).show(ui, |ui| {
-                for &(action, name, _) in ACTIONS {
-                    ui.label(pretty(name));
-                    let keys = settings.keymap.keys(action);
-                    let text = if *rebinding == Some(action) {
-                        "press a key...".to_string()
-                    } else if keys.is_empty() {
-                        "(none)".to_string()
-                    } else {
-                        keys
-                    };
-                    if ui.add_sized([180.0, 20.0], egui::Button::new(text)).clicked() {
-                        *rebinding = Some(action);
-                    }
-                    if ui.small_button("x").on_hover_text("Unbind").clicked() {
-                        settings.keymap.set(action, "");
-                        requests.save = true;
-                    }
-                    ui.end_row();
-                }
-            });
-        });
+        }
         ui.separator();
         ui.horizontal(|ui| {
             if crate::chrome::button(ui, palette, "Default keys", true).clicked() {

@@ -232,7 +232,7 @@ impl App {
         } else {
             WindowMode::Windowed
         };
-        apply_mode(&w.window, self.settings.mode, self.settings.monitor);
+        apply_mode(&w.window, self.settings.mode, &self.settings.monitors, self.settings.span_fill);
         eprintln!("window mode: {}", self.settings.mode.name());
     }
 

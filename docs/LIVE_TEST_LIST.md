@@ -909,7 +909,7 @@ These were written before this list; some may have been seen working since witho
 - [ ] Options (2026-11-18): Preferences: fog Off leaves a thin fog (not none); the helmet and shoulder pad boxes
   can be ticked one by one and stay as set after closing the window; Escape closes the raid, team search and city
   terminal windows and an open backpack.
-- [ ] Direct3D 12 (2026-11-18): on the launcher's Visual page choose the device's "(Dx12)" entry, restart: the
+- [ ] Direct3D 12 (2026-11-18): on the launcher's Display page (Visual before 2026-12-24) choose the device's "(Dx12)" entry, restart: the
   launcher stays and shows its page, a wrong password shows the error page, and the game draws (its log's first
   lines name the device). Then choose your own device again.
 - [ ] Weather (2026-11-18): in rain (you hear it) thin blue-grey streaks fall round you, straight down whichever way
@@ -1345,7 +1345,7 @@ These were written before this list; some may have been seen working since witho
   launcher's picture shows through), and the faded window-size fields (borderless mode) are still readable.
 - [ ] **1** Launcher, SETTINGS, GUI: "Anarchy Online folder" is the first group; Browse to another copy of the game and
   OK: the launcher starts again with it (its version in the title), and the next start keeps it.
-- [ ] **1** Launcher, SETTINGS, Visual: Run In Window without Borderless, Predefined the monitor's own size (or Custom
+- [ ] **1** Launcher, SETTINGS, Display (Visual before 2026-12-24): Run In Window without Borderless, Predefined the monitor's own size (or Custom
   larger than the screen), OK, PLAY: the login and the game windows fit above the taskbar with their title bars on the
   screen; dragging a corner resizes from that corner without the window jumping. Again with the taskbar on the left
   (or set to hide itself): the window fills the free area beside it, no strip lost and nothing under the taskbar.
@@ -2403,14 +2403,19 @@ Checked offline only: the pass on the graphics card against its matrix (a test),
 
 Needs two monitors or more side by side.
 
-- [ ] **1** Options (F10), borderless mode, Monitor "All in a row: the height they share": the game covers all the monitors of the row at the height every one of them shows, the world drawn across them, and the line beside the list names their number and size
-- [ ] **1** The same with "All in a row: every monitor filled": every monitor is filled, the picture's lower edge off the smaller ones
+- [ ] **1** Options (F10, "Client settings"), Display tab, borderless mode: the picture shows the monitors where they stand on the desk, with their numbers and sizes; click two neighbours: the game covers both at once, the world drawn across them, and the line under the picture names them and the window's size
+- [ ] **1** Click a third monitor further along: the one between is taken too; click an end one: it is taken off; click the middle one of three: one side stays
+- [ ] **1** With monitors of different heights chosen, "The height they share" against "Fill every monitor": the window as tall as the smallest, then as the tallest with the picture's lower edge off the smaller ones
 - [ ] **1** F11 from the span: the framed window comes back with its frame at the size and place it had; F11 back to borderless spans again
-- [ ] **1** Start the game with a span set (launcher's settings, Visual, Run In Window + Borderless, the same choice): the login and the game both open over the span
+- [ ] **1** Launcher, SETTINGS, Display: the same picture; choose monitors, OK, PLAY: the login and the game both open over them
+- [ ] **1** The other tabs of both windows have what they had: the launcher's Visual the quality, the game's Quality, Interface and Keys their rows; a key waiting to be pressed is given up when the Keys tab is left
 - [ ] **2** The interface over the span: the control center, the chat and the windows are where they were left, each can be dragged from one monitor to the next, and the mouse turns the view from every monitor
 - [ ] **2** The frame rate over the span against one monitor (/perf)
 - [ ] **2** A monitor that touches the row only at a corner: left out of the span
-- [ ] **2** Full screen with a span chosen: the game's own monitor only, and the list says "full screen covers one monitor"
+- [ ] **2** Full screen with several monitors chosen: the first of them only, and the line says "full screen covers one monitor"; a click in the picture then chooses the one monitor
+- [ ] **2** "Whichever monitor the window is on" ticked: borderless and full screen take the monitor the window stands on; drag the framed window to another monitor and press F11: that one is taken
+- [ ] **2** Unplug a chosen monitor and start the game: it plays on what is left of the choice, or on the window's own monitor; the picture shows what is there
+- [ ] **3** An mao.ini of an earlier version with `monitor = 2`: the game still takes the second monitor, and the file is written with `monitors = 2` at the next save
 - [ ] **2** The framed window dragged out by its edge over two monitors: it stays that large, and it is not cut back to one monitor at the next size change
 - [ ] **3** A span wider than the graphics card draws (over 16384 on most cards): the game covers one monitor and the chat has the line that says why
 - [ ] **3** Close the game while spanned and start it in the window mode: the framed window opens where it last was as a framed window, not at the span's corner

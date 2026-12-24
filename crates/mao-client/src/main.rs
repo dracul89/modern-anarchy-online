@@ -96,6 +96,7 @@ mod ambience;
 mod music;
 mod sounds;
 mod span;
+mod deskpick;
 mod hazards;
 mod spelllist;
 mod lightning;
