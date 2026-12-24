@@ -3435,11 +3435,15 @@ fn target_frame(ctx: &egui::Context, skin: &crate::skin::Skin, bar: &TargetBar, 
 }
 
 /// The desk (`viewer::desk`: the monitors and the one the game's window is on), told by the window whenever its mode
-/// is set, for the options' picture of it.
+/// is set and whenever it is moved, for the options' picture of it.
 static DESK: std::sync::Mutex<Option<crate::span::Desk>> = std::sync::Mutex::new(None);
 
-pub fn set_desk(desk: crate::span::Desk) {
-    *DESK.lock().unwrap_or_else(|e| e.into_inner()) = Some(desk);
+/// Keeps the desk told. `true` when the window stands on another monitor than in the desk told before.
+pub fn set_desk(desk: crate::span::Desk) -> bool {
+    let mut kept = DESK.lock().unwrap_or_else(|e| e.into_inner());
+    let moved = kept.as_ref().is_some_and(|before| before.own != desk.own);
+    *kept = Some(desk);
+    moved
 }
 
 /// The desk as told; with no window to tell it (a picture of the options), `MAO_MONITORS`' monitors.
