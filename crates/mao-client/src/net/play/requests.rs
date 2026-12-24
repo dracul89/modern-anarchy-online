@@ -105,12 +105,17 @@ impl Play {
         }
     }
 
-    /// A running nano cancelled: asked of the server and taken off the NCU window at once.
+    /// A running nano cancelled: asked of the server and taken off the NCU window at once. One whose end the client has
+    /// lists to run for (a stun's, which gives the character its movement back) stays until the server takes it off, its
+    /// `Buff`: taken off here first, the `Buff` would find it gone and run nothing.
     pub(super) fn cancel_nano(&mut self, keys: &Input) {
         if keys.cancel.0 != self.seen.cancel {
             self.seen.cancel = keys.cancel.0;
             let nano = keys.cancel.1;
             let _ = self.connection.send(&n3::cancel_nano(self.own, nano));
+            if self.state.program(nano).is_some_and(|p| !p.end.is_empty()) {
+                return;
+            }
             self.state.nano_times.retain(|t| t.0 != nano);
             self.state.nanos.retain(|n| *n != nano);
             self.state.nano_list_changed = true;

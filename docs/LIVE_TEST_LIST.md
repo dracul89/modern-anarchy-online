@@ -2390,3 +2390,11 @@ Checked offline only: the pass on the graphics card against its matrix (a test),
 - [ ] **2** Walk away until it is gone and come back: the same size and effect, not added twice
 - [ ] **2** Players in a city seen on arriving: their running programs' effects as before, nobody at an odd size
 - [ ] **3** A player on a hoverbike or a Yalmaha seen on arriving: flying and at the craft's size as before
+
+## A stun's end frees the character (2026-12-23)
+
+- [ ] **1** Save in a Shadowlands garden: held for about seven seconds, then the character walks and turns again
+- [ ] **1** The game log has "own state flags ... held still" at the save and "... free to move" seven seconds later
+- [ ] **2** Order a vehicle (the 17 second hold): held, then free, as before
+- [ ] **2** Right-click a running program of one's own in the NCU window to cancel it: it leaves the window when the server takes it off
+- [ ] **3** A duel's begin and end: held and freed as before

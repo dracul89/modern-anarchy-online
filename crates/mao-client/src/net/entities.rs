@@ -73,6 +73,11 @@ impl World {
                 self.nano_list_changed = true;
             }
             if nanos != self.nanos {
+                // (for the log: a program the announcement leaves out goes without its ending lists)
+                let dropped: Vec<u32> = self.nanos.iter().copied().filter(|n| !nanos.contains(n)).collect();
+                if !dropped.is_empty() {
+                    eprintln!("own programs from the announcement: {nanos:?}; no longer listed {dropped:?}");
+                }
                 self.nanos = nanos;
                 self.mods_dirty = true;
             }
@@ -98,6 +103,8 @@ impl World {
                 for list in ["Stats1", "Stats2", "Stats3", "Stats4"] {
                     self.read_stats(p.value.get(list));
                 }
+                // (the character is made from these stats: its state flags' counts start from its stat 224, FUN_1004496c)
+                self.own_born_flags = self.stats.get(&224).map(|&v| v as u32);
                 // (the team, when the flags' bit 0 says there is one: the leader and the own team's members, or with
                 // bit 1, a raid, the own team's place and the six teams. `FullCharacterIIR_t`'s reader FUN_10073dca;
                 // without the bit the exec, FUN_10073f78, leaves the team as it is, and so does this. Until
