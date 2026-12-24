@@ -8,8 +8,8 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
 
 ### Display
 
-- A Display page. The launcher's settings open on a new "Display" tab with the window's mode and size, the monitors
-  to play on, the frame rate and the graphics device; "Visual" keeps the picture's quality. The client's own options
+- A Display page. The launcher's settings open on a new "Display" tab with the graphics device, the window's mode and
+  size, the monitors to play on and the frame rate; "Visual" keeps the picture's quality. The client's own options
   window in the game has tabs now: Display, Quality, Interface, Keys.
 - Choose your monitors in a picture of your desk. The Display page draws the monitors to scale where they stand, each
   with its number and size. Click one to play on it; click the one beside it to play on both, and so on along the

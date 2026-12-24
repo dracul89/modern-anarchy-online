@@ -8,7 +8,7 @@ use crate::settings::WindowMode;
 use crate::span::{self, Chosen, Desk, Verdict};
 
 /// The picture's height in points; its width is what the page has.
-const HEIGHT: f32 = 118.0;
+const HEIGHT: f32 = 104.0;
 
 /// The room round the monitors inside the picture.
 const PAD: f32 = 8.0;

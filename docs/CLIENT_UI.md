@@ -11448,8 +11448,9 @@ This replaces the two list entries of the section above ("All in a row: ...") an
 `span-fill`, which were never released; the rules of a row, the window, the device's limit and the framed window's
 room are as that section says.
 
-**The pages.** The launcher's settings (`launchwindow.rs`) have five tabs: Display (`Dialog::display`: the window's
-mode and size, the monitors, the frame rate, the graphics device), Visual (the quality only), GUI, Connection, Files;
+**The pages.** The launcher's settings (`launchwindow.rs`) have five tabs: Display (`Dialog::display`: the graphics
+device first, at the user's word, then the window's mode and size, the monitors, the frame rate; the page is kept to
+what its window shows without scrolling), Visual (the quality only), GUI, Connection, Files;
 `MAO_LAUNCH_SETTINGS=<0-4>` opens one for a picture. The client's own options window (`ui::options_window`) has four:
 Display (the mode, the size, the monitors, the frame rate), Quality, Interface, Keys; the one open is kept in the
 interface's memory while the game runs (`MAO_OPTIONS_TAB=<0-3>` opens another first), and a key waiting to be pressed

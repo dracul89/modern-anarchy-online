@@ -762,8 +762,34 @@ impl Dialog {
         };
     }
 
-    /// The Display page: the window's mode and size, the monitors to play on, the frame rate and the graphics device.
+    /// The Display page: the graphics device, the window's mode and size, the monitors to play on and the frame rate.
+    /// (The device first, at the user's word: at the foot it lay under the page's edge.)
     fn display(&mut self, ui: &mut egui::Ui) {
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.strong("Rendering Device");
+            ui.horizontal(|ui| {
+                let shown = if self.settings.adapter.is_empty() { "The system's choice".to_string() } else { self.settings.adapter.clone() };
+                ui.label(shown);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Change").clicked() {
+                        self.choosing_device = !self.choosing_device;
+                    }
+                });
+            });
+            if self.choosing_device {
+                if ui.selectable_label(self.settings.adapter.is_empty(), "The system's choice").clicked() {
+                    self.settings.adapter.clear();
+                    self.choosing_device = false;
+                }
+                for name in self.adapters.clone() {
+                    if ui.selectable_label(self.settings.adapter == name, &name).clicked() {
+                        self.settings.adapter = name;
+                        self.choosing_device = false;
+                    }
+                }
+            }
+        });
         ui.group(|ui| {
             ui.set_width(ui.available_width());
             ui.strong("Window");
@@ -776,27 +802,24 @@ impl Dialog {
             // (a size is the framed window's own only: the borderless and full-screen modes take the monitors')
             let sized = self.settings.mode == WindowMode::Windowed;
             ui.add_enabled_ui(sized, |ui| {
+                // (one row, for the page to fit its window: the usual sizes, and the two numbers to type another)
                 ui.horizontal(|ui| {
-                    ui.label("Predefined");
+                    let why = "The size is the framed window's: the borderless and full-screen modes take the monitors' own.";
+                    ui.label("Size").on_disabled_hover_text(why);
                     let current = format!("{}x{}", self.width.trim(), self.height.trim());
-                    egui::ComboBox::from_id_salt("launcher-sizes").selected_text(current).width(150.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("launcher-sizes").selected_text(current).width(130.0).show_ui(ui, |ui| {
                         for (w, h) in self.sizes.clone() {
                             if ui.selectable_label(self.width.trim() == w.to_string() && self.height.trim() == h.to_string(), format!("{w}x{h}")).clicked() {
                                 (self.width, self.height) = (w.to_string(), h.to_string());
                             }
                         }
-                    });
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Custom");
-                    ui.add(egui::TextEdit::singleline(&mut self.width).desired_width(60.0));
+                    }).response.on_disabled_hover_text(why);
+                    ui.label("or");
+                    ui.add(egui::TextEdit::singleline(&mut self.width).desired_width(54.0)).on_disabled_hover_text(why);
                     ui.label("x");
-                    ui.add(egui::TextEdit::singleline(&mut self.height).desired_width(60.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.height).desired_width(54.0)).on_disabled_hover_text(why);
                 });
             });
-            if !sized {
-                ui.weak("The size is the monitors' own.");
-            }
         });
         ui.group(|ui| {
             ui.set_width(ui.available_width());
@@ -824,31 +847,6 @@ impl Dialog {
                     }
                 });
             });
-        });
-        ui.group(|ui| {
-            ui.set_width(ui.available_width());
-            ui.strong("Rendering Device");
-            ui.horizontal(|ui| {
-                let shown = if self.settings.adapter.is_empty() { "The system's choice".to_string() } else { self.settings.adapter.clone() };
-                ui.label(shown);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Change").clicked() {
-                        self.choosing_device = !self.choosing_device;
-                    }
-                });
-            });
-            if self.choosing_device {
-                if ui.selectable_label(self.settings.adapter.is_empty(), "The system's choice").clicked() {
-                    self.settings.adapter.clear();
-                    self.choosing_device = false;
-                }
-                for name in self.adapters.clone() {
-                    if ui.selectable_label(self.settings.adapter == name, &name).clicked() {
-                        self.settings.adapter = name;
-                        self.choosing_device = false;
-                    }
-                }
-            }
         });
     }
 
