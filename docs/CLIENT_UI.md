@@ -11480,12 +11480,17 @@ more, else as the list (`span::chosen_of`). Under it the line of `span::describe
 the filled height of unlike monitors "the picture's edges fall off the smaller monitors"; a span over the device's
 limit and a list that is no row say so), the two heights where the chosen monitors differ, and a box "Whichever
 monitor the window is on" for `own`. In the game a change is applied at once (`requests.mode`); the launcher keeps it
-with the rest at OK. The game's window tells the desk whenever its mode is applied (`viewer::desk`, `ui::set_desk`).
+with the rest at OK. The game's window tells the desk whenever its mode is applied and whenever it is
+moved (`viewer::desk`, `ui::set_desk`; `WindowEvent::Moved`), so the picture lights the monitor a framed window was
+dragged to (the user asked what a window moved to another monitor does: the picture had stayed on the old one until
+the mode was next set); the log has "the window is on monitor n" when that changes. The launcher's open settings
+follow the launcher's window the same way.
 
 Tried (2026-12-24): the options window pictured with the user's three monitors named by `MAO_MONITORS`, with 2 and 3
 chosen, with all filled, and in full screen; the launcher's Display page pictured from its own window; and in a
 window beside the desk, `monitors = 2,3` opened at the second monitor's corner as 7040x1080 without a frame and
-`monitors = 1,2` with `span_height = fill` as 7680x1600, F11 out to the framed window and back each time.
+`monitors = 1,2` with `span_height = fill` as 7680x1600, F11 out to the framed window and back each time; a framed
+window moved from outside from the first pretended monitor to the second logged "the window is on monitor 2".
 
 Tests: `span::tests` (the texts both ways and the earlier form, the span of the chosen with monitors gone and apart,
 the clicks, the setting of the monitors lit, the desk drawn in a box, the line under it), `deskpick::tests` (the

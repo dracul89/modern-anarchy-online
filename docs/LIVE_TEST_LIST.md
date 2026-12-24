@@ -2414,6 +2414,7 @@ Needs two monitors or more side by side.
 - [ ] **2** A monitor that touches the row only at a corner: left out of the span
 - [ ] **2** Full screen with several monitors chosen: the first of them only, and the line says "full screen covers one monitor"; a click in the picture then chooses the one monitor
 - [ ] **2** "Whichever monitor the window is on" ticked: borderless and full screen take the monitor the window stands on; drag the framed window to another monitor and press F11: that one is taken
+- [ ] **2** In the window mode with the options' Display tab open, drag the game's window to another monitor: the picture lights that monitor as the window crosses over
 - [ ] **2** Unplug a chosen monitor and start the game: it plays on what is left of the choice, or on the window's own monitor; the picture shows what is there
 - [ ] **3** An mao.ini of an earlier version with `monitor = 2`: the game still takes the second monitor, and the file is written with `monitors = 2` at the next save
 - [ ] **2** The framed window dragged out by its edge over two monitors: it stays that large, and it is not cut back to one monitor at the next size change

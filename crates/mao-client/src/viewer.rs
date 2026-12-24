@@ -1688,7 +1688,7 @@ pub(crate) fn apply_mode(window: &Window, mode: WindowMode, chosen: &crate::span
     // (whether the game owns the screen, which `/start` asks: set true below where the exclusive mode is taken)
     crate::chatwindow::EXCLUSIVE.store(false, std::sync::atomic::Ordering::Relaxed);
     // (the desk, for the settings' picture of it)
-    crate::ui::set_desk(desk(window));
+    let _ = crate::ui::set_desk(desk(window));
     if mode == WindowMode::Borderless && span_window(window, &span, fill) {
         return;
     }
@@ -2643,6 +2643,15 @@ impl ApplicationHandler for App {
             self.focused = *focused;
             if std::env::var_os("MAO_BROWSER_TRACE").is_some() {
                 eprintln!("window focus: {focused}");
+            }
+        }
+        // (the window moved, to another monitor perhaps: the options' picture of the desk lights the one it stands
+        // on. Its mode is not set again: where a borderless or full-screen game is stays as it was chosen)
+        if let (WindowEvent::Moved(_), Some(w)) = (&event, self.state.as_ref()) {
+            let desk = desk(&w.window);
+            let own = desk.own;
+            if crate::ui::set_desk(desk) {
+                eprintln!("the window is on monitor {}", own + 1);
             }
         }
         // Playing, only the window in front takes a key press, a mouse press, a wheel step or typed text: a key

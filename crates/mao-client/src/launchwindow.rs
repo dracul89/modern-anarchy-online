@@ -1738,6 +1738,13 @@ impl ApplicationHandler for Launch {
                 gfx.window.request_redraw();
             }
             WindowEvent::RedrawRequested => self.draw(&mut gfx, event_loop),
+            // (the launcher moved, to another monitor perhaps: the open settings' picture of the desk follows it)
+            WindowEvent::Moved(_) => {
+                if let Some(dialog) = self.dialog.as_mut() {
+                    dialog.desk = crate::viewer::desk(&gfx.window);
+                }
+                gfx.window.request_redraw();
+            }
             _ => {
                 if consumed {
                     gfx.window.request_redraw();

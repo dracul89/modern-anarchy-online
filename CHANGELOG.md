@@ -16,7 +16,8 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
   row; click a chosen one to take it off. The chosen ones are lit, an outline shows the window the game will take,
   and the line under the picture says it ("Play on 2 and 3: 7040x1080"). The game is one window, so the monitors
   chosen are always neighbours: a click on a monitor further along takes those between as well. In the game a change
-  is applied at once; in the launcher at OK.
+  is applied at once; in the launcher at OK. In the window mode the picture lights the monitor the window stands on,
+  and follows it when the window is dragged to another.
 - The game across several monitors. In the borderless mode the game's window covers every monitor chosen, the world
   drawn across all of them. They need not be of one size (a laptop's screen beside two others is a row), and where
   they differ the page asks which height to take:
