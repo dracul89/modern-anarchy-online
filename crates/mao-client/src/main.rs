@@ -95,6 +95,7 @@ mod mixer;
 mod ambience;
 mod music;
 mod sounds;
+mod span;
 mod hazards;
 mod spelllist;
 mod lightning;

@@ -10567,6 +10567,15 @@ Things the original does not have. "Port" has no meaning for these: the choice i
 - Where: `crates/mao-client/src/viewer.rs` (`fit_window`, `keep_on_screen`, `apply_mode`); `docs/CLIENT_UI.md` ("A windowed size larger than the screen")
 - Decision: [ ] keep  [x] remove
 
+#### `SET-056` One game window over the monitors of a row
+
+- ADDITION, medium (added by hand on 2026-12-24, at the user's word: "Span the game", "World across all", "Yes, build it"; the file's counts are not moved for it)
+- Original: full screen is one adapter's, and the framed window is made no larger than one monitor's work area (DisplaySystem.dll's windowed Init, FUN_10002c67; SET-055)
+- Client: `[window] monitor = span` (the height the monitors share) or `span-fill` (every monitor filled) with the borderless mode puts one window without a frame over every monitor of the game's row, of whatever sizes (`span.rs`, `viewer::span_window`), the world drawn across them; the device is asked for the largest picture it draws, and a span larger than that is not taken and the chat says so; the framed window's largest size is the room of those monitors together (`span::room`, `span::framed_area`), where the original's is one monitor's work area
+- A player notices: the game across two or three monitors; a framed window that can be drawn out over them
+- Where: `crates/mao-client/src/span.rs`; `crates/mao-client/src/viewer.rs` (`apply_mode`, `span_window`, `leave_span`, `keep_on_screen`); `crates/mao-client/src/settings.rs` (`monitor_text`, `monitor_from_text`); `crates/mao-client/src/launchwindow.rs`, `crates/mao-client/src/ui.rs` (the monitor lists); `crates/mao-render/src/lib.rs` (`Gpu::new`, the picture's size limit); `docs/CLIENT_UI.md` ("The game across the monitors of a row")
+- Decision: [x] keep  [ ] remove
+
 ## Network and protocol
 
 ### Network and protocol: an approximation or a stand-in (2)

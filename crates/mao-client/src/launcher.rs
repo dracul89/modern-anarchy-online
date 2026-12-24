@@ -869,6 +869,11 @@ impl ApplicationHandler for Launcher {
         let instance = wgpu::Instance::default();
         let surface = or_end!(instance.create_surface(window.clone()), "The login's window cannot be drawn to");
         let gpu = or_end!(Gpu::new(instance, Some(&surface)), "No graphics device could be started (the client needs Direct3D 12, Vulkan or Metal)");
+        // (a span of monitors, taken above unjudged: by this device's limit now that it is known)
+        crate::span::set_limit(gpu.device.limits().max_texture_dimension_2d);
+        if !small && self.settings.mode == crate::settings::WindowMode::Borderless && crate::span::is_choice(self.settings.monitor) {
+            crate::viewer::apply_mode(&window, self.settings.mode, self.settings.monitor);
+        }
         let size = window.inner_size();
         let config = or_end!(surface.get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1)).ok_or("no format they share"), "The graphics device cannot draw to the login's window");
         surface.configure(&gpu.device, &config);

@@ -730,7 +730,8 @@ pub struct Settings {
     pub texture_compression: bool,
     /// The sun's shadows: off, or from a small, middling or large shadow map.
     pub shadows: mao_render::Shadows,
-    /// The monitor a borderless or full-screen window covers (0: the one the window is on; else the system's n-th).
+    /// The monitor a borderless or full-screen window covers (0: the one the window is on; else the system's n-th), or
+    /// `span::CHOICE` / `CHOICE_FILL`: every monitor of the row the window is on, for the borderless mode (`span.rs`).
     pub monitor: u32,
     /// The original game's folder (the one with `cd_image` in it), which the client reads everything from; the launcher's
     /// settings set it, and the launcher started without a folder uses it.
@@ -897,6 +898,28 @@ fn look_name(modern: bool) -> &'static str {
 
 /// The frame limit in force: the background's while the window is not in front and has one, else the general one; none
 /// when that is 0.
+/// `[window] monitor` as the settings' file has it: `span` or `span-fill` for the monitors of a row, else the
+/// monitor's number.
+pub fn monitor_text(monitor: u32) -> String {
+    match monitor {
+        crate::span::CHOICE => crate::span::NAME.to_string(),
+        crate::span::CHOICE_FILL => crate::span::NAME_FILL.to_string(),
+        n => n.to_string(),
+    }
+}
+
+/// `[window] monitor` read: `span`, `span-fill`, or a number (16 at most); `None` for anything else.
+pub fn monitor_from_text(text: &str) -> Option<u32> {
+    let text = text.trim();
+    if text.eq_ignore_ascii_case(crate::span::NAME) {
+        Some(crate::span::CHOICE)
+    } else if text.eq_ignore_ascii_case(crate::span::NAME_FILL) {
+        Some(crate::span::CHOICE_FILL)
+    } else {
+        text.parse::<u32>().ok().map(|n| n.min(16))
+    }
+}
+
 pub fn frame_limit(limit: u32, background: u32, focused: bool) -> Option<u32> {
     let fps = if !focused && background != 0 { if limit != 0 { background.min(limit) } else { background } } else { limit };
     (fps != 0).then_some(fps)
@@ -1053,7 +1076,7 @@ impl Settings {
     /// The settings text: the window options, then every action's keys.
     pub fn to_text(&self) -> String {
         let mut out = String::from("; Modern Anarchy Online settings\n[window]\n; windowed | borderless | fullscreen (F11 / Alt+Enter change it while playing)\n");
-        out += &format!("mode = {}\nwidth = {}\nheight = {}\n; the graphics device (empty: the system's choice; the launcher's settings list them)\nadapter = {}\nvsync = {}\n; the most frames a second (0: no limit), and while the window is not in front (0: the same)\nfps_limit = {}\nbackground_fps = {}\n; off | low | medium | high\nshadows = {}\n; the textures block-compressed on the graphics card (a quarter of the video memory, a little longer to load)\ntexture_compression = {}\n; the monitor a borderless or full-screen window covers (0: the window's own)\nmonitor = {}\nrender_scale = {}\nsharpness = {}\nantialiasing = {}\n; the water: modern (seen into, mirroring the world, the sun's glint, foam) | original (the original's look)\nwater = {}\n; smoke and steam: modern (soft, lit puffs) | original\nsmoke = {}\n; the lamps' light: modern (each lamp lights round it) | original (the baked light only)\nlighting = {}\n; under water: modern (colours fade with the distance, caustics, light shafts) | original (the original's fog)\nunderwater = {}\n; lightning: modern (a strike lights the world and the sky round it) | original (the flashes in the clouds only)\nlightning = {}\n; the storms: modern (dense lit rain, wet ground, hazes and blowing dust that swallow the distance) | original (the original's lines and screen tints)\nstorms = {}\n; plants in the wind: modern (trees, bushes and grass sway in the wind) | original (they stand still)\nwind = {}\n; bright light and the eye: modern (bright light glows, the eye adapts to dark and bright places) | original (clipped at white)\nbloom = {}\n; the effects' light: modern (glowing effects, nano programs, fires and sparks, light what is round them) | original (they light nothing)\neffect_lights = {}\n; confetti parades in the cities on their days: modern | original (none)\nconfetti = {}\n; shading in corners and under things: modern (ambient occlusion) | original (the light alone)\nao = {}\n; life in the air: modern (fireflies by night and pollen by day among plants, falling leaves, dust indoors) | original (none)\nambient = {}\n; lava, toxic liquid and ice: modern (molten rock glowing through a cracked crust, a bubbling sludge, glossy ice) | original (textured sheets)\nliquids = {}\n; breath in the cold: modern (puffs of vapour from the characters' mouths in snow and ice) | original (none)\nbreath = {}\n; mist and light shafts: modern (a mist in the low ground, the sunlight showing as shafts through it) | original (the distance fog alone)\nfog = {}\n; marks of walking: modern (footprints on the open ground, splashes and rings in the water) | original (none)\nfootprints = {}\n; how strong the lightning's flashes are (0 to 1; 0: the bolts with no flash), whether they rise and fall softly instead of flickering, and whether a strike near shakes the view\nstorm_intensity = {}\nlightning_flash = {}\nsoft_flashes = {}\nlightning_shake = {}\nui_scale = {}\n; a colour filter over the whole picture for players who do not tell some colours apart (off, protan: red-weak, deutan: green-weak, tritan: blue-weak), and how strong it is (0 to 1)\ncolour_filter = {}\ncolour_strength = {}\nview_distance = {}\nchar_distance = {}\nauto_loot = {}\n\n", self.mode.name(), self.width, self.height, self.adapter, if self.vsync { "on" } else { "off" }, self.fps_limit, self.background_fps, self.shadows.name(), if self.texture_compression { "on" } else { "off" }, self.monitor, self.render_scale, self.sharpness, self.antialiasing.name(), look_name(self.modern_water), look_name(self.modern_smoke), look_name(self.modern_lighting), look_name(self.modern_underwater), look_name(self.modern_lightning), look_name(self.modern_storms), look_name(self.modern_wind), look_name(self.modern_bloom), look_name(self.modern_effect_lights), look_name(self.modern_confetti), look_name(self.modern_ao), look_name(self.modern_ambient), look_name(self.modern_liquids), look_name(self.modern_breath), look_name(self.modern_fog), look_name(self.modern_footprints), self.storm_intensity, self.lightning_flash, if self.soft_flashes { "on" } else { "off" }, if self.lightning_shake { "on" } else { "off" }, self.ui_scale, self.colour_filter.word(), self.colour_strength, self.view_distance, self.char_distance, if self.auto_loot { "on" } else { "off" });
+        out += &format!("mode = {}\nwidth = {}\nheight = {}\n; the graphics device (empty: the system's choice; the launcher's settings list them)\nadapter = {}\nvsync = {}\n; the most frames a second (0: no limit), and while the window is not in front (0: the same)\nfps_limit = {}\nbackground_fps = {}\n; off | low | medium | high\nshadows = {}\n; the textures block-compressed on the graphics card (a quarter of the video memory, a little longer to load)\ntexture_compression = {}\n; the monitor a borderless or full-screen window covers (0: the window's own; borderless only: span, every monitor of its row at the height they share, span-fill, every one of them filled)\nmonitor = {}\nrender_scale = {}\nsharpness = {}\nantialiasing = {}\n; the water: modern (seen into, mirroring the world, the sun's glint, foam) | original (the original's look)\nwater = {}\n; smoke and steam: modern (soft, lit puffs) | original\nsmoke = {}\n; the lamps' light: modern (each lamp lights round it) | original (the baked light only)\nlighting = {}\n; under water: modern (colours fade with the distance, caustics, light shafts) | original (the original's fog)\nunderwater = {}\n; lightning: modern (a strike lights the world and the sky round it) | original (the flashes in the clouds only)\nlightning = {}\n; the storms: modern (dense lit rain, wet ground, hazes and blowing dust that swallow the distance) | original (the original's lines and screen tints)\nstorms = {}\n; plants in the wind: modern (trees, bushes and grass sway in the wind) | original (they stand still)\nwind = {}\n; bright light and the eye: modern (bright light glows, the eye adapts to dark and bright places) | original (clipped at white)\nbloom = {}\n; the effects' light: modern (glowing effects, nano programs, fires and sparks, light what is round them) | original (they light nothing)\neffect_lights = {}\n; confetti parades in the cities on their days: modern | original (none)\nconfetti = {}\n; shading in corners and under things: modern (ambient occlusion) | original (the light alone)\nao = {}\n; life in the air: modern (fireflies by night and pollen by day among plants, falling leaves, dust indoors) | original (none)\nambient = {}\n; lava, toxic liquid and ice: modern (molten rock glowing through a cracked crust, a bubbling sludge, glossy ice) | original (textured sheets)\nliquids = {}\n; breath in the cold: modern (puffs of vapour from the characters' mouths in snow and ice) | original (none)\nbreath = {}\n; mist and light shafts: modern (a mist in the low ground, the sunlight showing as shafts through it) | original (the distance fog alone)\nfog = {}\n; marks of walking: modern (footprints on the open ground, splashes and rings in the water) | original (none)\nfootprints = {}\n; how strong the lightning's flashes are (0 to 1; 0: the bolts with no flash), whether they rise and fall softly instead of flickering, and whether a strike near shakes the view\nstorm_intensity = {}\nlightning_flash = {}\nsoft_flashes = {}\nlightning_shake = {}\nui_scale = {}\n; a colour filter over the whole picture for players who do not tell some colours apart (off, protan: red-weak, deutan: green-weak, tritan: blue-weak), and how strong it is (0 to 1)\ncolour_filter = {}\ncolour_strength = {}\nview_distance = {}\nchar_distance = {}\nauto_loot = {}\n\n", self.mode.name(), self.width, self.height, self.adapter, if self.vsync { "on" } else { "off" }, self.fps_limit, self.background_fps, self.shadows.name(), if self.texture_compression { "on" } else { "off" }, monitor_text(self.monitor), self.render_scale, self.sharpness, self.antialiasing.name(), look_name(self.modern_water), look_name(self.modern_smoke), look_name(self.modern_lighting), look_name(self.modern_underwater), look_name(self.modern_lightning), look_name(self.modern_storms), look_name(self.modern_wind), look_name(self.modern_bloom), look_name(self.modern_effect_lights), look_name(self.modern_confetti), look_name(self.modern_ao), look_name(self.modern_ambient), look_name(self.modern_liquids), look_name(self.modern_breath), look_name(self.modern_fog), look_name(self.modern_footprints), self.storm_intensity, self.lightning_flash, if self.soft_flashes { "on" } else { "off" }, if self.lightning_shake { "on" } else { "off" }, self.ui_scale, self.colour_filter.word(), self.colour_strength, self.view_distance, self.char_distance, if self.auto_loot { "on" } else { "off" });
         out += &format!("[interface]\n; built-in | original | aou_translucent | aou_cyt | aou_slim_cni | aou_slim_cnt | a folder with GUIColors.xml\ntheme = {}\n; the AOU mod's folder (the one with Gui in it), for its themes\naou_mod = {}\n; a skin folder (Graphics.uvga and Graphics.uvgi, as the original's Gui/<skin> folders), used before the theme's and the game's own pictures\ngui_dir = {}\n; show the location and coordinates, the frame rate and key hints over the game (for developers)\ndebug_overlay = {}\n; the frame rate, processor, memory and graphics card over the game (/perf)\nperf_overlay = {}\n; the chat lines in the original's own bitmap font\noriginal_font = {}\n; the third-person camera: lock (stays behind the character), rubber (swings round behind it), trail (slowly)\ncamera_mode = {}\n; the planet maps: an index file under a maps' folder (the client's PlanetMap folder, then the game's textures/PlanetMap)\nplanet_map = {}\nshadowlands_map = {}\n; the shortcut bars: the original's (smart_hotbar = off; how many show, 1 to 10, and whether they are locked: each character keeps its own in chars/<id>/character.ini, these start a new character) or this client's smart hotbars\nsmart_hotbar = {}\nhotbars = {}\nlock_hotbars = {}\n; this client's own round corner map and its overlay (on), beside the original's square playfield map window (the Map menu)\nround_map = {}\n; an item's tip names what the character is short of to wear, wield or use it, with its own value (this client's own)\nmissing_in_tips = {}\n\n", self.theme, self.aou_mod, self.gui_dir, if self.debug_overlay { "on" } else { "off" }, if self.perf_overlay { "on" } else { "off" }, if self.original_font { "on" } else { "off" }, self.camera_mode, self.planet_map, self.shadowlands_map, if self.smart_hotbar { "on" } else { "off" }, self.hotbars, if self.lock_hotbars { "on" } else { "off" }, if self.own_map { "on" } else { "off" }, if self.missing_in_tips { "on" } else { "off" });
         out += &format!("; the pet window: the buttons beside each pet's bar, and the pets in fixed rows by their kind\npet_buttons = {}\nfixed_pet_buttons = {}\n; a pet that comes is given the name last kept for its kind\nremember_pet_names = {}\n; a controller (an Xbox-style pad, a Steam Deck's own) is read and plays\ngamepad = {}\n\n", if self.pet_buttons { "on" } else { "off" }, if self.fixed_pet_buttons { "on" } else { "off" }, if self.remember_pet_names { "on" } else { "off" }, if self.gamepad { "on" } else { "off" });
         out += &format!("[game]\n; the original game's folder (the one with cd_image in it); the launcher's settings set it\ndir = {}\n\n", self.game_dir);
@@ -1104,7 +1127,7 @@ impl Settings {
                 ("window", "background_fps") => settings.background_fps = value.parse().unwrap_or(settings.background_fps).min(1000),
                 ("window", "texture_compression") => settings.texture_compression = !matches!(value.to_ascii_lowercase().as_str(), "off" | "false" | "0" | "no"),
                 ("window", "shadows") => settings.shadows = mao_render::Shadows::from_name(value).unwrap_or(settings.shadows),
-                ("window", "monitor") => settings.monitor = value.parse().unwrap_or(settings.monitor).min(16),
+                ("window", "monitor") => settings.monitor = monitor_from_text(value).unwrap_or(settings.monitor),
                 ("window", "width") => settings.width = value.parse().unwrap_or(settings.width).clamp(320, 16384),
                 ("window", "render_scale") => settings.render_scale = value.parse().unwrap_or(settings.render_scale).clamp(0.4, 1.0),
                 ("window", "antialiasing") => settings.antialiasing = mao_render::Antialiasing::from_name(value).unwrap_or(settings.antialiasing),
@@ -1651,6 +1674,24 @@ log_messages = on
                 }
             }
         }
+    }
+
+    /// The span is kept by its name, a monitor by its number, and a value that is neither changes nothing.
+    #[test]
+    fn the_monitor_setting_through_its_text() {
+        let mut settings = Settings { monitor: crate::span::CHOICE, ..Settings::default() };
+        assert!(settings.to_text().contains("\nmonitor = span\n"));
+        assert_eq!(Settings::from_text(&settings.to_text()).monitor, crate::span::CHOICE);
+        settings.monitor = 2;
+        assert!(settings.to_text().contains("\nmonitor = 2\n"));
+        assert_eq!(Settings::from_text(&settings.to_text()).monitor, 2);
+        assert_eq!(Settings::from_text("[window]\nmonitor = Span\n").monitor, crate::span::CHOICE);
+        settings.monitor = crate::span::CHOICE_FILL;
+        assert!(settings.to_text().contains("\nmonitor = span-fill\n"));
+        assert_eq!(Settings::from_text(&settings.to_text()).monitor, crate::span::CHOICE_FILL);
+        assert_eq!(Settings::from_text("[window]\nmonitor = 40\n").monitor, 16);
+        assert_eq!(Settings::from_text("[window]\nmonitor = 2\nmonitor = all\n").monitor, 2);
+        assert_eq!(monitor_from_text("-1"), None);
     }
 
     #[test]
