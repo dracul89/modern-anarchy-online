@@ -11338,3 +11338,34 @@ Now (`net/entities.rs` `listed_programs_start`, `spelllist::Outcome::Modify`, `W
 Not done: one's own character's listed programs are not started this way (its flight, its stats and its stuns are
 read from its list and its messages); a `Stat` message that sets another character's `Scale` is not followed (none
 in the captures' 30,000 `Stat` messages).
+
+## One's own state flags are the stat itself (2026-12-23)
+
+The user's report: "I saved in a the garden now I can't move". The game log: a save in a Shadowlands garden starts
+"Stunned with Pleasure" (224391, 7 seconds: one 0xcf82 on the character), "Blessed and Relaxed from Having your Soul
+Embraced." (224389) and "Stunned with Pleasure Anim" (224401, half a second) on the character, each by a `CharacterAction`
+0x62; the stun's `Buff` came 7.04 s later; and the client sent no movement for the 100 seconds that followed.
+
+The original (Gamecode): FUN_10044aac (flags added) and FUN_10044c71 (flags taken away) read the character's stat 224 as
+it stands (FUN_10059218), change it by a count for each bit and write it back (FUN_100591ef). The counts alone are kept
+apart, started from the stat in the character's constructor (FUN_1004496c). The server writes the same stat with its
+`Stat` message: the captures have it take value 4 from an NPC for the length of a dialogue and give it back.
+
+The client kept a copy of the flags, started from stat 224 when a spell list first changed them, and the server's `Stat`
+never reached the copy. A `Stat` 224 without 2 and 4 that arrives before the stun's program starts the counts at 0; the
+stun takes them to -1, its end brings them back to 0, not above, and the copy stays without 2 and 4 until the next
+zoning. The message log leaves the `Stat` messages out, so the log of the report does not show that `Stat`; replaying the
+messages it does show frees the character, and the test with the `Stat` first reproduces the hold.
+
+Now (`World::take_flags`, `World::put_flags`, `own_born_flags`):
+
+- One's own flags are stat 224 itself: a list's change reads the stat, changes it by the counts and writes it back; the
+  counts start from the stat the world entry gave (`own_born_flags`). `own_stunned` reads the stat, once a list has
+  changed the character's flags (the client's safety: a stat the server alone left without 2 and 4 holds nobody).
+- A running program cancelled from the NCU window stays on the list until the server's `Buff` when it has lists to run
+  as it ends (`cancel_nano`): taken off at once, its `Buff` found it gone and ran nothing.
+- The game log tells "own state flags a -> b: held still / free to move", a `Buff` for a program with ending lists
+  that was not on the running list, and the programs an announcement of one's own character leaves out.
+
+Tests: `a_stun_the_server_tells_by_the_stat_too_still_ends`, and with `MAO_GAME` the report's own messages
+(`a_save_in_a_garden_stuns_for_its_seven_seconds_only`).

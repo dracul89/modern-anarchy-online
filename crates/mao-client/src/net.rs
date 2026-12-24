@@ -549,6 +549,9 @@ struct World {
     /// Each character's state flags (stat 224) as the spell lists' stuns change them (`spelllist::StateFlags`): one's own
     /// cannot move while neither bit 2 nor 4 is set.
     state_flags: BTreeMap<u32, crate::spelllist::StateFlags>,
+    /// One's own stat 224 as its world entry gave it: what the counts of its state flags start from (FUN_1004496c, as the
+    /// character is made), whatever the stat says by the time a spell list first changes them.
+    own_born_flags: Option<u32>,
     /// The nano programs read for starting and ending them (`World::program`): each one's line and its own spell lists,
     /// read from the database once.
     programs: BTreeMap<u32, Arc<Program>>,
@@ -2298,6 +2301,9 @@ impl World {
             if let Some(program) = self.program(nano) {
                 self.run_program_lists(on, on, &program.end);
             }
+        } else if on == self.own && self.program(nano).is_some_and(|p| !p.end.is_empty()) {
+            // (for the log: a program's end that undoes nothing, because the program was not on the running list)
+            eprintln!("program {nano} taken off, but it was not running here: its ending lists are not run");
         }
         if on == self.own {
             if was_running {
@@ -2485,11 +2491,15 @@ impl World {
                     };
                 }
                 crate::spelllist::Outcome::Flags { mask, add } => {
-                    let start = if on.1 == self.own { self.stats.get(&224).map_or(6, |&v| v as u32) } else { 0 };
-                    let flags = self.state_flags.entry(on.1).or_insert_with(|| crate::spelllist::StateFlags::new(start));
-                    if !add {
+                    let mut flags = self.take_flags(on.1);
+                    let came_on = if add {
+                        flags.add(mask)
+                    } else {
                         flags.remove(mask);
-                    } else if flags.add(mask) & 0x2000000 != 0 {
+                        0
+                    };
+                    self.put_flags(on.1, flags);
+                    if came_on & 0x2000000 != 0 {
                         // (FUN_10044aac: the flag 0x2000000 coming on takes a character in fly mode out of it, the 0x27)
                         self.end_flight(on.1);
                     }
@@ -2499,10 +2509,9 @@ impl World {
                     self.flag_events.push((on.1, mask, add, due));
                 }
                 crate::spelllist::Outcome::Stun { begin, npc } => {
-                    // (FUN_1004496c starts the counts from stat 224; one's own taken as 6, free to move, when the server did not
-                    // send it — a safety of this client's)
-                    let start = if on.1 == self.own { self.stats.get(&224).map_or(6, |&v| v as u32) } else { 0 };
-                    self.state_flags.entry(on.1).or_insert_with(|| crate::spelllist::StateFlags::new(start)).stun(begin, npc);
+                    let mut flags = self.take_flags(on.1);
+                    flags.stun(begin, npc);
+                    self.put_flags(on.1, flags);
                     // (its beginning also stops the one stunned, FUN_1005a02c(1): the movement's own check (+0x9c, FUN_1006f52a)
                     // then +0x98, for a creature `NPCVehicle_t`'s FUN_100713de, the full stop (0x15), its path cleared
                     // (FUN_10070df1) and no target followed (FUN_1007034b with 0): the walk the server set it on ends. The
@@ -2517,15 +2526,15 @@ impl World {
                     }
                 }
                 crate::spelllist::Outcome::Control { state, begin, told } => {
-                    let start = if on.1 == self.own { self.stats.get(&224).map_or(6, |&v| v as u32) } else { 0 };
                     let npc = on.1 != self.own && self.names.get(&on.1).is_some_and(|n| !n.1);
-                    let flags = self.state_flags.entry(on.1).or_insert_with(|| crate::spelllist::StateFlags::new(start));
+                    let mut flags = self.take_flags(on.1);
                     let control = self.control.entry(on.1).or_default();
                     if begin {
-                        control.enter(state, npc, flags);
+                        control.enter(state, npc, &mut flags);
                     } else {
-                        control.leave(state, npc, flags);
+                        control.leave(state, npc, &mut flags);
                     }
+                    self.put_flags(on.1, flags);
                     if told {
                         self.game_lines.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, crate::feedback::plain("Feedback_FearActivated")));
                     }
@@ -2652,8 +2661,41 @@ impl World {
     }
 
     /// One's own character cannot move: a stun took both of its state flags 2 and 4 (`N3Msg_MouseMovement`, FUN_1006bd94).
+    /// The flags are the stat 224 as it stands, the server's `Stat` included ([`World::take_flags`]); the stat is asked only
+    /// once a spell list has changed the character's flags (this client's safety: a stat the server alone left without
+    /// them holds nobody).
     fn own_stunned(&self) -> bool {
-        self.state_flags.get(&self.own).is_some_and(|f| !f.can_move())
+        self.state_flags.contains_key(&self.own) && self.stats.get(&224).is_some_and(|&v| v as u32 & 6 == 0)
+    }
+
+    /// A character's state flags, taken for a change and put back by [`World::put_flags`]. One's own are its stat 224 as it
+    /// stands now, which the server's `Stat` writes too (FUN_10044aac and FUN_10044c71 read the stat, FUN_10059218, change
+    /// it by their counts and write it, FUN_100591ef); only the counts are kept here, started from the stat as the
+    /// character was made (FUN_1004496c in its constructor: `own_born_flags`, the world entry's; the stat as it is when
+    /// no world entry was seen, and 6, free to move, when the server sent none: a safety of this client's). Until
+    /// 2026-12-23 one's own flags were a copy started from the stat when a list first changed them, and the server's `Stat`
+    /// never reached the copy: a stun the server had already told by the stat started the counts at 0, its end brought
+    /// them back to 0 and not above, and the character stood still until the next zoning (the user's save in a garden,
+    /// "Stunned with Pleasure", 224391).
+    fn take_flags(&mut self, id: u32) -> crate::spelllist::StateFlags {
+        if id != self.own {
+            return self.state_flags.remove(&id).unwrap_or_else(|| crate::spelllist::StateFlags::new(0));
+        }
+        let live = self.stats.get(&224).map_or(6, |&v| v as u32);
+        let mut flags = self.state_flags.remove(&id).unwrap_or_else(|| crate::spelllist::StateFlags::new(self.own_born_flags.unwrap_or(live)));
+        flags.bits = live;
+        flags
+    }
+
+    /// The flags [`World::take_flags`] gave, changed: one's own written to its stat 224.
+    fn put_flags(&mut self, id: u32, flags: crate::spelllist::StateFlags) {
+        if id == self.own {
+            let before = self.stats.insert(224, flags.bits as i64).map_or(6, |v| v as u32);
+            if (before & 6 != 0) != flags.can_move() {
+                eprintln!("own state flags {before:#x} -> {:#x}: {}", flags.bits, if flags.can_move() { "free to move" } else { "held still" });
+            }
+        }
+        self.state_flags.insert(id, flags);
     }
 
     /// The item a swing of this class is made with in place of the weapon: Brawl's and Dimach's own (Gamecode
@@ -4111,10 +4153,10 @@ impl World {
         }
     }
 
-    /// One's own state flags (stat 224) as the spell lists left them (`state_flags`), else as the server told them; 6, free,
-    /// when it told none (the client's safety, as for the stun).
+    /// One's own state flags: its stat 224, which the spell lists change and the server sets ([`World::take_flags`]); 6, free,
+    /// when the server told none (the client's safety, as for the stun).
     fn own_state_bits(&self) -> u32 {
-        self.state_flags.get(&self.own).map(|f| f.bits).unwrap_or_else(|| self.stats.get(&224).map_or(6, |&v| v as u32))
+        self.stats.get(&224).map_or(6, |&v| v as u32)
     }
 
     /// FUN_1004fbe4 (`N3Msg_CastNanoSpell`'s check) after the cost (`combat::cast_refusal` has what comes before), for the nano
@@ -10226,6 +10268,71 @@ mod door_tests {
         assert!(!w.own_stunned());
         say(&mut w, 0x39343c68, "0000000004bc80000401ad");
         assert!(!w.own_stunned() && w.nanos.is_empty());
+    }
+
+    /// `MAO_GAME`: the user's log of 2026-12-23, a save in a Shadowlands garden. The server starts "Stunned with Pleasure"
+    /// (224391, a stun for 7 seconds), "Blessed and Relaxed ..." (224389) and "Stunned with Pleasure Anim" (224401, half a
+    /// second) on the character and takes the last and the first off again: the character may move after that.
+    #[test]
+    fn a_save_in_a_garden_stuns_for_its_seven_seconds_only() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let _ = ITEM_DB.set(Arc::new(mao_formats::resource::ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap()));
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let own = 0x57d8;
+        let mut w = World { own, ..World::default() };
+        w.stats.insert(224, 6);
+        let say = |w: &mut World, kind: u32, data: &str| w.add(&Message { kind, identity: (0xc350, own), data: hex(data) }.frame(1));
+        say(&mut w, 0x25314d6d, "0000036c870000c350000057d8000000010000c350000057d8");
+        say(&mut w, 0x5e477770, "0000000062000000000000cf1b00036c87000057d8000002bc0000");
+        assert!(w.own_stunned());
+        say(&mut w, 0x25314d6d, "0000036c850000c350000057d8000000010000c350000057d8");
+        say(&mut w, 0x5e477770, "0000000062000000000000cf1b00036c85000057d8000046500000");
+        assert!(w.own_stunned());
+        say(&mut w, 0x25314d6d, "0000036c910000c350000057d8000000010000c350000057d8");
+        say(&mut w, 0x5e477770, "0000000062000000000000cf1b00036c91000057d8000000320000");
+        assert!(w.own_stunned(), "the stun runs on: {:?}", w.nanos);
+        say(&mut w, 0x39343c68, "000000000057d800036c91");
+        assert!(w.own_stunned(), "the stun runs on: {:?}", w.nanos);
+        say(&mut w, 0x39343c68, "000000000057d800036c87");
+        assert!(!w.own_stunned(), "the stun is over: {:?} {:?}", w.nanos, w.state_flags.get(&own));
+    }
+
+    /// The state flags are the character's stat 224 itself (FUN_10044aac and FUN_10044c71 read it, FUN_10059218, and write it,
+    /// FUN_100591ef), which the server's `Stat` writes too; only the counts are the client's own, started as the character
+    /// is made (FUN_1004496c). A stun the server tells by the stat before its program starts still ends with the program;
+    /// and the stat the server sets back frees a character whatever the counts say.
+    #[test]
+    fn a_stun_the_server_tells_by_the_stat_too_still_ends() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let own = 0x57d8;
+        let mut w = World { own, own_born_flags: Some(6), ..World::default() };
+        let me = (crate::requirements::CHARACTER, own);
+        w.stats.insert(224, 6);
+        let say = |w: &mut World, kind: u32, data: &str| w.add(&Message { kind, identity: (0xc350, own), data: hex(data) }.frame(1));
+        let stun = |w: &mut World, begin: bool| w.spell_outcomes(vec![(me, crate::spelllist::Outcome::Stun { begin, npc: false })]);
+        // (the server's stat first: 2 and 4 gone, 0x400 on)
+        say(&mut w, 0x2b333d6e, "0000000001000000e000000400");
+        stun(&mut w, true);
+        assert!(w.own_stunned());
+        stun(&mut w, false);
+        assert!(!w.own_stunned());
+        assert_eq!(w.stats[&224], 6);
+        // (the other order: the program first, the stat during it, the stat set back before the program ends)
+        stun(&mut w, true);
+        assert_eq!(w.stats[&224], 0x400);
+        say(&mut w, 0x2b333d6e, "0000000001000000e000000400");
+        assert!(w.own_stunned());
+        say(&mut w, 0x2b333d6e, "0000000001000000e000000006");
+        assert!(!w.own_stunned());
+        stun(&mut w, false);
+        assert!(!w.own_stunned());
+        assert_eq!(w.stats[&224], 6);
+        // (a character whose world entry was not seen starts from the stat as it is)
+        let mut w = World { own, ..World::default() };
+        stun(&mut w, true);
+        assert!(w.own_stunned());
+        stun(&mut w, false);
+        assert!(!w.own_stunned());
     }
 
     /// `MechInfoIIR_t` puts one's own character into the mech: stat 662 holds its number, the mech's stats take the place of

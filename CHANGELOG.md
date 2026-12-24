@@ -4,6 +4,15 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Movement
+
+- A stun that has ended lets the character go. Saving in a Shadowlands garden holds the character still for seven
+  seconds; the client could keep that hold after the server had ended it, and the character stood where it was
+  until the next zoning or login. The character's hold is now kept as the original keeps it, in the state the
+  server sets too, so the server's word that it is over always frees the character.
+
 ## 0.1.32 (2026-12-23)
 
 Guns fire, blades of light glow and every special attack has its own name, move and look; attacks are swung with the
