@@ -4,7 +4,9 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.33 (2026-12-23)
+
+A stun that has ended lets the character go: a save in a Shadowlands garden no longer leaves it standing still.
 
 ### Movement
 
