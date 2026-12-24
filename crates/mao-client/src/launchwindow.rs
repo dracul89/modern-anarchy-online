@@ -433,6 +433,8 @@ pub fn readable(v: &mut egui::Visuals) {
 struct Screens {
     sizes: Vec<(u32, u32)>,
     monitors: Vec<String>,
+    /// What a span of the window's monitor takes, at the shared height and filled (`span::note`).
+    span: (String, String),
 }
 
 /// The settings' window while it is open: copies that OK writes back.
@@ -446,6 +448,7 @@ struct Dialog {
     choosing_device: bool,
     sizes: Vec<(u32, u32)>,
     monitors: Vec<String>,
+    span: (String, String),
     themes: Vec<String>,
     network: String,
     dimension: String,
@@ -482,6 +485,7 @@ impl Dialog {
             choosing_device: false,
             sizes: predefined(screens.sizes.into_iter(), (settings.width, settings.height)),
             monitors: screens.monitors,
+            span: screens.span,
             themes: crate::theme::available(&settings.aou_mod),
             network: prefs.network_timeout.to_string(),
             dimension: prefs.dimension_timeout.to_string(),
@@ -827,9 +831,18 @@ impl Dialog {
                         for i in 0..=self.monitors.len() as u32 {
                             ui.selectable_value(&mut self.settings.monitor, i, name(i, &self.monitors));
                         }
+                        // (the monitors of a row as one: the borderless mode's, full screen being one monitor's)
+                        ui.add_enabled_ui(self.settings.mode == WindowMode::Borderless, |ui| {
+                            let hint = "Full screen covers one monitor: tick Run In Window and Borderless to span";
+                            ui.selectable_value(&mut self.settings.monitor, crate::span::CHOICE, crate::span::LABEL).on_disabled_hover_text(hint);
+                            ui.selectable_value(&mut self.settings.monitor, crate::span::CHOICE_FILL, crate::span::LABEL_FILL).on_disabled_hover_text(hint);
+                        });
                     });
                 });
             });
+            if let Some(line) = crate::ui::span_line(self.settings.mode, self.settings.monitor, &self.span) {
+                ui.weak(line);
+            }
         });
         ui.group(|ui| {
             ui.set_width(ui.available_width());
@@ -1481,7 +1494,8 @@ impl Launch {
 /// The sizes of the monitor the window is on (its video modes and its own) and every monitor's name with its size.
 fn screens(window: &Window) -> Screens {
     let sizes = window.current_monitor().map(|m| m.video_modes().map(|v| (v.size().width, v.size().height)).chain(std::iter::once((m.size().width, m.size().height))).collect()).unwrap_or_default();
-    Screens { sizes, monitors: monitor_names(window) }
+    let span = crate::viewer::window_span(window);
+    Screens { sizes, monitors: monitor_names(window), span: (crate::span::note(&span, false), crate::span::note(&span, true)) }
 }
 
 /// The system's monitors as the settings name them: their number (the settings' `monitor`), name and size.
@@ -1489,8 +1503,12 @@ pub fn monitor_names(window: &Window) -> Vec<String> {
     window.available_monitors().enumerate().map(|(i, m)| format!("{}: {} ({}x{})", i + 1, m.name().unwrap_or_else(|| "monitor".into()), m.size().width, m.size().height)).collect()
 }
 
-/// A monitor choice's name: 0 the window's own, else the system's n-th.
+/// A monitor choice's name: 0 the window's own, a span of its row (`span::CHOICE`, `CHOICE_FILL`), else the system's
+/// n-th.
 pub fn monitor_choice(choice: u32, monitors: &[String]) -> String {
+    if crate::span::is_choice(choice) {
+        return if crate::span::fills(choice) { crate::span::LABEL_FILL } else { crate::span::LABEL }.to_string();
+    }
     if choice == 0 { "The one the window is on".to_string() } else { monitors.get(choice as usize - 1).cloned().unwrap_or_else(|| format!("Monitor {choice}")) }
 }
 
@@ -1947,6 +1965,17 @@ mod tests {
         assert_eq!(monitor_choice(0, &monitors), "The one the window is on");
         assert_eq!(monitor_choice(1, &monitors), "1: Left (2560x1440)");
         assert_eq!(monitor_choice(3, &monitors), "Monitor 3");
+        assert_eq!(monitor_choice(crate::span::CHOICE, &monitors), "All in a row: the height they share");
+        assert_eq!(monitor_choice(crate::span::CHOICE_FILL, &monitors), "All in a row: every monitor filled");
+        // (beside the list while a span is chosen: what it takes, or why full screen takes none)
+        let notes = ("3 monitors, 9600x1080".to_string(), "3 monitors, 9600x1600".to_string());
+        let line = |mode, monitor| crate::ui::span_line(mode, monitor, &notes);
+        assert_eq!(line(WindowMode::Borderless, crate::span::CHOICE).as_deref(), Some("3 monitors, 9600x1080"));
+        assert_eq!(line(WindowMode::Borderless, crate::span::CHOICE_FILL).as_deref(), Some("3 monitors, 9600x1600"));
+        assert_eq!(line(WindowMode::Fullscreen, crate::span::CHOICE_FILL).as_deref(), Some("full screen covers one monitor"));
+        assert_eq!(line(WindowMode::Windowed, crate::span::CHOICE), None);
+        assert_eq!(line(WindowMode::Borderless, 1), None);
+        assert_eq!(crate::ui::span_line(WindowMode::Borderless, crate::span::CHOICE, &(String::new(), String::new())), None);
         assert_eq!((limit_name(0, "None"), limit_name(144, "None")), ("None".to_string(), "144 a second".to_string()));
     }
 

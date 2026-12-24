@@ -84,6 +84,9 @@ impl App {
         }
         // (what the client said since the last frame goes to the chat window as its feedback lines, where
         // the original writes its messages: there is no message box of the client's own)
+        if let Some(text) = crate::span::told() {
+            self.hud.told.push(text);
+        }
         for text in self.hud.told.drain(..) {
             ui.chat.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, text));
         }

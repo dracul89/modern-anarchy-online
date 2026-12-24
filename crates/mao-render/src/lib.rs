@@ -166,7 +166,7 @@ impl Gpu {
         // (the usual limits, each lowered to the device's own where it has less: a small device, the Raspberry Pi 5's V3D,
         // has 4 colour targets where the usual is 8, and the client draws to 2 at most)
         let usual = wgpu::Limits::default();
-        let required_limits = if own_limits { wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()) } else { usual.clone().or_worse_values_from(&device_limits(&adapter)) };
+        let mut required_limits = if own_limits { wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()) } else { usual.clone().or_worse_values_from(&device_limits(&adapter)) };
         if !own_limits && required_limits != usual {
             let l = &required_limits;
             eprintln!(
@@ -179,6 +179,9 @@ impl Gpu {
                 l.max_bind_groups
             );
         }
+        // (a picture as large as the device draws where that is more than the usual 8192 a side: a window over a row of
+        // monitors is wider, three of 2560 and more across)
+        required_limits.max_texture_dimension_2d = required_limits.max_texture_dimension_2d.max(device_limits(&adapter).max_texture_dimension_2d);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features, required_limits, ..Default::default() })).map_err(|e| e.to_string())?;
         Ok(Gpu { instance, adapter, device, queue, bc })
     }

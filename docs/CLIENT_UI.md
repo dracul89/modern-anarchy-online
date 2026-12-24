@@ -11369,3 +11369,73 @@ Now (`World::take_flags`, `World::put_flags`, `own_born_flags`):
 
 Tests: `a_stun_the_server_tells_by_the_stat_too_still_ends`, and with `MAO_GAME` the report's own messages
 (`a_save_in_a_garden_stuns_for_its_seven_seconds_only`).
+
+## The game across the monitors of a row (2026-12-24)
+
+The user: "We need to visit multiple monitor support", then "Span the game" and "World across all". The client's own:
+the original draws its full screen on one adapter and makes its framed window no larger than one monitor's work area
+(DisplaySystem.dll's windowed Init, FUN_10002c67; SET-055).
+
+The first rule joined only monitors of one height with their tops in line. The user's desk has a laptop's screen of
+2560x1600, a 5120x1440 and a 1920x1080 side by side: "that did not work", the log had no span and the window covered
+one monitor. Their width together, 9600, was also more than the 8192 a side the client asked the device for.
+
+What a span takes (`span.rs`, `span::of`): from the monitor the window is on, every monitor that touches the row's
+left or right end and stands beside the height the row's monitors share for at least half its own height and half the
+game's monitor's (`shared`); of two at one end the one that leaves the most of that height; and so on from the row so
+made. With no neighbour of that kind, the same one above the other. A monitor that touches at a corner or leaves a gap
+is not taken, and nothing beyond it is reached. A `Span` has two rectangles: `rect`, the height every monitor of the
+row shows, with a monitor behind every part of it (the windows of the interface then need no rule of their own to stay
+where a monitor shows them); and `bounds`, the rectangle round them all, which fills every monitor and whose edge is
+off the smaller ones. With monitors of one size in line they are the same.
+
+The settings are `[window] monitor = span` (the shared height, `span::CHOICE`) and `monitor = span-fill` (every monitor
+filled, `span::CHOICE_FILL`) in `Settings::monitor`, beside 0 for the window's own monitor and n for the system's n-th
+(`settings::monitor_text`, `monitor_from_text`): two choices of the monitor lists in the launcher's Visual page and in
+the options window, offered in the borderless mode. Under the list: `span::note` ("3 monitors, 9600x1080"; for the
+filled span of unlike monitors with "the picture's edges fall off the smaller monitors"; "only one monitor is in the
+row"); in full screen "full screen covers one monitor" (`ui::span_line`).
+
+The window (`viewer::apply_mode`, `span_window`, `leave_span`): a span of two monitors or more is no fullscreen of
+winit's, which covers one monitor: the window leaves fullscreen, loses its frame and is put at the span's corner with
+its size. The framed window's inside and place are kept the first time (`BEFORE_SPAN`) and given back, with the frame,
+by whatever mode is applied next. While the window lies over a span (`viewer::spanned`) its place is neither kept in
+display.ini nor set from it, and the options' "Window size: Apply" changes the setting only. The span is worked out
+again each time the mode is applied, from where the window then is.
+
+The device's limit: a picture larger than the device's `max_texture_dimension_2d` a side cannot be drawn. The client
+asked for wgpu's usual 8192; `Gpu::new` (mao-render) now asks for the device's own where that is more (16384 on the
+cards tried), and `MAO_SMALL_GPU` keeps 4096. The window is made before the device, so a span is first taken unjudged
+(`span::limit` is none until told) and the mode is applied once more when the device has told its limit
+(`span::set_limit`, in the game's `resumed` and the login's). A span over the limit is not taken (`span::verdict`): the
+borderless mode covers the window's monitor, the log has the line and the chat gets it with the next frame
+(`span::tell`, `span::told`).
+
+Systems: the span needs a system that lets a program place its window. Under Wayland none does (winit tells no place
+there and sets none), so the span is not taken: the borderless mode covers one monitor and the chat says so; under X11
+the window is placed as on Windows. On macOS a window lies over two displays only with "Displays have separate
+Spaces" turned off in the system's settings.
+
+The framed window (`viewer::keep_on_screen`, `span::room`, `span::framed_area`): its area is the room of its
+monitor's span, from the first monitor's work area to the last's along the row and what all of them have across it,
+when the window lies in that room where it stands or is larger than its own monitor's work area; a window that fits
+its monitor and has run off the screens is centred on that monitor, as before. On one monitor the room is the
+monitor's work area and nothing changes.
+
+The view: the world keeps the 4:3 height (`half_height` in mao-render), so three 16:9 monitors show about 152 degrees
+across and the desk above about 163 at the shared height, stretched towards the outer edges as any flat picture that
+wide is. The interface is one screen over the whole span.
+
+`MAO_MONITORS=x,y,w,h;x,y,w,h` names monitors in the system's place (`span::pretended`), to try a span on a machine
+with one monitor: the window's own monitor is then the one its middle is on, and a pretended monitor's work area is
+the whole of it.
+
+Tried on the user's three monitors (2026-12-24), the window's rectangle read from outside in true pixels: a mesh
+viewer's window with `monitor = span` opened at 0,0 as 9600x1080 without a frame, F11 gave the framed 800x500 window
+back, F11 again spanned again; with `span-fill` the same at 9600x1600; a playfield's view (`map Arete`) with FSR 3 and
+high shadows drew across the 9600x1080.
+
+Tests: `span::tests` (three in a row from each, the desk's three unlike monitors from each, one standing lower, one
+that touches at a corner, a gap, a stack, a lone monitor, the room with taskbars, the framed window across a join,
+the verdicts by the device's limit, the notes, `MAO_MONITORS`' text), `the_monitor_setting_through_its_text`, and the
+list's names and lines in `launchwindow::tests`.

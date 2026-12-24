@@ -313,7 +313,10 @@ impl App {
             self.settings.save();
         }
         if let Some((width, height)) = requests.size {
-            let _ = w.window.request_inner_size(PhysicalSize::new(width, height));
+            // (a window over a span of monitors keeps the span's size: the size set is the framed window's)
+            if !super::spanned() {
+                let _ = w.window.request_inner_size(PhysicalSize::new(width, height));
+            }
             if self.settings.mode == WindowMode::Windowed {
                 keep_on_screen(&w.window);
             }

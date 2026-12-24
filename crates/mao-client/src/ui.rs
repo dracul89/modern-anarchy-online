@@ -3442,8 +3442,37 @@ pub fn set_monitors(names: Vec<String>) {
     *MONITORS.lock().unwrap_or_else(|e| e.into_inner()) = names;
 }
 
-/// The options window: how the window is shown, its size, the picture's quality and the frame rate (the launcher's
-/// Visual page while playing: `viewer.rs` takes each change as it is made), the interface, and the keys.
+/// What a span of the game's monitor takes, at the shared height and filled (`span::note`), told by the game's window
+/// with the monitors' names.
+static SPAN_NOTES: std::sync::Mutex<(String, String)> = std::sync::Mutex::new((String::new(), String::new()));
+
+pub fn set_span_notes(notes: (String, String)) {
+    *SPAN_NOTES.lock().unwrap_or_else(|e| e.into_inner()) = notes;
+}
+
+/// The notes as told; with no window to tell them (a picture of the options), `MAO_MONITORS`' span.
+fn span_notes() -> (String, String) {
+    let told = SPAN_NOTES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if !told.0.is_empty() {
+        return told;
+    }
+    crate::span::pretended().map(|screens| crate::span::of(0, &screens)).map(|span| (crate::span::note(&span, false), crate::span::note(&span, true))).unwrap_or_default()
+}
+
+/// What the settings say beside their monitor list while a span is chosen: what it takes in the borderless mode,
+/// and why it takes nothing in full screen.
+pub fn span_line(mode: WindowMode, monitor: u32, notes: &(String, String)) -> Option<String> {
+    if !crate::span::is_choice(monitor) {
+        return None;
+    }
+    let note = if crate::span::fills(monitor) { &notes.1 } else { &notes.0 };
+    match mode {
+        WindowMode::Borderless => (!note.is_empty()).then(|| note.clone()),
+        WindowMode::Fullscreen => Some("full screen covers one monitor".to_string()),
+        WindowMode::Windowed => None,
+    }
+}
+
 fn options_window(ctx: &egui::Context, open: &mut bool, rebinding: &mut Option<Action>, settings: &mut Settings, requests: &mut Requests, palette: &Palette, themes: &[String]) {
     let mut is_open = *open;
     let mut close = false;
@@ -3475,9 +3504,18 @@ fn options_window(ctx: &egui::Context, open: &mut bool, rebinding: &mut Option<A
                     for i in 0..=monitors.len() as u32 {
                         ui.selectable_value(&mut settings.monitor, i, crate::launchwindow::monitor_choice(i, &monitors));
                     }
+                    // (the monitors of a row as one: the borderless mode's, full screen being one monitor's)
+                    ui.add_enabled_ui(settings.mode == WindowMode::Borderless, |ui| {
+                        let hint = "Full screen covers one monitor: choose the borderless mode to span";
+                        ui.selectable_value(&mut settings.monitor, crate::span::CHOICE, crate::span::LABEL).on_disabled_hover_text(hint);
+                        ui.selectable_value(&mut settings.monitor, crate::span::CHOICE_FILL, crate::span::LABEL_FILL).on_disabled_hover_text(hint);
+                    });
                 });
                 if settings.monitor != before {
                     requests.mode = Some(settings.mode);
+                }
+                if let Some(line) = span_line(settings.mode, settings.monitor, &span_notes()) {
+                    ui.label(egui::RichText::new(line).weak());
                 }
             });
         });

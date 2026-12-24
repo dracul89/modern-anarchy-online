@@ -2398,3 +2398,19 @@ Checked offline only: the pass on the graphics card against its matrix (a test),
 - [ ] **2** Order a vehicle (the 17 second hold): held, then free, as before
 - [ ] **2** Right-click a running program of one's own in the NCU window to cancel it: it leaves the window when the server takes it off
 - [ ] **3** A duel's begin and end: held and freed as before
+
+## The game across the monitors of a row (2026-12-24)
+
+Needs two monitors or more side by side.
+
+- [ ] **1** Options (F10), borderless mode, Monitor "All in a row: the height they share": the game covers all the monitors of the row at the height every one of them shows, the world drawn across them, and the line beside the list names their number and size
+- [ ] **1** The same with "All in a row: every monitor filled": every monitor is filled, the picture's lower edge off the smaller ones
+- [ ] **1** F11 from the span: the framed window comes back with its frame at the size and place it had; F11 back to borderless spans again
+- [ ] **1** Start the game with a span set (launcher's settings, Visual, Run In Window + Borderless, the same choice): the login and the game both open over the span
+- [ ] **2** The interface over the span: the control center, the chat and the windows are where they were left, each can be dragged from one monitor to the next, and the mouse turns the view from every monitor
+- [ ] **2** The frame rate over the span against one monitor (/perf)
+- [ ] **2** A monitor that touches the row only at a corner: left out of the span
+- [ ] **2** Full screen with a span chosen: the game's own monitor only, and the list says "full screen covers one monitor"
+- [ ] **2** The framed window dragged out by its edge over two monitors: it stays that large, and it is not cut back to one monitor at the next size change
+- [ ] **3** A span wider than the graphics card draws (over 16384 on most cards): the game covers one monitor and the chat has the line that says why
+- [ ] **3** Close the game while spanned and start it in the window mode: the framed window opens where it last was as a framed window, not at the span's corner

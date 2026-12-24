@@ -4,6 +4,32 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Display
+
+- The game across several monitors. The monitor list in the launcher's settings (Visual) and in the options (F10) has
+  two new choices for the borderless mode, and the game's window then covers every monitor of the row it is on, the
+  world drawn across all of them:
+  - "All in a row: the height they share" takes the height that every monitor of the row shows, so nothing of the
+    picture or the interface is where no monitor shows it; a taller monitor keeps a strip of the desktop.
+  - "All in a row: every monitor filled" takes the height of the tallest, so every monitor is filled and the
+    picture's lower or upper edge falls off the smaller ones.
+  The monitors need not be of one size: a laptop's screen beside two others is a row. A monitor is part of it when
+  it touches the next and stands beside it for at least half its height (or, with none side by side, one above the
+  other in the same way). With monitors of one size the two choices are the same. Under the list the settings say
+  what the span takes ("3 monitors, 9600x1080"). The login spans as well. F11 and Alt+Enter change the mode as
+  before, and the framed window comes back at the size and place it had. In mao.ini: `monitor = span` or
+  `monitor = span-fill` under `[window]`.
+- Full screen covers one monitor, as before: with a span chosen it takes the monitor the game is on, and the list
+  says so.
+- The client now asks the graphics card for the largest picture it can draw (16384 pixels a side on most cards)
+  where it asked for 8192, so three monitors of 2560 and more across can be spanned. A span that is still larger
+  than the card draws is not taken: the game covers one monitor, and a line in the chat says why. The same under
+  Wayland, where no program may place its own window.
+- The framed window may be drawn out across the monitors of a row: its largest size is now what those monitors
+  have together, less their taskbars, where it was one monitor's. On one monitor nothing changes.
+
 ## 0.1.33 (2026-12-23)
 
 A stun that has ended lets the character go: a save in a Shadowlands garden no longer leaves it standing still.
