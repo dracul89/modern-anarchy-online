@@ -4,7 +4,10 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.34 (2026-12-24)
+
+A Display page in the settings with a picture of your monitors to click the ones to play on, and the game across
+several monitors at once.
 
 ### Display
 
