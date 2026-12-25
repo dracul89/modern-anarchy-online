@@ -181,10 +181,6 @@ impl Play {
             let far = |p: [f32; 3]| ((p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2)).sqrt();
             crate::healer::set_distances(crate::team::with(|t| t.members.iter().chain(t.others.iter().flatten()).filter_map(|m| self.state.entities.get(&m.id).map(|e| (m.id, far(e.0)))).collect()));
         }
-        // (and what runs on each that is in sight, for the buff watch: a character's programs are known while it is seen)
-        crate::buffwatch::set_team(crate::team::with(|t| {
-            t.members.iter().chain(t.others.iter().flatten()).filter(|m| m.id != self.own && self.state.entities.contains_key(&m.id)).map(|m| (m.id, self.state.nanos_on(m.id).into_iter().map(|n| n.0).collect())).collect()
-        }));
         let pet_nanos = self.state.pet_nanos();
         crate::pets::set(self.state.pets.values().map(|&pet| crate::pets::Pet {
             id: pet,

@@ -11533,41 +11533,29 @@ the original's branch also sends) is not done.
 
 Tests: `loot::tests::a_bags_item_let_go_on_another_bag`, `an_item_goes_from_one_own_backpack_into_another`.
 
-## The buff watch (2026-12-25, the user picked it from a list of suggested enhancements)
+## The warning before a nano program ends (2026-12-25)
 
-One of this client's own tool windows (`buffwatch.rs`, held in `extras.rs`; `/buffs`, `/buffwatch`, and "Buffs" after
-"Healer" in a skin's Team menu, `menu::BUFF_WINDOW`: `menu::own_entries` now gives every own entry that follows a
-written one). The original has nothing like it.
+This client's own; the original has nothing like it. First built as a window (the "buff watch", with the watched
+programs' times and the team's missing ones); the user found it too close to the NCU window and asked for the
+notification alone, so the window, its menu entry, `/buffs` and the team's part were taken out again.
 
-- **What is watched** is the player's pick, kept for the character in `buffwatch.ini` (`watch=<nano> <name>` lines,
-  `warn=<seconds>`, `team=0|1`). "Watch what is running now" adds the friendly programs on the character that last
-  five minutes or longer whole; the list beside it offers what runs now and the character's own programs of a minute
-  or longer. A right click on a row stops watching it. The NCU window's right click is not used for picking: there it
-  takes the program off (the original's `N3Msg_RemoveBuff`).
-- **Whether it runs** (`buffwatch::state`): the program itself, or a team program's hidden one (the nano that spell
-  53066's stat 88 names: what the cast puts on the members), is `Running`; another of its line stacking at least as
-  high is `Covered` (a cast would be refused, `combat::stacking_refusal`); a lower one of its line `Weaker`; else
-  `Missing`. The line test is `combat::one_line`, taken out of `same_line` (FUN_10051e9e).
-- **The warnings** (`buffwatch::Tracker`, run every frame from `ui.rs`, the window open or not): a line when a
-  program seen above the warning's time comes under it, once until it is cast again; "has run out" when it goes with
-  ten seconds or less left; "is no longer running" when it goes with more left and stays away three seconds (a
-  zoning's gap says nothing). A program never seen running says nothing, and another character starts the tracker afresh. A zoning keeps the
-  character's own running programs (only the others' are dropped), so it tells nothing. The lines go to the notification strip
-  (`notifications::add`) and to the chat as system lines.
-- **A click** casts the character's own program for the row (`buffwatch::caster`: the watched one, the team program
-  whose hidden one it is, else the highest friendly one of the line) through `requests.cast_id`, the healer window's
-  road: the character is made its own target first unless the program is for the caster alone or a team program. A
-  watched program that is nobody's of the character's own has no click.
-- **The team's part**: the connection publishes what runs on each member in sight (`buffwatch::set_team`, beside
-  `healer::set_distances`; `World::nanos_on`). For each member, the watched programs the character can cast on others
-  that the member lacks (`buffwatch::lacks`); a click selects the member (not for a team program) and casts. Out of
-  sight: "?". Out of the program's range (stat 287 against the healer's distances): its name dim.
+`buffwatch.rs`, run every frame from `ui.rs` over what runs on the character (`hud.nanos`):
 
-Not done: a sound with the warning (the game's interface sounds are numbered files; which one fits is for an ear),
-pets' programs, the raid's other teams' range dimming beyond what the healer window's distances give.
+- **Which programs**: the friendly ones (flags without 0x8000) that last five minutes or longer whole and that the NCU
+  window shows (not the hidden ones). Nothing is picked.
+- **The warning** (`buffwatch::Tracker`): when a program that was seen above the warning's time comes under it, once
+  until it is cast again. Programs that come under the time within half a minute of each other are told in one line
+  ("Running out soon: A (1:00), B (1:12)", four names and a count of the rest), so a round of buffs is a few lines.
+- **The end**: "<name> has run out." when a program goes with ten seconds or less left. One that goes with more left
+  (taken off, replaced by a stronger one of its line, lost at death) says nothing. A zoning keeps the character's own
+  running programs, so it tells nothing; another character starts the tracker afresh.
+- The lines go to the notification strip (`notifications::add`) and to the chat as system lines.
+- **The setting**: `Settings::buff_warning` (on) and `buff_warning_seconds` (60, 10 to 180), `[interface]` in mao.ini,
+  `/option buff_warning off`; its rows are at the top of the options' Behaviour page (`gui::options::BEHAVIOUR`, the page with Auto-AFK),
+  and the search bar finds it.
 
-Not tried in a game: built on the data the NCU windows and the cast's refusals already use. Whether a team program
-shows on the caster as its hidden program or as itself is not known; both count as running.
+Not done: a sound with the warning (the game's interface sounds are numbered files; which one fits is for an ear).
 
-Preview: `MAO_UI_PREVIEW=buffs` (`MAO_BUFFS_ALONE=1`: no team). Tests: `buffwatch::tests`,
-`gui::menu::tests::a_healer_entry_follows_raid`.
+Not tried in a game: it reads the same times the NCU window shows.
+
+Tests: `buffwatch::tests`, `settings::tests::options_are_set_by_name`.

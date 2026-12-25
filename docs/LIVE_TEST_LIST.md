@@ -2429,18 +2429,14 @@ Needs two monitors or more side by side.
 - [ ] **2** Into a backpack that is full: the item stays where it was (and what the server says)
 - [ ] **3** A split in hand (Ctrl+click) let go on another backpack: nothing happens, the stack is whole
 
-## The buff watch (2026-12-25)
+## The warning before a nano program ends (2026-12-25)
 
-- [ ] **1** `/buffs` opens the window; "Buffs" stands beside "Healer" in the Team menu and opens it too
-- [ ] **1** Cast two long buffs, press "Watch what is running now": both stand in the list with their time left, and the time runs down as in the NCU window
-- [ ] **1** A watched program with the window shut: the line "Buff watch: <name> runs out in 60 seconds." comes on the screen and in the chat once, and "<name> has run out." when it ends
-- [ ] **1** Click a watched program that is not running: it is cast on you (a program for others: you are made the target first)
-- [ ] **2** Take a watched program off in the NCU window (right click): after three seconds "<name> is no longer running.", and its row is red
-- [ ] **2** Zone with watched programs running: no line is told for the zoning
-- [ ] **2** Log in with a watched program not running: its row is red, and no line is told
-- [ ] **2** A team program (one cast for the whole team) watched from the list: its row shows the time of what runs on you
-- [ ] **2** A stronger program of the same line cast on you by someone else: the row says it is covered and shows that one's time
-- [ ] **2** In a team, a member in sight without a watched program of yours: its name stands on the member's row; a click selects the member and casts; afterwards the name is gone from the row
-- [ ] **2** A member out of sight: "?"; a member too far for the program: its name dim
-- [ ] **3** A right click on a row stops watching it; the choice is still there after a restart (per character)
-- [ ] **3** "Warn at" set to 120 s: the line comes at two minutes left
+- [ ] **1** A long buff (five minutes or more) running down: "<name> runs out in 60 seconds." comes once on the screen and in the chat, and "<name> has run out." when it ends
+- [ ] **1** Several buffs cast one after the other: one line "Running out soon: A (1:00), B (1:12), ..." for those within half a minute, not one line each
+- [ ] **2** Cast the buff again after its warning: the warning comes again a minute before the new end
+- [ ] **2** Take a buff off in the NCU window, or cast a stronger one of its line over it: no line
+- [ ] **2** Die with buffs running: no lines
+- [ ] **2** Zone with buffs running: no lines; log in with a buff under a minute: no warning, its end is told
+- [ ] **2** A short program (a proc, a heal over time): no lines
+- [ ] **2** F10, Behaviour: "Warn before a nano program on you ends" unticked: no lines; "Warning time" at 120 s: the warning comes at two minutes
+- [ ] **3** The setting is still there after a restart (`buff_warning`, `buff_warning_seconds` under `[interface]` in mao.ini)
