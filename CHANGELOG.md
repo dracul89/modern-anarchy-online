@@ -12,6 +12,23 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
   on the cell where it should stand: it no longer has to pass through the inventory, which it could not with the
   inventory full.
 
+### Trading with a player
+
+- You see what the other player offers. Their items show in the upper list with picture, count and quality as they
+  put them in, and go as they take them out; in list mode with their names. Before, their side stayed empty.
+- The last question before a trade goes through lists both sides: what you give and what you get, item by item with
+  count and quality, and the credits written out ("2,500,000 credits (2.5 million)"). An empty side reads "Nothing"
+  in yellow. A click on an item's name opens its page. An offered backpack carries a line that what is in it is not
+  shown before the trade.
+- When the other player changes their side, the window says "Offer changed", the changed list flashes, and the Yes
+  of the last question waits two seconds.
+- The last question comes whoever accepts first. It never came when the other player accepted before you did.
+- An item taken out of a trade leaves it. Until now it stayed in the trade on the server while the window showed it
+  gone, so a trade could go through with an item you had taken back.
+- Items you put into a trade leave the inventory window while they are in it, and come back to the first free
+  places when the trade is declined, where the server puts them. The inventory no longer shows them at places they
+  have left.
+
 ### Nano programs
 
 - A line on the screen and in the chat warns you a minute before one of the long nano programs on you ends, and

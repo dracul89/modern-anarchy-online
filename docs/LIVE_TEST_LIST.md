@@ -2440,3 +2440,19 @@ Needs two monitors or more side by side.
 - [ ] **2** A short program (a proc, a heal over time): no lines
 - [ ] **2** F10, Behaviour: "Warn before a nano program on you ends" unticked: no lines; "Warning time" at 120 s: the warning comes at two minutes
 - [ ] **3** The setting is still there after a restart (`buff_warning`, `buff_warning_seconds` under `[interface]` in mao.ini)
+
+## The trade with a player (2026-12-25)
+
+Seen in scripted trades between two clients (all declined): the partner's items and backpack in and out, the accepts
+in both orders, one's own item out by its slot, the places after a decline. Still to see by hand and eye:
+
+- [ ] **1** The partner puts in an item, a stack and a backpack: each shows in the upper list with its picture and count; the tip names it; Shift+click opens its page; list mode (the window's menu) shows name, count and quality
+- [ ] **1** The partner takes an item out: its cell goes; "Offer changed" shows for two seconds and the list flashes
+- [ ] **1** Both accept, the partner first and then you first: the last question comes both times, lists both sides and the credits in words; Yes is greyed for two seconds after the partner's last change
+- [ ] **1** Put an item in, take it out again (click it in the lower list), put it in again: it works each time, and the item is back in the inventory in between (at the first free place)
+- [ ] **1** Decline with two items in: both are back in the inventory at once, at the places they have after the next login too
+- [ ] **1** A trade that goes through (two junk items, a few credits): what you gave is gone, what you got stands in the inventory at the first free places, the credits are right, and all of it is the same after the next login
+- [ ] **2** The last question with nothing on the partner's side: "Nothing" in yellow under "You get:"
+- [ ] **2** A click on the partner's item: nothing happens
+- [ ] **2** After one side has accepted, an item dragged in does not show on either side
+- [ ] **3** A partner on a client of 0.1.34 or older takes an item out: it stays in your list (it is still in the trade on the server)

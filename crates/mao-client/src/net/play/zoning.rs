@@ -100,6 +100,10 @@ impl Play {
         // (the server has declined an open shop's trade by then; its window never stays up in the next playfield)
         self.end_shop();
         self.state.bag_items.clear();
+        self.state.offered_bags.clear();
+        // (a trade's items: the server has declined it, and the new playfield's inventory is told whole)
+        self.state.trade_items_gone();
+        self.trade.their_items.drain();
         self.current = playfield;
         self.state.playfield = playfield;
         self.state.last_move.clear_all();

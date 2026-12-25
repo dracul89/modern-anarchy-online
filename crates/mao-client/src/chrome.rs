@@ -309,6 +309,19 @@ pub fn dialog(ctx: &egui::Context, palette: &Palette, name: &'static str, title:
 /// [`dialog`], put in the screen's middle when it comes up when `centred` (the caller's `Window::MoveToCenter` after
 /// `Go`), else at the pointer.
 pub fn dialog_placed(ctx: &egui::Context, palette: &Palette, name: &'static str, title: &str, text: &str, buttons: &[&str], centred: bool) -> Option<Option<usize>> {
+    let font = crate::gui::font::FontId::NORMAL;
+    let width = dialog_width(|w| crate::gui::controls::markup_height(ctx, text, font, w));
+    let buttons: Vec<(&str, bool)> = buttons.iter().map(|b| (*b, true)).collect();
+    dialog_body(ctx, palette, name, title, width, centred, &buttons, |ui| {
+        crate::gui::controls::markup(ui, palette, text, font, rgb(palette.text));
+    })
+}
+
+/// [`dialog_placed`] holding what `body` draws, `width` wide, in place of a text, and each button with whether it can
+/// be pressed (a `Button_c` that cannot is greyed): this client's own boxes that show more than a sentence (a trade's
+/// final question).
+#[allow(clippy::too_many_arguments)]
+pub fn dialog_body(ctx: &egui::Context, palette: &Palette, name: &'static str, title: &str, width: f32, centred: bool, buttons: &[(&str, bool)], body: impl FnOnce(&mut egui::Ui)) -> Option<Option<usize>> {
     debug_assert!(DIALOGS.contains(&name), "{name} is not listed in chrome::DIALOGS");
     let frame = ctx.cumulative_frame_nr();
     let fresh = {
@@ -322,8 +335,6 @@ pub fn dialog_placed(ctx: &egui::Context, palette: &Palette, name: &'static str,
     // far larger than the window's, and a box put at its middle once stayed outside the picture)
     let pointer = ctx.input(|i| i.pointer.latest_pos()).filter(|_| !centred);
     let at = pointer.unwrap_or(ctx.content_rect().center());
-    let font = crate::gui::font::FontId::NORMAL;
-    let width = dialog_width(|w| crate::gui::controls::markup_height(ctx, text, font, w));
     let mut open = true;
     let mut answer = None;
     window(
@@ -343,15 +354,15 @@ pub fn dialog_placed(ctx: &egui::Context, palette: &Palette, name: &'static str,
                 ui.add_space(15.0);
                 ui.allocate_ui_with_layout(egui::vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
                     ui.set_width(width);
-                    crate::gui::controls::markup(ui, palette, text, font, rgb(palette.text));
+                    body(ui);
                 });
                 ui.add_space(15.0);
             });
             ui.add_space(20.0);
             let row = |ui: &mut egui::Ui, answer: &mut Option<usize>| {
-                for (k, label) in buttons.iter().enumerate().rev() {
+                for (k, (label, enabled)) in buttons.iter().enumerate().rev() {
                     ui.add_space(8.0);
-                    if button(ui, palette, label, true).clicked() {
+                    if button(ui, palette, label, *enabled).clicked() {
                         *answer = Some(k);
                     }
                     ui.add_space(8.0);
@@ -359,7 +370,7 @@ pub fn dialog_placed(ctx: &egui::Context, palette: &Palette, name: &'static str,
             };
             if buttons.len() == 1 {
                 ui.vertical_centered(|ui| {
-                    if button(ui, palette, buttons[0], true).clicked() {
+                    if button(ui, palette, buttons[0].0, buttons[0].1).clicked() {
                         answer = Some(0);
                     }
                 });

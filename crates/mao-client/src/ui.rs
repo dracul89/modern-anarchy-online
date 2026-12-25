@@ -341,6 +341,10 @@ pub struct Ui {
     script_use_on: Option<(String, (u32, u32))>,
     /// A test script's `give@<words>`: the item put in the trade with an NPC, as a drop on its bar.
     script_give: Option<String>,
+    /// A test script's `tradeadd@<words>` (the item put into the open trade, as Ctrl + right click does) and
+    /// `tradedecline@` (the trade declined).
+    script_trade: Option<crate::shop::ShopCommand>,
+    script_trade_add: Option<String>,
     script_move: Option<(String, u32)>,
     /// The duel challenge (`Hud::duel`'s count) already answered, and the one already told in the chat.
     duel_done: u32,
@@ -734,7 +738,7 @@ impl Ui {
         let state = egui_winit::State::new(ctx.clone(), egui::ViewportId::ROOT, window, Some(window.scale_factor() as f32), window.theme(), Some(gpu.device.limits().max_texture_dimension_2d as usize));
         // (the widest picture the card takes, not egui's own 2048: on a screen of two pixels to the point a skin's long strip, GFX_GUI_CONTROLCENTER_WING_LEFT, is 6000 across, and egui stops the program over a wider one)
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
-        let mut ui = Ui { ctx, state, renderer, open_seen: Vec::new(), injected: Default::default(), script_bag: None, script_invite: None, script_target: None, script_object: None, script_cast: None, script_use: None, script_use_on: None, script_give: None, script_move: None, duel_done: 0, duel_told: 0, options_open: false, gear_open: false, whompah_open: false, mission: Default::default(), mail: Default::default(), teleport: Default::default(), signup: Default::default(), laser: Default::default(), battle: Default::default(), tower: Default::default(), city_terminal: Default::default(), shop: Default::default(), npc_chat: Default::default(), mission_log: Default::default(), planet: Default::default(), actions: Default::default(), automap: Default::default(), stats: Default::default(), skills: Default::default(), team: Default::default(), pets: Default::default(), tradeskill: Default::default(), research: Default::default(), vehicles: Default::default(), extras: Default::default(), faction: Default::default(), raid: Default::default(), lft: Default::default(), knowledge: Default::default(), ncu: Default::default(), target_ncu: [crate::ncu::TargetNcu::new(false), crate::ncu::TargetNcu::new(true)], friends: Default::default(), programs: Default::default(), perks: Default::default(), help: Default::default(), tips: Default::default(), notices: Default::default(), info: Default::default(), browser: Default::default(), market_send: Default::default(), control_center: None, option_panel: Default::default(), visual_flags: Default::default(), bag_windows: Default::default(), chat: Default::default(), gear: Default::default(), hotbars: hotbar::load(), shortcut_bars: crate::shortcutbar::load(), clock: Instant::now(), rebinding: None, palette, themes: theme::available(&settings.aou_mod), last_frame: Instant::now(), fps: 60.0, perf: Default::default(), hidden: None };
+        let mut ui = Ui { ctx, state, renderer, open_seen: Vec::new(), injected: Default::default(), script_bag: None, script_invite: None, script_target: None, script_object: None, script_cast: None, script_use: None, script_use_on: None, script_give: None, script_trade: None, script_trade_add: None, script_move: None, duel_done: 0, duel_told: 0, options_open: false, gear_open: false, whompah_open: false, mission: Default::default(), mail: Default::default(), teleport: Default::default(), signup: Default::default(), laser: Default::default(), battle: Default::default(), tower: Default::default(), city_terminal: Default::default(), shop: Default::default(), npc_chat: Default::default(), mission_log: Default::default(), planet: Default::default(), actions: Default::default(), automap: Default::default(), stats: Default::default(), skills: Default::default(), team: Default::default(), pets: Default::default(), tradeskill: Default::default(), research: Default::default(), vehicles: Default::default(), extras: Default::default(), faction: Default::default(), raid: Default::default(), lft: Default::default(), knowledge: Default::default(), ncu: Default::default(), target_ncu: [crate::ncu::TargetNcu::new(false), crate::ncu::TargetNcu::new(true)], friends: Default::default(), programs: Default::default(), perks: Default::default(), help: Default::default(), tips: Default::default(), notices: Default::default(), info: Default::default(), browser: Default::default(), market_send: Default::default(), control_center: None, option_panel: Default::default(), visual_flags: Default::default(), bag_windows: Default::default(), chat: Default::default(), gear: Default::default(), hotbars: hotbar::load(), shortcut_bars: crate::shortcutbar::load(), clock: Instant::now(), rebinding: None, palette, themes: theme::available(&settings.aou_mod), last_frame: Instant::now(), fps: 60.0, perf: Default::default(), hidden: None };
         // (the windows the player left open come back open; the first time, the planet map, open in the original's default
         // layout at the top left)
         for name in crate::layout::load_open().unwrap_or_else(|| vec!["map".to_string()]) {
@@ -997,6 +1001,14 @@ impl Ui {
             "cast" => self.script_cast = argument.trim().parse().ok(),
             "useitem" => self.script_use = Some(argument.trim().to_string()),
             "give" => self.script_give = Some(argument.trim().to_string()),
+            "tradeadd" => self.script_trade_add = Some(argument.trim().to_string()),
+            "tradedecline" => self.script_trade = Some(crate::shop::ShopCommand::Close),
+            "tradeconfirm" => self.script_trade = Some(crate::shop::ShopCommand::Confirm),
+            "traderemove" => match argument.split_once(';').and_then(|(kind, place)| Some((u32::from_str_radix(kind.trim(), 16).ok()?, u32::from_str_radix(place.trim(), 16).ok()?))) {
+                // (`traderemove@6c;0`: the item named by these two words, hexadecimal, as one's own)
+                Some((kind, place)) => self.script_trade = Some(crate::shop::ShopCommand::Remove([0xc350, 0, kind, place])),
+                None => crate::shop::SCRIPT_REMOVE.store(true, std::sync::atomic::Ordering::Relaxed),
+            },
             "giveaccept" => {
                 if let Some(t) = self.npc_chat.trade.as_mut() {
                     t.script_accept = true;
@@ -1313,6 +1325,12 @@ impl Ui {
         };
         if let Some(words) = self.script_use.take() {
             requests.item_uses.extend(named(&words));
+        }
+        if let Some(words) = self.script_trade_add.take() {
+            self.script_trade = named(&words).map(crate::shop::ShopCommand::Sell);
+        }
+        if let Some(command) = self.script_trade.take() {
+            requests.shop = Some(command);
         }
         if let Some(words) = self.script_give.take() {
             let slot = named(&words);

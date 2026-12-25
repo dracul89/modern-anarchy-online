@@ -12,6 +12,11 @@
 //! list; action 1 accepts, the server answers action 4 (complete), and the booth is used again for the next trade.
 //! Decline is action 2.
 //!
+//! **A trade with a player** (the view `PlayerTrade`; the live trades of 2026-12-25, `docs/CLIENT_UI.md`, "The trade
+//! with a player"): an item in a trade is known by its slot in its side's trade inventory ([`TradeSlots`], the page
+//! 0x6c), and every row of such a trade is kept under it; the partner's items come by another message
+//! ([`partner_note`]); the last question ([`ShopWindow::final_check`]) lists both sides.
+//!
 //! The prices are the client's own (no message carries them), Gamecode's `VendingMachine_t`: a stock item costs its value
 //! (stat 74 at its quality, [`value_at`]) times the shop's stat 427 / 100, less a Computer Literacy discount ([`buy_price`],
 //! FUN_10099e9b); your items fetch their value times the shop's stat 426 / 100, plus a Computer Literacy bonus
@@ -78,6 +83,11 @@ pub struct Row {
     pub price: i64,
     /// The item's rarity (stat 688): its row's colour in a list.
     pub rarity: u8,
+    /// The item's low and high templates (nothing where the row was made without them): its page's.
+    pub low: u32,
+    pub high: u32,
+    /// A backpack: what is in it goes with it, and a partner's does not show what that is.
+    pub bag: bool,
 }
 
 /// What changed in the trade (the server's echoes).
@@ -95,8 +105,11 @@ pub enum Change {
     PlayerOpen { partner: u32, name: String },
     /// The partner's credits (action 7 addressed as them).
     PartnerCredits(i64),
-    /// Your side confirmed (action 3 naming you), or the partner's confirmed or accepted (3 or 1 naming them).
+    /// The partner has accepted (action 1 naming you when they are first; 1 or 3 naming them after the final
+    /// question); `ours` is the window's own, set as its Accept goes out, which the server does not answer.
     Confirmed { ours: bool },
+    /// Both sides have accepted (action 3 naming you, sent to both): the final question comes up.
+    BothAccepted,
     /// The trade was declined (action 2), or the shop was left: the window goes, whoever the trade was with.
     Declined,
 }
@@ -136,6 +149,9 @@ static TRADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 pub fn trading() -> bool {
     TRADING.load(std::sync::atomic::Ordering::Relaxed)
 }
+
+/// A test script's `traderemove@`: the last of one's own items in the trade is taken out by the next frame.
+pub static SCRIPT_REMOVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Told each frame by the window's owner.
 pub fn set_trading(open: bool) {
@@ -352,8 +368,123 @@ pub fn sold_row(db: &mao_formats::resource::ResourceDatabase, icon: &dyn Fn(u32)
     let template = lo.or(hi);
     let rarity = crate::gear::rarity(template.as_ref());
     let (name, icon) = template.map_or_else(|| (format!("Item #{:x}", entry.low_id), None), |t| (t.name.clone(), t.icon().and_then(icon)));
-    Row { item, name, icon, count, quality: entry.quality, price, rarity }
+    Row { item, name, icon, count, quality: entry.quality, price, rarity, low: entry.low_id, high: entry.high_id, bag: entry.container.0 == mao_net::inventory::BAG }
 }
+
+/// A side's trade inventory as Gamecode keeps it: an item put in takes the first free slot (FUN_1004af49 and, for a
+/// backpack, FUN_100474cf: FUN_1002a371(0)), one taken out frees its slot, and what is left when the trade ends goes
+/// out in the slots' order (Decline, FUN_10066be9; Complete, FUN_10066e17). The server names an item in a trade by
+/// this slot (the page 0x6c), so both sides' are kept: one's own to take an item out, the partner's to know which
+/// of theirs went.
+#[derive(Debug)]
+pub struct TradeSlots<T>(Vec<Option<T>>);
+
+impl<T> Default for TradeSlots<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T> TradeSlots<T> {
+    /// An item in: the slot it took.
+    pub fn put(&mut self, item: T) -> u32 {
+        let slot = self.0.iter().position(Option::is_none).unwrap_or(self.0.len());
+        if slot == self.0.len() {
+            self.0.push(None);
+        }
+        self.0[slot] = Some(item);
+        slot as u32
+    }
+
+    /// The item of a slot out, if it holds one.
+    pub fn take(&mut self, slot: u32) -> Option<T> {
+        self.0.get_mut(slot as usize).and_then(Option::take)
+    }
+
+    /// The first slot whose item answers `found`.
+    pub fn slot_where(&self, found: impl Fn(&T) -> bool) -> Option<u32> {
+        self.0.iter().position(|s| s.as_ref().is_some_and(&found)).map(|s| s as u32)
+    }
+
+    /// All that is in it, in the slots' order; it is empty after.
+    pub fn drain(&mut self) -> Vec<T> {
+        std::mem::take(&mut self.0).into_iter().flatten().collect()
+    }
+}
+
+/// A trade partner's item in their trade inventory: the item (low id, high id, quality), how many, and a backpack's
+/// container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TheirItem {
+    pub ids: (u32, u32, u32),
+    pub count: u32,
+    pub container: Option<u32>,
+}
+
+/// What a `TemplateAction` addressed to the client's character says of the partner's side of a trade with a player
+/// (the live trades of 2026-12-25).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartnerNote {
+    /// Action 0x55 at the page 0x68: the partner's item put in, from this place of their inventory.
+    In { ids: (u32, u32, u32), count: u32, place: u32 },
+    /// Action 0x56 at the page 0x6c: the partner's item of this trade slot taken out (`Trade` 6 naming the partner and
+    /// the slot comes with it).
+    Out { slot: u32 },
+}
+
+/// The partner's note of a `TemplateAction`: a byte, the item's low and high template, its quality, how many, the
+/// action, and an identity (the page and the place or slot).
+pub fn partner_note(data: &[u8]) -> Option<PartnerNote> {
+    let word = |at: usize| data.get(at..at + 4).map(|w| u32::from_be_bytes(w.try_into().unwrap()));
+    match (word(17)?, word(21)?) {
+        (0x55, 0x68) => Some(PartnerNote::In { ids: (word(1)?, word(5)?, word(9)?), count: word(13)?, place: word(25)? }),
+        (0x56, 0x6c) => Some(PartnerNote::Out { slot: word(25)? }),
+        _ => None,
+    }
+}
+
+/// A trade partner's item as their list shows it: the trade's four words for it, the item by its ids, how many, and
+/// whether it is a backpack.
+pub fn partner_row(db: &mao_formats::resource::ResourceDatabase, icon: &dyn Fn(u32) -> Option<Arc<Icon>>, item: [u32; 4], ids: (u32, u32, u32), count: u32, bag: bool) -> Row {
+    let s = slot(db, icon, ids, Rates { buy: 0, sell: 0, kind: 0 }, 0);
+    Row { item, name: s.name, icon: s.icon, count: count.max(1), quality: ids.2, price: 0, rarity: s.rarity, low: ids.0, high: ids.1, bag }
+}
+
+/// Credits written out for a trade's final question: the number with its thousands grouped and, from a thousand on,
+/// its size in words, "about" where the words leave digits out. A missing or an extra zero shows in the word.
+pub fn credits_words(credits: i64) -> String {
+    let grouped = crate::vitals::grouped(credits);
+    let (unit, word) = match credits {
+        1 => return "1 credit".into(),
+        n if n >= 1_000_000_000 => (1_000_000_000, "billion"),
+        n if n >= 1_000_000 => (1_000_000, "million"),
+        n if n >= 1_000 => (1_000, "thousand"),
+        _ => return format!("{grouped} credits"),
+    };
+    let (hundredths, exact) = (credits / (unit / 100), credits % (unit / 100) == 0);
+    let size = match hundredths % 100 {
+        0 => format!("{}", hundredths / 100),
+        part if part % 10 == 0 => format!("{}.{}", hundredths / 100, part / 10),
+        part => format!("{}.{part:02}", hundredths / 100),
+    };
+    format!("{grouped} credits ({}{size} {word})", if exact { "" } else { "about " })
+}
+
+/// An item of a trade in words: how many of it (when more than one), its name and its quality.
+pub fn item_line(row: &Row) -> String {
+    if row.count > 1 { format!("{} x {} (QL {})", row.count, row.name, row.quality) } else { format!("{} (QL {})", row.name, row.quality) }
+}
+
+/// What is said of a backpack in a trade with a player: the partner's does not show what it holds (the server names
+/// the backpack alone), one's own goes with all that is in it.
+pub fn bag_note(theirs: bool) -> &'static str {
+    if theirs { "A backpack: what is in it is not shown before the trade." } else { "A backpack: everything in it goes with it." }
+}
+
+/// How long the final Yes is held after the partner's side of a trade changed.
+pub const CHANGE_HOLD: std::time::Duration = std::time::Duration::from_secs(2);
+/// The colour of a trade's warnings (a side that gives nothing, an offer changed late, a backpack's line).
+const WARNING: egui::Color32 = egui::Color32::from_rgb(0xff, 0xc8, 0x40);
 
 /// The three docks' lists: the stock (`ShopInventoryDock`, FUN_100e07b9), the partner's items or those bought
 /// (`PartnerInventoryDock`, FUN_100e0942) and one's own or those sold (`OurInventoryDock`, FUN_100e0b00).
@@ -421,6 +552,12 @@ pub struct ShopWindow {
     pub partner_credits: i64,
     pub confirmed: (bool, bool),
     asking: bool,
+    /// When the partner's side last changed (an item in or out, their credits), whether that was their credits, and
+    /// whether a change came after this side had accepted: the final Yes is held [`CHANGE_HOLD`] after a change, and a
+    /// late one is flagged.
+    changed: Option<std::time::Instant>,
+    changed_credits: bool,
+    changed_late: bool,
     /// The view the window was built from (`ShopTrade`, `ShopBuy` or `PlayerTrade`).
     view: &'static str,
     /// The shop only sells: nothing of one's own goes in.
@@ -458,11 +595,27 @@ impl ShopWindow {
     /// The server's echo of an item put in or taken out, or the end of the trade.
     pub fn apply(&mut self, change: Change) {
         match change {
-            Change::Bought(row) => self.bought.push(row),
-            Change::Sold(row) => self.sold.push(row),
+            Change::Bought(row) => {
+                // (with a player the row is the partner's item, one to a place of theirs)
+                if self.partner.is_some() {
+                    self.bought.retain(|r| r.item != row.item);
+                    self.partner_changed(false);
+                }
+                self.bought.push(row);
+            }
+            Change::Sold(row) => {
+                if self.partner.is_some() {
+                    self.sold.retain(|r| r.item != row.item);
+                }
+                self.sold.push(row);
+            }
             Change::Removed(item) => {
+                let before = self.bought.len();
                 self.bought.retain(|r| r.item != item);
                 self.sold.retain(|r| r.item != item);
+                if self.partner.is_some() && self.bought.len() != before {
+                    self.partner_changed(false);
+                }
             }
             Change::Complete => {
                 self.bought.clear();
@@ -477,15 +630,23 @@ impl ShopWindow {
                 let (window, lists) = (self.window.take(), self.lists);
                 *self = ShopWindow { partner: Some(partner), name, open: true, window, lists, view: self.view, ..Default::default() };
             }
-            Change::PartnerCredits(credits) => self.partner_credits = credits,
+            Change::PartnerCredits(credits) => {
+                if credits != self.partner_credits {
+                    self.partner_changed(true);
+                }
+                self.partner_credits = credits;
+            }
             Change::Confirmed { ours } => {
                 if ours {
                     self.confirmed.0 = true;
                 } else {
                     self.confirmed.1 = true;
                 }
-                // (both sides done: FUN_100e0f5b's "TradeDoubleConfirmDlg")
-                self.asking = self.confirmed.0 && self.confirmed.1;
+            }
+            // (both sides done: FUN_100e0f5b's "TradeDoubleConfirmDlg")
+            Change::BothAccepted => {
+                self.confirmed = (true, true);
+                self.asking = self.partner.is_some();
             }
             Change::Declined => {
                 self.partner = None;
@@ -496,6 +657,96 @@ impl ShopWindow {
                 self.sold.clear();
             }
         }
+    }
+
+    /// The partner's side of a trade with a player changed.
+    fn partner_changed(&mut self, credits: bool) {
+        self.changed = Some(std::time::Instant::now());
+        self.changed_credits = credits;
+        if self.confirmed.0 || self.asking {
+            self.changed_late = true;
+        }
+    }
+
+    /// Whether the partner's side changed within [`CHANGE_HOLD`] before `now`: the final Yes waits.
+    fn held(&self, now: std::time::Instant) -> bool {
+        self.changed.is_some_and(|at| now.saturating_duration_since(at) < CHANGE_HOLD)
+    }
+
+    /// For a picture: the partner's last change is long ago.
+    pub fn settle(&mut self) {
+        self.changed = None;
+    }
+
+    /// The final question of a trade with a player, the original's "Are you sure you want to complete this trade?"
+    /// (FUN_100e0f5b) with what this client adds under it: both sides written out, each item with its picture, how
+    /// many and its quality (its name a link to its page), the credits in digits and in words, "Nothing" for a side
+    /// that gives nothing, a backpack's line, and a line when the partner's side changed after one's own accept. Yes
+    /// cannot be pressed for [`CHANGE_HOLD`] after the partner's side changed. Answers as [`crate::chrome::dialog`].
+    fn final_check(&mut self, ctx: &egui::Context, gear: &mut GearWindow, palette: &Palette) -> Option<Option<usize>> {
+        const WIDTH: f32 = 300.0;
+        const ICON: f32 = 24.0;
+        let held = self.held(std::time::Instant::now());
+        if held {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let font = crate::gui::font::FontId::NORMAL;
+        let text = crate::chrome::rgb(palette.text);
+        let labels = crate::chrome::yes_no();
+        let buttons = [(labels[0].as_str(), !held), (labels[1].as_str(), true)];
+        let sides = [("You give:", &self.sold, self.credits_sent, false), ("You get:", &self.bought, self.partner_credits, true)];
+        let late = self.changed_late.then(|| format!("{} changed the offer after you accepted. Check it again.", self.name));
+        let mut page = None;
+        let answer = crate::chrome::dialog_body(ctx, palette, "TradeDoubleConfirmDlg", "Trade", WIDTH, false, &buttons, |ui| {
+            use crate::gui::controls::markup;
+            markup(ui, palette, "Are you sure you want to complete this trade?", font, text);
+            if let Some(late) = &late {
+                ui.add_space(6.0);
+                markup(ui, palette, late, font, WARNING);
+            }
+            for (heading, rows, credits, theirs) in sides {
+                ui.add_space(10.0);
+                markup(ui, palette, heading, font, text);
+                let indented = |ui: &mut egui::Ui, line: &str, colour: egui::Color32| {
+                    ui.add_space(3.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(10.0);
+                        ui.allocate_ui_with_layout(egui::vec2(WIDTH - 10.0, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| markup(ui, palette, line, font, colour));
+                    });
+                };
+                for row in rows.iter() {
+                    ui.add_space(3.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(10.0);
+                        let (rect, _) = ui.allocate_exact_size(egui::vec2(ICON, ICON), egui::Sense::hover());
+                        if let Some(icon) = &row.icon {
+                            ui.painter().image(gear.texture(ui.ctx(), icon), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                        }
+                        ui.add_space(6.0);
+                        ui.allocate_ui_with_layout(egui::vec2(WIDTH - 16.0 - ICON, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                            // (the item's name its page's link, where the row has the item's ids)
+                            let line = if row.low != 0 { format!("<a href=\"itemref://{}/{}/{}\">{}</a>", row.low, row.high, row.quality, item_line(row)) } else { item_line(row) };
+                            if let Some(link) = markup(ui, palette, &line, font, text) {
+                                page = Some(link);
+                            }
+                            if row.bag {
+                                markup(ui, palette, bag_note(theirs), font, WARNING);
+                            }
+                        });
+                    });
+                }
+                if credits > 0 {
+                    indented(ui, &credits_words(credits), text);
+                }
+                if rows.is_empty() && credits <= 0 {
+                    indented(ui, "Nothing", WARNING);
+                }
+            }
+        });
+        if page.is_some() {
+            self.info_url = page;
+        }
+        answer
     }
 
     /// The view of the trade's kind (FUN_100e1074).
@@ -560,7 +811,7 @@ impl ShopWindow {
         // ("Are you sure you want to complete this trade?": yes accepts, no aborts, FUN_100e0132)
         let mut answer = None;
         if self.asking {
-            match crate::chrome::dialog(ctx, palette, "TradeDoubleConfirmDlg", "Trade", "Are you sure you want to complete this trade?", &crate::chrome::yes_no().each_ref().map(String::as_str)) {
+            match self.final_check(ctx, gear, palette) {
                 Some(Some(k)) => answer = Some(k == 0),
                 // (closed, or Escape: `SlotSelected(-1)`, which FUN_100e0132 ignores; the trade stays open)
                 Some(None) => self.asking = false,
@@ -588,6 +839,7 @@ impl ShopWindow {
             Some(n) if n > 0 => (((n - 1) / 2) as i32, ((n - 1) % 2) as i32),
             _ => (1, 0),
         });
+        let held = self.held(std::time::Instant::now());
         let w = self.window.as_mut()?;
         let skin = crate::skin::skin(ctx);
         let root = w.root;
@@ -627,6 +879,13 @@ impl ShopWindow {
         let buy_only = self.buy_only && self.partner.is_none();
         let name = if self.name.is_empty() { format!("Booth {:x}", self.shop.1 & 0xffff) } else { self.name.clone() };
         let (partner_credits, confirmed) = (self.partner_credits, self.confirmed);
+        // (the partner's side just changed: its list, or its credits, flashes; changed after one's own accept, the
+        // status says so)
+        let flash = held.then_some(if self.changed_credits { "PartnerCashView" } else { DOCKS[1] });
+        let changed_late = self.changed_late;
+        if flash.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
         // (the partner's credits in their field, `PartnerCashView`, which the player does not type in: FUN_100e074d,
         // the number as `FormatNumeric` writes it)
         let partner_cash = crate::vitals::grouped(partner_credits);
@@ -661,8 +920,16 @@ impl ShopWindow {
                 // credits, and our own field is typed in)
                 if player {
                     if let Some(r) = rect_of(tree, "PartnerStatusDock") {
-                        let status = if confirmed.1 { "Partner accepted" } else { "Partner trading" };
-                        ui.painter().text(r.left_center() + egui::vec2(4.0, 0.0), egui::Align2::LEFT_CENTER, status, font.clone(), if confirmed.1 { green } else { text });
+                        let (status, colour) = match (changed_late, confirmed.1) {
+                            (true, _) => ("Offer changed", WARNING),
+                            (false, true) => ("Partner accepted", green),
+                            (false, false) => ("Partner trading", text),
+                        };
+                        ui.painter().text(r.left_center() + egui::vec2(4.0, 0.0), egui::Align2::LEFT_CENTER, status, font.clone(), colour);
+                    }
+                    if let Some(r) = flash.and_then(|name| rect_of(tree, name)) {
+                        let pulse = (ui.input(|i| i.time) * 10.0).sin().abs() as f32;
+                        ui.painter().rect_stroke(r, 2.0, egui::Stroke::new(2.0, WARNING.gamma_multiply(0.35 + 0.65 * pulse)), egui::StrokeKind::Inside);
                     }
                 }
                 for (field, rows) in [("PartnerCashView", bought), ("OurCashView", sold)] {
@@ -695,8 +962,14 @@ impl ShopWindow {
                 if dragged != u32::MAX && !buy_only && dropped {
                     command = Some(ShopCommand::Sell(dragged));
                 }
-                // (a stock row's description as its tip)
-                if let Some(tip) = hovered.filter(|h| h.0 == 0).and_then(|(_, i)| stock.get(i)).map(|s| s.description.replace("\r\n", "\n")).filter(|t| !t.is_empty()) {
+                // (a stock row's description as its tip; with a player, this client's own: what the item is, how many,
+                // its quality, and a backpack's line)
+                let tip = match hovered {
+                    Some((0, i)) => stock.get(i).map(|s| s.description.replace("\r\n", "\n")).filter(|t| !t.is_empty()),
+                    Some((k, i)) if player => [bought, sold][k - 1].get(i).map(|r| if r.bag { format!("{}\n{}", item_line(r), bag_note(k == 1)) } else { item_line(r) }),
+                    _ => None,
+                };
+                if let Some(tip) = tip {
                     response.on_hover_text(tip);
                 }
             });
@@ -718,12 +991,16 @@ impl ShopWindow {
         // shows the item's page. The original's pages are `shopitemid://type/instance` for a stock row, which adds
         // the shop's price (FUN_10031fda), and `itemid://type/instance` for the others: here the client's own
         // `shopitemid://low/high/quality/price` for a stock row and the item's own page for the other two.)
-        let page_of = |item: [u32; 4]| match item[2] {
-            0x6f => stock.get(item[3] as usize).map(|s| format!("itemref://{}/{}/{}", s.low, s.high, s.quality)),
-            _ => items.iter().find(|g| g.slot == item[3]).map(|g| format!("itemref://{}/{}/{}", g.item_id, g.high_id, g.quality)),
+        // (a row that has its item's ids names its page itself: a partner's place is not one of one's own)
+        let page_of = |row: &Row| match row.item[2] {
+            _ if row.low != 0 => Some(format!("itemref://{}/{}/{}", row.low, row.high, row.quality)),
+            0x6f => stock.get(row.item[3] as usize).map(|s| format!("itemref://{}/{}/{}", s.low, s.high, s.quality)),
+            _ => items.iter().find(|g| g.slot == row.item[3]).map(|g| format!("itemref://{}/{}/{}", g.item_id, g.high_id, g.quality)),
         };
         match right_act {
             Some((0, i)) if i < stock.len() => command = Some(ShopCommand::Buy(i)),
+            // (a partner's item is theirs to take out: the original asks the server all the same, FUN_100dffa3)
+            Some((1, _)) if player => {}
             Some((1, i)) => command = bought.get(i).map(|r| ShopCommand::Remove(r.item)).or(command),
             Some((2, i)) => command = sold.get(i).map(|r| ShopCommand::Remove(r.item)).or(command),
             _ => {}
@@ -735,12 +1012,12 @@ impl ShopWindow {
                 }
             }
             Some((1, i)) => {
-                if let Some(url) = bought.get(i).and_then(|r| page_of(r.item)) {
+                if let Some(url) = bought.get(i).and_then(page_of) {
                     *info_url = Some(url);
                 }
             }
             Some((2, i)) => {
-                if let Some(url) = sold.get(i).and_then(|r| page_of(r.item)) {
+                if let Some(url) = sold.get(i).and_then(page_of) {
                     *info_url = Some(url);
                 }
             }
@@ -824,6 +1101,15 @@ impl ShopWindow {
             self.partner = None;
             self.cash_due = None;
             command = Some(ShopCommand::Close);
+        }
+        if SCRIPT_REMOVE.swap(false, std::sync::atomic::Ordering::Relaxed)
+            && let Some(row) = self.sold.last()
+        {
+            command = Some(ShopCommand::Remove(row.item));
+        }
+        // (one's own accept: the server answers it only when the partner has accepted too)
+        if player && command == Some(ShopCommand::Confirm) {
+            self.confirmed.0 = true;
         }
         command
     }
@@ -913,8 +1199,9 @@ mod tests {
         assert_eq!(rarity(0x7fff_fff0), 0);
     }
 
-    /// The 2026-10-31 15:05 capture's trade with a player: opened, our side confirmed, the partner accepted (the "Are you sure"
-    /// dialog), complete (the window closes).
+    /// The 2026-10-31 15:05 capture's trade with a player: opened, our side accepted first (which the server does not
+    /// answer), then both sides' accept (3 naming us: the "Are you sure" dialog), the partner's Yes (1 naming them),
+    /// complete (the window closes).
     #[test]
     fn a_player_trade_runs_as_captured() {
         let mut w = ShopWindow::default();
@@ -923,10 +1210,135 @@ mod tests {
         w.apply(Change::PartnerCredits(500));
         w.apply(Change::Confirmed { ours: true });
         assert!(!w.asking);
-        w.apply(Change::Confirmed { ours: false });
+        w.apply(Change::BothAccepted);
         assert!(w.asking && w.partner_credits == 500);
+        w.apply(Change::Confirmed { ours: false });
+        assert!(w.asking);
         w.apply(Change::Complete);
         assert!(!w.open && w.partner.is_none() && !w.asking);
+    }
+
+    /// The live trades of 2026-12-25, the partner accepting first: 1 naming us shows them as accepted and asks
+    /// nothing; our own accept then brings 3 naming us, and the question. Until then the question never came this way.
+    #[test]
+    fn the_final_question_comes_when_the_partner_accepts_first() {
+        let mut w = ShopWindow::default();
+        w.apply(Change::PlayerOpen { partner: 0x7b1a0021, name: "Partner".into() });
+        w.apply(Change::Confirmed { ours: false });
+        assert!(w.confirmed == (false, true) && !w.asking);
+        w.apply(Change::BothAccepted);
+        assert!(w.confirmed == (true, true) && w.asking);
+        // (declined: all of it gone)
+        w.apply(Change::Declined);
+        assert!(!w.open && !w.asking);
+        // (at a shop the message asks nothing)
+        let mut shop = ShopWindow::default();
+        shop.apply(Change::BothAccepted);
+        assert!(!shop.asking);
+    }
+
+    /// A partner's item as the live trades told it: the `TemplateAction` with action 0x55 names the item, how many and
+    /// the partner's place; the same message with another action (an item put on, 6) is no trade's.
+    #[test]
+    fn a_partners_item_is_read_from_its_message() {
+        let hex = |s: &str| (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        // (Robot Junk at the one character's place 0x48, and 235 Cluster Bullets at the other's 0x4a)
+        assert_eq!(partner_note(&hex("000000a67c0000a67c00000001000000010000005500000068000000480000000000000000")), Some(PartnerNote::In { ids: (0xa67c, 0xa67c, 1), count: 1, place: 0x48 }));
+        assert_eq!(partner_note(&hex("0000026ce700026ce80000000a000000eb00000055000000680000004a0000000000000000")), Some(PartnerNote::In { ids: (0x26ce7, 0x26ce8, 10), count: 235, place: 0x4a }));
+        // (the Robot Junk taken out again by its trade slot, 0: action 0x56 at the page 0x6c)
+        assert_eq!(partner_note(&hex("000000a67c0000a67c0000000100000001000000560000006c000000000000000000000000")), Some(PartnerNote::Out { slot: 0 }));
+        assert_eq!(partner_note(&hex("000001ca4a0001775800000022000000010000000600000065000000010000000000000000")), None);
+        assert_eq!(partner_note(&[0; 12]), None);
+    }
+
+    /// A trade inventory's slots: the first free one is taken, a freed one is taken again before a new one, and what is
+    /// left goes out in the slots' order.
+    #[test]
+    fn a_trade_inventory_fills_its_first_free_slot() {
+        let mut slots = TradeSlots::default();
+        assert_eq!((slots.put("a"), slots.put("b"), slots.put("c")), (0, 1, 2));
+        assert_eq!((slots.take(1), slots.take(1), slots.take(9)), (Some("b"), None, None));
+        assert_eq!(slots.slot_where(|i| *i == "c"), Some(2));
+        assert_eq!((slots.put("d"), slots.put("e")), (1, 3));
+        assert_eq!(slots.take(0), Some("a"));
+        assert_eq!(slots.drain(), vec!["d", "c", "e"]);
+        assert_eq!((slots.drain().len(), slots.put("f")), (0, 0));
+    }
+
+    /// Each side's rows are kept under that side's identity and the item's slot in its trade inventory: taking the
+    /// partner's out leaves one's own item of the same slot number in, and a slot told twice shows once.
+    #[test]
+    fn a_trades_rows_go_by_their_side_and_slot() {
+        let (own, partner) = (0x7b1e546c, 0x7b1a0021);
+        let row = |item: [u32; 4], name: &str, bag: bool| Row { item, name: name.into(), icon: None, count: 1, quality: 1, price: 0, rarity: 0, low: 1, high: 1, bag };
+        let mut w = ShopWindow::default();
+        w.apply(Change::PlayerOpen { partner, name: "Partner".into() });
+        w.apply(Change::Sold(row([0xc350, own, 0x6c, 0], "Robot Junk", false)));
+        w.apply(Change::Bought(row([0xc350, partner, 0x6c, 0], "Screwdriver", false)));
+        w.apply(Change::Bought(row([0xc350, partner, 0x6c, 0], "Screwdriver", false)));
+        w.apply(Change::Bought(row([0xc350, partner, 0x6c, 1], "Colonist Survival Pack", true)));
+        assert_eq!((w.sold.len(), w.bought.len()), (1, 2));
+        w.apply(Change::Removed([0xc350, partner, 0x6c, 0]));
+        assert_eq!((w.sold.len(), w.bought.len()), (1, 1));
+        assert!(w.bought[0].bag);
+        w.apply(Change::Removed([0xc350, partner, 0x6c, 1]));
+        w.apply(Change::Removed([0xc350, own, 0x6c, 0]));
+        assert!(w.sold.is_empty() && w.bought.is_empty());
+    }
+
+    /// The final Yes waits two seconds after the partner's side changed, whatever changed (an item in, an item out,
+    /// their credits; one's own side does not count), and a change after one's own accept is flagged for the box.
+    #[test]
+    fn a_change_of_the_partners_side_holds_the_final_yes() {
+        let partner = 0x57d8;
+        let row = |item: [u32; 4]| Row { item, name: "Item".into(), icon: None, count: 1, quality: 1, price: 0, rarity: 0, low: 1, high: 1, bag: false };
+        let mut w = ShopWindow::default();
+        w.apply(Change::PlayerOpen { partner, name: "Partner".into() });
+        let now = std::time::Instant::now();
+        assert!(!w.held(now));
+        // (one's own item, the partner's credits told as they were, a row that was not there: no change of theirs)
+        w.apply(Change::Sold(row([0xc350, 1, 0x6c, 0])));
+        w.apply(Change::PartnerCredits(0));
+        w.apply(Change::Removed([0xc350, partner, 0x6c, 1]));
+        assert!(!w.held(std::time::Instant::now()));
+        w.apply(Change::Bought(row([0xc350, partner, 0x6c, 1])));
+        let at = w.changed.unwrap();
+        assert!(w.held(at) && w.held(at + CHANGE_HOLD - std::time::Duration::from_millis(1)) && !w.held(at + CHANGE_HOLD));
+        assert!(!w.changed_late && !w.changed_credits);
+        // (after one's own accept: flagged, and the credits' change marks their field)
+        w.settle();
+        w.apply(Change::Confirmed { ours: true });
+        w.apply(Change::PartnerCredits(25_000));
+        assert!(w.changed_late && w.changed_credits && w.held(std::time::Instant::now()));
+        // (and with the question up: an item taken out)
+        let mut asked = ShopWindow::default();
+        asked.apply(Change::PlayerOpen { partner, name: "Partner".into() });
+        asked.apply(Change::Bought(row([0xc350, partner, 0x6c, 1])));
+        asked.settle();
+        asked.apply(Change::BothAccepted);
+        assert!(!asked.changed_late && !asked.held(std::time::Instant::now()));
+        asked.apply(Change::Removed([0xc350, partner, 0x6c, 1]));
+        assert!(asked.changed_late && asked.held(std::time::Instant::now()));
+    }
+
+    /// Credits in words: the size from a thousand on, two places at most, "about" where digits are left out.
+    #[test]
+    fn credits_are_written_out() {
+        assert_eq!(credits_words(2_500_000), "2,500,000 credits (2.5 million)");
+        assert_eq!(credits_words(250_000), "250,000 credits (250 thousand)");
+        assert_eq!(credits_words(25_000_000), "25,000,000 credits (25 million)");
+        assert_eq!(credits_words(549_977_999), "549,977,999 credits (about 549.97 million)");
+        assert_eq!(credits_words(1_050_000_000), "1,050,000,000 credits (1.05 billion)");
+        assert_eq!(credits_words(1_999), "1,999 credits (about 1.99 thousand)");
+        assert_eq!((credits_words(950), credits_words(1), credits_words(0)), ("950 credits".to_string(), "1 credit".to_string(), "0 credits".to_string()));
+    }
+
+    /// An item's line: how many only when more than one; a backpack's note by whose it is.
+    #[test]
+    fn a_trades_item_reads_as_a_line() {
+        let row = |count: u32| Row { item: [0; 4], name: "Cluster Bullets".into(), icon: None, count, quality: 10, price: 0, rarity: 0, low: 1, high: 1, bag: false };
+        assert_eq!((item_line(&row(235)), item_line(&row(1))), ("235 x Cluster Bullets (QL 10)".to_string(), "Cluster Bullets (QL 10)".to_string()));
+        assert!(bag_note(true).contains("not shown") && bag_note(false).contains("goes with it"));
     }
 
     /// A shop stays open after a purchase (the server opens it anew) and closes with its trade's Decline, as when the
@@ -936,7 +1348,7 @@ mod tests {
         let shop = || ShopState { shop: (0xc75b, 0x1333b714), name: "Basic".into(), stock: Vec::new(), buy_only: false };
         let mut w = ShopWindow::default();
         w.set(shop());
-        w.apply(Change::Bought(Row { item: [0xc75b, 0x1333b714, 0x6f, 1], name: "Backpack".into(), icon: None, count: 1, quality: 1, price: 1, rarity: 0 }));
+        w.apply(Change::Bought(Row { item: [0xc75b, 0x1333b714, 0x6f, 1], name: "Backpack".into(), icon: None, count: 1, quality: 1, price: 1, rarity: 0, low: 0, high: 0, bag: false }));
         w.apply(Change::Complete);
         assert!(w.open && w.bought.is_empty());
         w.apply(Change::Declined);
