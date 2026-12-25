@@ -3879,6 +3879,13 @@ impl World {
         true
     }
 
+    /// Whether the item at `place` of the own backpack of `handle` may be asked into the own backpack `into`: the item
+    /// is there, and `into` is another backpack whose list is here (`N3Msg_ContainerAddItem`, Gamecode 0x10028433, does
+    /// nothing for a container whose list it has not got). Whether the backpack has room is the server's to say.
+    fn may_cross(&self, handle: u32, place: u32, into: (u32, u32)) -> bool {
+        self.bags.iter().any(|(key, bag)| bag.handle == handle && *key != into && bag.entries.iter().any(|e| e.slot == place)) && self.bags.contains_key(&into)
+    }
+
     /// Why a special attack, Reload or Search is not carried out, as the original refuses it before anything is sent:
     /// `Some(Some(line))` with the game's line, `Some(None)` silently, `None` when it may go.
     /// `N3Msg_PerformSpecialAction` (FUN_100427d6, FUN_10042fc9): an action that is not in the character's list says
@@ -9509,6 +9516,33 @@ mod door_tests {
         w.add(&Message { kind: CONTAINER_ADD_ITEM, identity: (0xc350, own), data: hex("000000006b007000000000c3507b1a00210000006f") }.frame(1));
         assert_eq!(w.worn.last().map(|e| (e.slot, e.low_id)), Some((inventory::BACKPACK_FIRST + 2, 400)));
         assert_eq!(w.arrivals, [inventory::BACKPACK_FIRST + 2]);
+    }
+
+    /// An item of one own backpack let go on another: the server's `ContainerAddItem` names the item by its bag's
+    /// handle and place and the other bag as the target, and the item goes from the one's list into the other's first
+    /// free place; the inventory is left as it was. Asked only for an item that is in the bag of that handle, and of
+    /// another backpack whose list is here.
+    #[test]
+    fn an_item_goes_from_one_own_backpack_into_another() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let own = 0x7b1a0021;
+        let (bag, other) = ((crate::loot::BAG, 0x4d), (crate::loot::BAG, 0x4e));
+        let entry = |slot: u32, container: (u32, u32), low_id: u32| inventory::Entry { slot, flags: 0, count: 1, container, low_id, high_id: low_id, quality: 1, extra: 0 };
+        let mut w = World { own, ..World::default() };
+        w.worn.push(entry(inventory::BACKPACK_FIRST, bag, 100));
+        w.worn.push(entry(inventory::BACKPACK_FIRST + 1, other, 101));
+        w.bags.insert(bag, Loot { identity: bag, handle: 0x71, entries: vec![entry(0, (0, 0), 300), entry(1, (0, 0), 301)] });
+        w.bags.insert(other, Loot { identity: other, handle: 0x72, entries: vec![entry(0, (0, 0), 400), entry(2, (0, 0), 402)] });
+        assert!(w.may_cross(0x71, 1, other));
+        assert!(!w.may_cross(0x71, 5, other), "no item at that place");
+        assert!(!w.may_cross(0x71, 1, bag), "its own bag");
+        assert!(!w.may_cross(0x71, 1, (crate::loot::BAG, 0x4f)), "a bag whose list is not here");
+        assert!(!w.may_cross(0x73, 1, other), "no bag of that handle");
+        // (`(0x6b, 0x71 << 16 | 1)` into the bag `(0xc749, 0x4e)`)
+        w.add(&Message { kind: CONTAINER_ADD_ITEM, identity: (0xc350, own), data: hex("000000006b007100010000c7490000004e00000000") }.frame(1));
+        assert_eq!(w.bags[&bag].entries.iter().map(|e| (e.slot, e.low_id)).collect::<Vec<_>>(), [(0, 300)]);
+        assert_eq!(w.bags[&other].entries.iter().map(|e| (e.slot, e.low_id)).collect::<Vec<_>>(), [(0, 400), (2, 402), (1, 301)]);
+        assert!(w.worn.len() == 2 && w.bags_changed && w.arrivals.is_empty());
     }
 
     /// The raid's answers for one's own character are said in the chat: the raid made (type 0) and the lock list

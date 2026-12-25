@@ -121,6 +121,9 @@ pub struct Input {
     pub take: (u8, u32, u32),
     /// An inventory item to put in the open container: a counter that steps with each, the container's identity and the item's place.
     pub put: (u8, u32, u32, u32),
+    /// An item of one own backpack to put into another: a counter that steps with each, the handle of the backpack it
+    /// is in, its place there and the other backpack's identity.
+    pub across: (u8, u32, u32, u32, u32),
 }
 
 /// The sheets of the lightning's bolt and flashes (`newsun_frame01.png`, `dustcloud.png`).

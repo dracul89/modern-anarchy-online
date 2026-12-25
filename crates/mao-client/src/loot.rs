@@ -193,6 +193,9 @@ pub enum Take {
     One { handle: u32, place: u32 },
     /// An inventory item (its place) dropped on the window: put it in the container.
     Put { identity: (u32, u32), from: u32 },
+    /// An item of another of one's own backpacks (the container of `handle`, the item's `place` in it) let go on the
+    /// window of the backpack `into`: put it in (`N3Msg_ContainerAddItem(into, (0x6b, handle << 16 | place))`).
+    Across { handle: u32, place: u32, into: (u32, u32) },
     /// Two stacks of one's own backpack made one (`N3Msg_JoinItems(onto, held)`): their places in it.
     Join { handle: u32, onto: u32, held: u32 },
     /// `count` taken off the stack at `place` of one's own backpack as a stack of its own (`N3Msg_SplitItem`).
@@ -203,6 +206,16 @@ pub enum Take {
     /// The item at `place` of one's own backpack used where it is (a right click, FUN_100cae1b's `N3Msg_UseItem`): the
     /// use message with its own identity, `(0x6b, handle << 16 | place)`.
     Use { handle: u32, place: u32 },
+}
+
+impl Take {
+    /// Whether this request of a frame stands when another window asks for `later` in the same frame. A backpack's
+    /// item let go on another backpack that lies over the inventory's window is asked for twice: by the backpack it is
+    /// let go on (`Across`), which is the window under the pointer, and by the one it came from, which looks only at
+    /// the inventory window's rectangle (`One`, into the inventory). The window under the pointer has it.
+    pub fn stands_over(&self, later: &Take) -> bool {
+        matches!(self, Take::Across { .. }) && !matches!(later, Take::Across { .. })
+    }
 }
 
 /// What a plain right click (nothing in hand) on an item of a container does (GUI.dll FUN_100cae1b, the list's click
@@ -461,6 +474,31 @@ static BANK_ITEM_HELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 /// Whether a bank item was in hand at `frame`: the bank's window had it taken up this frame or the last ([`BANK_ITEM_HELD`]).
 fn bank_item_in_hand(held: u64, frame: u64) -> bool {
     held != 0 && held >= frame
+}
+
+/// A container's item in hand: whose it is, the container's handle and the item's place in it, how many of a split,
+/// and the last frame the hold is good for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Held {
+    from: (u32, u32),
+    handle: u32,
+    place: u32,
+    split: u32,
+    until: u64,
+}
+
+/// The container's item in hand, written by the window that has it every frame it is held, for that frame and the
+/// next (as [`BANK_ITEM_HELD`]: the window it is let go on may be drawn before or after the one it came from).
+static CONTAINER_ITEM_HELD: Mutex<Option<Held>> = Mutex::new(None);
+
+/// A container's item in hand let go by the left button on the window of the container `onto`: the handle and place
+/// to put into it, when that is a move from one own backpack into another (`own_bag`: `onto` is one). GUI.dll
+/// FUN_100cc855's "another container, no split count" branch on a container's view: `N3Msg_ContainerAddItem(this
+/// container, item)`. Not a split (that branch cancels the drag), not a bank item (refused with its own line), not
+/// on the window it came from (its own cells' matter).
+fn let_go_across(held: Option<Held>, frame: u64, onto: (u32, u32), own_bag: bool) -> Option<(u32, u32)> {
+    let held = held.filter(|h| h.until >= frame && h.split == 0 && h.from.0 != BANK && h.from != onto)?;
+    own_bag.then_some((held.handle, held.place))
 }
 
 /// Whether an item of an open container window is in hand (set after the windows are drawn, [`set_item_in_hand`]).
@@ -966,6 +1004,7 @@ impl LootWindow {
             if view.identity.0 == BANK {
                 BANK_ITEM_HELD.store(ctx.cumulative_frame_nr() + 1, std::sync::atomic::Ordering::Relaxed);
             }
+            *CONTAINER_ITEM_HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(Held { from: view.identity, handle: view.handle, place, split: self.split, until: ctx.cumulative_frame_nr() + 1 });
             let pointer = ctx.input(|i| i.pointer.hover_pos());
             if let (Some(at), Some(icon)) = (pointer, view.items.iter().find(|i| i.slot == place).and_then(|i| i.icon.as_ref()).and_then(|icon| self.textures.get(&icon.id))) {
                 ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragged-loot"))).image(icon.id(), egui::Rect::from_center_size(at, egui::vec2(40.0, 40.0)), egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), egui::Color32::from_white_alpha(200));
@@ -1065,6 +1104,24 @@ impl LootWindow {
             && shown.as_ref().is_some_and(|s| s.response.contains_pointer())
         {
             self.feedback.push("ItemsDraggedFromBankCanOnlyBeDroppedToBank");
+        }
+        // (an item of another of one's own backpacks let go on this one goes in: FUN_100cc855's "another container"
+        // branch, `N3Msg_ContainerAddItem(this container, item)`, the item named by its container, `(0x6b, handle << 16
+        // | place)` (Gamecode 0x10028433 takes the place from such an identity's low word). The cell it is let go on is
+        // where it will stand, as for an inventory item. Until 2026-12-24 nothing was sent: a bag's item left only by
+        // way of the inventory, and with the inventory full not at all, the user's report.)
+        let held = *CONTAINER_ITEM_HELD.lock().unwrap_or_else(|e| e.into_inner());
+        if ctx.input(|i| i.pointer.button_released(egui::PointerButton::Primary))
+            && shown.as_ref().is_some_and(|s| s.response.contains_pointer())
+            && let Some((handle, place)) = let_go_across(held, ctx.cumulative_frame_nr(), view.identity, view.own && view.identity.0 == BAG)
+        {
+            take = Some(Take::Across { handle, place, into: view.identity });
+            if let Some(cell) = hovered_cell.filter(|c| crate::places::at(&cells, *c).is_none()) {
+                self.awaited_cell = Some((cell, std::time::Instant::now()));
+            }
+            if crate::gear::traced() {
+                eprintln!("items: place {place} of the container of handle {handle:#x} let go on the backpack {:?}: put into it", view.identity);
+            }
         }
         // An inventory item dropped on the window goes in (not into a corpse).
         if let Some(shown) = shown {
@@ -1327,6 +1384,28 @@ mod tests {
         assert!(bank_item_in_hand(11, 11));
         assert!(!bank_item_in_hand(11, 12));
         assert!(!bank_item_in_hand(0, 0));
+    }
+
+    /// An item of one own backpack let go on another's window is put into it; not a split, not a bank item, not on
+    /// its own window, not on a container that is no backpack of one's own, and not once the hold is over.
+    #[test]
+    fn a_bags_item_let_go_on_another_bag() {
+        let held = |from: (u32, u32), split: u32| Some(Held { from, handle: 0x71, place: 4, split, until: 11 });
+        let (bag, other) = ((BAG, 0x4d), (BAG, 0x4e));
+        assert_eq!(let_go_across(held(bag, 0), 10, other, true), Some((0x71, 4)));
+        assert_eq!(let_go_across(held(bag, 0), 11, other, true), Some((0x71, 4)));
+        assert_eq!(let_go_across(held(bag, 0), 12, other, true), None);
+        assert_eq!(let_go_across(held(bag, 0), 10, bag, true), None);
+        assert_eq!(let_go_across(held(bag, 2), 10, other, true), None);
+        assert_eq!(let_go_across(held((BANK, 1), 0), 10, other, true), None);
+        assert_eq!(let_go_across(held(bag, 0), 10, (CORPSE, 5), false), None);
+        assert_eq!(let_go_across(None, 10, other, true), None);
+        // (let go on a backpack lying over the inventory's window: the backpack's request stands, whichever window
+        // was drawn first)
+        let (across, one) = (Take::Across { handle: 0x71, place: 4, into: other }, Take::One { handle: 0x71, place: 4 });
+        assert!(across.stands_over(&one));
+        assert!(!one.stands_over(&across));
+        assert!(!one.stands_over(&one));
     }
 
     /// FUN_1004141b with FUN_100ce55d's flag 0x400: a right click takes from a chest or the bank, not from a corpse.

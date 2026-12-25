@@ -2420,3 +2420,11 @@ Needs two monitors or more side by side.
 - [ ] **2** The framed window dragged out by its edge over two monitors: it stays that large, and it is not cut back to one monitor at the next size change
 - [ ] **3** A span wider than the graphics card draws (over 16384 on most cards): the game covers one monitor and the chat has the line that says why
 - [ ] **3** Close the game while spanned and start it in the window mode: the framed window opens where it last was as a framed window, not at the span's corner
+
+## An item from one backpack into another (2026-12-24)
+
+- [ ] **1** Two backpacks open: take an item up in the one and let it go on an empty cell of the other: it leaves the one and stands on that cell of the other
+- [ ] **1** The same with the inventory full
+- [ ] **2** The other backpack's window lying over the inventory's window: the item goes into the backpack, not the inventory
+- [ ] **2** Into a backpack that is full: the item stays where it was (and what the server says)
+- [ ] **3** A split in hand (Ctrl+click) let go on another backpack: nothing happens, the stack is whole
