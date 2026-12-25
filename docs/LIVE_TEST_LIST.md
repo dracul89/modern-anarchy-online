@@ -2428,3 +2428,15 @@ Needs two monitors or more side by side.
 - [ ] **2** The other backpack's window lying over the inventory's window: the item goes into the backpack, not the inventory
 - [ ] **2** Into a backpack that is full: the item stays where it was (and what the server says)
 - [ ] **3** A split in hand (Ctrl+click) let go on another backpack: nothing happens, the stack is whole
+
+## The warning before a nano program ends (2026-12-25)
+
+- [ ] **1** A long buff (five minutes or more) running down: "<name> runs out in 60 seconds." comes once on the screen and in the chat, and "<name> has run out." when it ends
+- [ ] **1** Several buffs cast one after the other: one line "Running out soon: A (1:00), B (1:12), ..." for those within half a minute, not one line each
+- [ ] **2** Cast the buff again after its warning: the warning comes again a minute before the new end
+- [ ] **2** Take a buff off in the NCU window, or cast a stronger one of its line over it: no line
+- [ ] **2** Die with buffs running: no lines
+- [ ] **2** Zone with buffs running: no lines; log in with a buff under a minute: no warning, its end is told
+- [ ] **2** A short program (a proc, a heal over time): no lines
+- [ ] **2** F10, Behaviour: "Warn before a nano program on you ends" unticked: no lines; "Warning time" at 120 s: the warning comes at two minutes
+- [ ] **3** The setting is still there after a restart (`buff_warning`, `buff_warning_seconds` under `[interface]` in mao.ini)

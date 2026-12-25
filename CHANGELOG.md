@@ -12,6 +12,13 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
   on the cell where it should stand: it no longer has to pass through the inventory, which it could not with the
   inventory full.
 
+### Nano programs
+
+- A line on the screen and in the chat warns you a minute before one of the long nano programs on you ends, and
+  another tells you when it has run out. Programs that end close together share one line. It covers every friendly
+  program of five minutes or longer, with nothing to set up.
+- The warning can be turned off, and its time changed, in the options (F10) on the Behaviour page.
+
 ## 0.1.34 (2026-12-24)
 
 A Display page in the settings with a picture of your monitors to click the ones to play on, and the game across

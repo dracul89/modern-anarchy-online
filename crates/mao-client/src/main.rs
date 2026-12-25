@@ -30,6 +30,7 @@ macro_rules! profile {
 
 mod actions;
 mod breath;
+mod buffwatch;
 mod lamps;
 mod afk;
 mod allbags;

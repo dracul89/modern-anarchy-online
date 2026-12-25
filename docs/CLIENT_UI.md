@@ -11532,3 +11532,30 @@ backpack is told by the server is not known; nothing is checked here. Into the b
 the original's branch also sends) is not done.
 
 Tests: `loot::tests::a_bags_item_let_go_on_another_bag`, `an_item_goes_from_one_own_backpack_into_another`.
+
+## The warning before a nano program ends (2026-12-25)
+
+This client's own; the original has nothing like it. First built as a window (the "buff watch", with the watched
+programs' times and the team's missing ones); the user found it too close to the NCU window and asked for the
+notification alone, so the window, its menu entry, `/buffs` and the team's part were taken out again.
+
+`buffwatch.rs`, run every frame from `ui.rs` over what runs on the character (`hud.nanos`):
+
+- **Which programs**: the friendly ones (flags without 0x8000) that last five minutes or longer whole and that the NCU
+  window shows (not the hidden ones). Nothing is picked.
+- **The warning** (`buffwatch::Tracker`): when a program that was seen above the warning's time comes under it, once
+  until it is cast again. Programs that come under the time within half a minute of each other are told in one line
+  ("Running out soon: A (1:00), B (1:12)", four names and a count of the rest), so a round of buffs is a few lines.
+- **The end**: "<name> has run out." when a program goes with ten seconds or less left. One that goes with more left
+  (taken off, replaced by a stronger one of its line, lost at death) says nothing. A zoning keeps the character's own
+  running programs, so it tells nothing; another character starts the tracker afresh.
+- The lines go to the notification strip (`notifications::add`) and to the chat as system lines.
+- **The setting**: `Settings::buff_warning` (on) and `buff_warning_seconds` (60, 10 to 180), `[interface]` in mao.ini,
+  `/option buff_warning off`; its rows are at the top of the options' Behaviour page (`gui::options::BEHAVIOUR`, the page with Auto-AFK),
+  and the search bar finds it.
+
+Not done: a sound with the warning (the game's interface sounds are numbered files; which one fits is for an ear).
+
+Not tried in a game: it reads the same times the NCU window shows.
+
+Tests: `buffwatch::tests`, `settings::tests::options_are_set_by_name`.

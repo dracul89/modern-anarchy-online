@@ -1507,8 +1507,12 @@ impl Ui {
                     let name = crate::macros::get(id).map_or(name, |m| m.name);
                     chat_window.macro_made = Some((id, name));
                 }
-                let (storms, intensity) = (&mut settings.modern_storms, &mut settings.storm_intensity);
-                if option_panel.show(&ctx, palette, &mut cc.store, &hud.stats, &mut settings.keymap, &mut |ui, page| page == crate::gui::options::ENVIRONMENT && crate::precipitation::options(ui, storms, intensity)) {
+                let (storms, intensity, warning, seconds) = (&mut settings.modern_storms, &mut settings.storm_intensity, &mut settings.buff_warning, &mut settings.buff_warning_seconds);
+                if option_panel.show(&ctx, palette, &mut cc.store, &hud.stats, &mut settings.keymap, &mut |ui, page| match page {
+                    crate::gui::options::ENVIRONMENT => crate::precipitation::options(ui, storms, intensity),
+                    crate::gui::options::BEHAVIOUR => crate::buffwatch::options(ui, warning, seconds),
+                    _ => false,
+                }) {
                     requests.save = true;
                 }
                 if std::mem::take(&mut option_panel.client_settings) {
@@ -1837,6 +1841,11 @@ impl Ui {
                         }
                     }
                 }
+            }
+            // (the warning before a long nano program on the character ends, `buffwatch.rs`: a line on the notification
+            // strip and here in the chat)
+            for line in crate::buffwatch::frame(&hud.nanos, settings.buff_warning.then_some(settings.buff_warning_seconds)) {
+                chat_window.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, line));
             }
             raid_window.lock_bars = control_center.as_ref().and_then(|cc| cc.store.get("LockRaidBars")).is_some_and(|v| v.as_bool());
             raid_window.show(&ctx, palette);
@@ -2433,8 +2442,12 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
             match preview_cc.as_mut() {
                 Some(cc) => {
                     cc.show(&ctx, &palette, &hud.stats, &|_| false);
-                    let (storms, intensity) = (&mut settings.modern_storms, &mut settings.storm_intensity);
-                    preview_panel.show(&ctx, &palette, &mut cc.store, &hud.stats, &mut settings.keymap, &mut |ui, page| page == crate::gui::options::ENVIRONMENT && crate::precipitation::options(ui, storms, intensity));
+                    let (storms, intensity, warning, seconds) = (&mut settings.modern_storms, &mut settings.storm_intensity, &mut settings.buff_warning, &mut settings.buff_warning_seconds);
+                    preview_panel.show(&ctx, &palette, &mut cc.store, &hud.stats, &mut settings.keymap, &mut |ui, page| match page {
+                        crate::gui::options::ENVIRONMENT => crate::precipitation::options(ui, storms, intensity),
+                        crate::gui::options::BEHAVIOUR => crate::buffwatch::options(ui, warning, seconds),
+                        _ => false,
+                    });
                     let docked = crate::vitals::show_docked(&ctx, hud.camera_yaw, &hud.stats, &hud.stat_parts, &palette, &cc.docks);
                     // (the AGG/DEF slider let go, for a preview's MAO_DRAG)
                     if let Some(v) = docked.aggdef {

@@ -276,6 +276,8 @@ pub fn read_back(tree: &Tree, store: &mut Store) {
 /// The name of the "Video / Environment" page's scroll client in `OptionPanel/Root.xml`: under its options the window
 /// draws this client's own that belong there (the storms).
 pub const ENVIRONMENT: &str = "video_env_scroll";
+/// The "Behaviour" page's (where Auto-AFK is): the warning before a nano program ends.
+pub const BEHAVIOUR: &str = "behaviour_s_scroll";
 
 struct Page {
     /// The folders and the page's name.
