@@ -4,13 +4,10 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.35 (2026-12-25)
 
-### Inventory
-
-- An item goes straight from one backpack into another. Take it up in the one and let it go on the other's window,
-  on the cell where it should stand: it no longer has to pass through the inventory, which it could not with the
-  inventory full.
+Trading with another player shows what they offer and asks a last question that lists both sides, an item taken
+back out of a trade really leaves it, and a warning comes before a long nano program on you ends.
 
 ### Trading with a player
 
@@ -35,6 +32,12 @@ notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Relea
   another tells you when it has run out. Programs that end close together share one line. It covers every friendly
   program of five minutes or longer, with nothing to set up.
 - The warning can be turned off, and its time changed, in the options (F10) on the Behaviour page.
+
+### Inventory
+
+- An item goes straight from one backpack into another. Take it up in the one and let it go on the other's window,
+  on the cell where it should stand: it no longer has to pass through the inventory, which it could not with the
+  inventory full.
 
 ## 0.1.34 (2026-12-24)
 
