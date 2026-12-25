@@ -1838,6 +1838,17 @@ impl Ui {
                     }
                 }
             }
+            // (the buff watch: every frame, its warnings come with the window shut too; a click's cast goes the healer's
+            // road, the member made the target first where the program needs one)
+            for deed in extras.buffs.frame(&ctx, palette, &hud.programs, &hud.nanos, &hud.character_name) {
+                if let Some(who) = deed.select.filter(|who| hud.selected != Some(*who)) {
+                    crate::team::send(crate::team::Command::Select(who));
+                }
+                requests.cast_id = Some(deed.nano);
+            }
+            for line in extras.buffs.lines.drain(..) {
+                chat_window.push(crate::chatwindow::Line::new(crate::chatwindow::Kind::System, line));
+            }
             raid_window.lock_bars = control_center.as_ref().and_then(|cc| cc.store.get("LockRaidBars")).is_some_and(|v| v.as_bool());
             raid_window.show(&ctx, palette);
             lft_window.show(&ctx, palette);
@@ -2564,6 +2575,9 @@ pub fn paint_headless(gpu: &Gpu, target: &wgpu::TextureView, format: wgpu::Textu
                 if tools.healer.open {
                     let stat = |k: u32| hud.stats.get(&k).copied().unwrap_or(0);
                     let _ = tools.healer.show(&ctx, &palette, &hud.programs, Some(2), &hud.character_name, ((stat(27), stat(1)), (stat(214), stat(221))));
+                }
+                if tools.buffs.open {
+                    let _ = tools.buffs.frame(&ctx, &palette, &hud.programs, &hud.nanos, &hud.character_name);
                 }
                 // (MAO_SEARCH_REAL=1: the bar over the settings of the skin's option panel and what the preview's
                 // character has, in place of the made-up things)

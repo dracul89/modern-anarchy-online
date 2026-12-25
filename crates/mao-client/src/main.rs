@@ -30,6 +30,7 @@ macro_rules! profile {
 
 mod actions;
 mod breath;
+mod buffwatch;
 mod lamps;
 mod afk;
 mod allbags;
@@ -2542,6 +2543,35 @@ fn run(args: &[String]) -> Result<(), String> {
                         }
                         let mut tools = extras::Extras::default();
                         tools.healer.open = true;
+                        *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
+                    }
+                    // MAO_UI_PREVIEW=buffs (MAO_BUFFS_ALONE=1: no team): the buff watch with five watched programs from the
+                    // game: one running, one under the warning's time, one covered by a stronger one of its line, one
+                    // of the character's own not running and one that is someone else's; a team of four, one member
+                    // out of sight.
+                    if preview.as_deref() == Some("buffs") {
+                        hud.programs = nanoprograms::describe(&db, &textures, &[95708, 29652, 42400, 95709]);
+                        hud.character_name = "Ironclad".into();
+                        hud.nanos = ncu::describe(&db, &textures, &[(95708, 2_400_000), (29652, 45_000)], std::time::Instant::now());
+                        let watch = |nano: u32, name: &str| buffwatch::Watch { nano, name: name.into() };
+                        buffwatch::set_preview(buffwatch::Choices {
+                            watched: vec![watch(95708, "Essence of Behemoth"), watch(29652, "Prodigious Strength"), watch(42400, "Iron Circle"), watch(95709, "Superior Omni-Med Enhancement"), watch(223372, "Composite Attribute Boost")],
+                            ..Default::default()
+                        });
+                        if std::env::var_os("MAO_BUFFS_ALONE").is_none() {
+                            team::with(|t| {
+                                t.own = 1;
+                                for (id, name) in [(1, "Ironclad"), (2, "Sadlee"), (3, "Humility"), (4, "Nihiltech")] {
+                                    t.joined(id, if id == 1 { -1 } else { 0 }, name, 200, 10);
+                                }
+                                t.leader = Some(1);
+                            });
+                            team::set_present(vec![1, 2, 3]);
+                            healer::set_distances(vec![(2, 8.0), (3, 45.0)]);
+                            buffwatch::set_team(vec![(2, vec![29652, 95709]), (3, vec![42400])]);
+                        }
+                        let mut tools = extras::Extras::default();
+                        tools.buffs.open = true;
                         *hud.extras_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
                     }
                     // MAO_UI_PREVIEW=bagrules: the bag rules with three rules, one of them for a bag no longer carried.

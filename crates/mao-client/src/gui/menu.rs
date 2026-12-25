@@ -157,7 +157,7 @@ fn actions(e: &Element) -> Vec<Actions> {
 pub fn entries(children: &[Element]) -> Vec<Entry> {
     let mut out = Vec::new();
     for entry in children.iter().filter(|c| c.name.eq_ignore_ascii_case("menu") || c.name.eq_ignore_ascii_case("menuentry")).map(Entry::from_element) {
-        let own = own_entry(&entry);
+        let own = own_entries(&entry);
         out.push(entry);
         out.extend(own);
     }
@@ -172,6 +172,8 @@ pub const DAMAGE_WINDOW: &str = "damage_window";
 pub const IMPLANT_WINDOW: &str = "implant_designer_window";
 /// The value of this client's own healer window (`healer.rs`).
 pub const HEALER_WINDOW: &str = "healer_window";
+/// The value of this client's own buff watch window (`buffwatch.rs`).
+pub const BUFF_WINDOW: &str = "buff_watch_window";
 
 /// This client's own menu entries: the value of the written entry each follows, its own value, the word of that
 /// entry's label that its own label stands in place of, its own label (and tip), and its tip's body.
@@ -180,6 +182,7 @@ const OWN_ENTRIES: &[(&str, &str, &str, &str, &str)] = &[
     ("stat_window", DAMAGE_WINDOW, "Stats", "Damage", "The damage meter: who did how much damage in your fights, to whom and with what."),
     ("skill_window", IMPLANT_WINDOW, "Skills", "Implant Designer", "Design a set of implants: the clusters for each place, what the set adds and asks of you, and the order to put it in."),
     ("raid_window", HEALER_WINDOW, "Raid", "Healer", "The health of your team and raid: click a member to heal them, right click for your second heal, and a button for your team heal."),
+    ("raid_window", BUFF_WINDOW, "Raid", "Buffs", "The buff watch: the time left of the nano programs you chose to watch, and which members of your team lack one you can cast on them."),
 ];
 
 /// Whether an entry is one of this client's own ([`own_entry`]).
@@ -197,8 +200,18 @@ pub fn is_own(e: &Entry) -> bool {
 /// actions turned to the own window's value.
 /// An entry that is a picture in a row of pictures (the game's own skin's mission window) gets none. No skin file
 /// is changed.
+#[cfg(test)]
 pub fn own_entry(written: &Entry) -> Option<Entry> {
-    let &(theirs, value, word, label, body) = OWN_ENTRIES.iter().find(|o| o.0 == written.name)?;
+    own_entries(written).into_iter().next()
+}
+
+/// Every entry of this client's own that follows a written one ([`own_entry`]: the Healer and the Buffs both follow
+/// a "Raid"), in their order.
+pub fn own_entries(written: &Entry) -> Vec<Entry> {
+    OWN_ENTRIES.iter().filter(|o| o.0 == written.name).filter_map(|o| own_entry_of(written, o)).collect()
+}
+
+fn own_entry_of(written: &Entry, &(theirs, value, word, label, body): &(&str, &str, &str, &str, &str)) -> Option<Entry> {
     if !written.icon.is_empty() || written.sub.is_some() || written.label.is_empty() {
         return None;
     }
@@ -412,12 +425,17 @@ mod tests {
 </Menu>"##,
         );
         let list = entries(&doc[0].children);
-        assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["raid_window", HEALER_WINDOW, "raid_window", HEALER_WINDOW, "lft_window"]);
+        // (and the buff watch's after it, 2026-12-25)
+        assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["raid_window", HEALER_WINDOW, BUFF_WINDOW, "raid_window", HEALER_WINDOW, BUFF_WINDOW, "lft_window"]);
         assert_eq!((list[1].label.as_str(), list[1].tooltip.as_str()), ("<font color=#FFBE96>Healer</font>", "Healer"));
         assert!(matches!(&list[1].actions[0].actions[..], [Action::SetValue { name, value }] if name == HEALER_WINDOW && value == "dvalue:healer_window==false"));
-        assert_eq!(list[3].label, "Healer");
+        assert_eq!((list[2].label.as_str(), list[2].tooltip.as_str()), ("<font color=#FFBE96>Buffs</font>", "Buffs"));
+        assert!(matches!(&list[2].actions[0].actions[..], [Action::SetValue { name, value }] if name == BUFF_WINDOW && value == "dvalue:buff_watch_window==false"));
+        assert_eq!((list[4].label.as_str(), list[5].label.as_str()), ("Healer", "Buffs"));
         assert!(crate::gui::controlcenter::WINDOWS.contains(&(HEALER_WINDOW, "healer")));
+        assert!(crate::gui::controlcenter::WINDOWS.contains(&(BUFF_WINDOW, "buffs")));
         assert!(crate::extras::Extras::default().window("healer").is_some());
+        assert!(crate::extras::Extras::default().window("buffs").is_some());
     }
 
     #[test]

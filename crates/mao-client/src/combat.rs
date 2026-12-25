@@ -511,6 +511,12 @@ pub fn same_line(new: &NanoLine, running: &NanoLine, replacing: bool) -> bool {
     if replacing && new.order < running.order || !replacing && running.order <= new.order {
         return false;
     }
+    one_line(new, running)
+}
+
+/// The line part of [`same_line`], whatever the two stack as (FUN_10051e9e): when neither has any of the five more
+/// lines, the same strain; else any of the running one's six (strain and lines) that is not 0 among the new one's six.
+pub fn one_line(new: &NanoLine, running: &NanoLine) -> bool {
     if running.lines.iter().sum::<i64>() == 0 && new.lines.iter().sum::<i64>() == 0 {
         return running.strain == new.strain;
     }

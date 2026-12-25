@@ -12,6 +12,7 @@
 //! | `bankrules` | `/bankrules`, the bank window's menu | the same window's bank page: what goes into the open bank (`bankrules.rs`) |
 //! | `healer` | `/healer` | the team's and raid's health, a click heals (`healer.rs`) |
 //! | `allbags` | `/allbags`, the inventory window's menu | everything carried in one view (`allbags.rs`) |
+//! | `buffs` | `/buffs`, the Team menu | the watched nano programs' time left, and who in the team lacks one (`buffwatch.rs`) |
 //!
 //! The mission tracker (`/tracker`) is one too, kept with the journal whose missions it shows (`missionlog.rs`).
 
@@ -32,6 +33,9 @@ pub struct Extras {
     pub healer: crate::healer::HealerWindow,
     /// Everything carried in one view; what it asks of the interface waits in its `asked`.
     pub allbags: crate::allbags::AllBagsWindow,
+    /// The buff watch: run by the interface itself every frame (its warnings come with the window shut too), which
+    /// hands it the nano programs and what runs, and casts what it asks.
+    pub buffs: crate::buffwatch::BuffWindow,
 }
 
 impl Extras {
@@ -60,6 +64,7 @@ impl Extras {
             "implants" | "implant designer" | "implantdesigner" | "twink" | "twinking" => Some(&mut self.implants.open),
             "healer" | "heal" | "heals" | "healing" => Some(&mut self.healer.open),
             "allbags" | "all bags" | "carried" => Some(&mut self.allbags.open),
+            "buffs" | "buffwatch" | "buff watch" => Some(&mut self.buffs.open),
             "bagrules" | "bag rules" | "bags" => {
                 self.bag_rules.set_page(crate::bagrules::Page::Bags);
                 Some(&mut self.bag_rules.open)
@@ -82,6 +87,7 @@ impl Extras {
             "implants" | "implant designer" | "implantdesigner" | "twink" | "twinking" => Some(self.implants.open),
             "healer" | "heal" | "heals" | "healing" => Some(self.healer.open),
             "allbags" | "all bags" | "carried" => Some(self.allbags.open),
+            "buffs" | "buffwatch" | "buff watch" => Some(self.buffs.open),
             "bagrules" | "bag rules" | "bags" => Some(self.bag_rules.open && self.bag_rules.page == crate::bagrules::Page::Bags),
             "bankrules" | "bank rules" => Some(self.bag_rules.open && self.bag_rules.page == crate::bagrules::Page::Bank),
             _ => None,
@@ -98,6 +104,7 @@ impl Extras {
         self.bag_rules.open = false;
         self.healer.open = false;
         self.allbags.open = false;
+        self.buffs.open = false;
     }
 
     /// Draws the open ones; gives back the info pages they ask for (`itemref://` addresses, for the info view).

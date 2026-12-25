@@ -85,6 +85,7 @@ pub const IMPLEMENTED: &[(&str, &str)] = &[
     ("bankrules", "the bank rules: which items go into the bank while it is open, and Deposit now"),
     ("healer", "the healer window: the team's and raid's health, a click on a member casts your heal at it"),
     ("allbags", "everything you carry in one window: the inventory and every bag, narrowed by name or kind"),
+    ("buffs", "the buff watch: the time left of the nano programs you chose to watch, a warning before one ends, and who in your team lacks one (also /buffwatch)"),
     ("search [text]", "the search bar: windows, items, nano programs, settings, commands, friends and places by a few letters (also its key, Ctrl+K)"),
     ("help", "this list"),
     ("version", "asks the server for its version"),
@@ -291,7 +292,7 @@ pub fn suggest_with(input: &str, scripts: &[String]) -> Vec<String> {
 /// The command with this name (any case), as the original writes it.
 /// Commands of this client's own, beyond the original's list.
 /// `/pet` is Gamecode's own (FUN_100542ad), not in the input line's list, but the control center's Pets menu runs it.
-pub const EXTRA: &[&str] = &["befriend", "pet", "perf", "damage", "dps", "find", "messagebox", "perks", "perk", "crafting", "craft", "tracker", "search", "implants", "twink", "bagrules", "bankrules", "healer", "allbags"];
+pub const EXTRA: &[&str] = &["befriend", "pet", "perf", "damage", "dps", "find", "messagebox", "perks", "perk", "crafting", "craft", "tracker", "search", "implants", "twink", "bagrules", "bankrules", "healer", "allbags", "buffs", "buffwatch"];
 
 /// `/pet`'s commands that take no argument and their `PetCommand` numbers (Gamecode FUN_100542ad's first table).
 pub const PET_COMMANDS: &[(&str, u32)] = &[
@@ -565,6 +566,7 @@ pub fn parse(line: &str) -> Parsed {
         "bankrules" => Parsed::Window { name: "bankrules".to_string(), open: true },
         "healer" => Parsed::Window { name: "healer".to_string(), open: true },
         "allbags" => Parsed::Window { name: "allbags".to_string(), open: true },
+        "buffs" | "buffwatch" => Parsed::Window { name: "buffs".to_string(), open: true },
         // (`/search [text]`: the search bar, with that typed)
         "search" => Parsed::Window { name: format!("search {text}").trim().to_string(), open: true },
         "pet" => match pet_line(text) {
