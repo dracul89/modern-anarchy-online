@@ -2800,12 +2800,36 @@ fn run(args: &[String]) -> Result<(), String> {
                         }
                         *hud.npc_chat_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
-                    // (MAO_UI_PREVIEW=trade: a trade with a player, the partner's credits in and accepted)
+                    // (MAO_UI_PREVIEW=trade: a trade with a player, both sides' items in, the partner's credits in and
+                    // accepted; MAO_TRADE_FINAL=1 the final question up, =late with the partner's credits changed after
+                    // one's own accept, =empty with nothing coming back)
                     if preview.as_deref() == Some("trade") {
+                        let tex = textures.clone_handle();
+                        let icon = |id: u32| tex.get(mao_formats::item::ICON_TYPE, id).map(|x| std::sync::Arc::new(gear::Icon { id, width: x.width as usize, height: x.height as usize, rgba: x.rgba }));
+                        let last = std::env::var("MAO_TRADE_FINAL").ok();
                         let mut window = shop::ShopWindow::default();
                         window.apply(shop::Change::PlayerOpen { partner: 0x57d8, name: "Humility".into() });
-                        window.apply(shop::Change::PartnerCredits(250_000));
+                        // (each side's rows by their slot in that side's trade inventory, the page 0x6c)
+                        let theirs = |kind: u32, place: u32| [0xc350, 0x57d8, kind, place];
+                        if last.as_deref() != Some("empty") {
+                            window.apply(shop::Change::Bought(shop::partner_row(&db, &icon, theirs(0x6c, 0), (0x24d8a, 0x24d8a, 10), 1, false)));
+                            window.apply(shop::Change::Bought(shop::partner_row(&db, &icon, theirs(0x6c, 1), (0x26ce7, 0x26ce8, 10), 235, false)));
+                            window.apply(shop::Change::Bought(shop::partner_row(&db, &icon, theirs(0x6c, 2), (0x48811, 0x48811, 1), 1, true)));
+                            window.apply(shop::Change::PartnerCredits(2_500_000));
+                        }
+                        window.apply(shop::Change::Sold(shop::partner_row(&db, &icon, [0xc350, 1, 0x6c, 0], (0xa67c, 0xa67c, 1), 1, false)));
+                        window.apply(shop::Change::Sold(shop::partner_row(&db, &icon, [0xc350, 1, 0x6c, 1], (0x1fe3f, 0x1fe3f, 1), 3, false)));
                         window.apply(shop::Change::Confirmed { ours: false });
+                        window.settle();
+                        match last.as_deref() {
+                            Some("late") => {
+                                window.apply(shop::Change::Confirmed { ours: true });
+                                window.apply(shop::Change::PartnerCredits(250_000));
+                                window.apply(shop::Change::BothAccepted);
+                            }
+                            Some(_) => window.apply(shop::Change::BothAccepted),
+                            None => {}
+                        }
                         *hud.shop_preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(window);
                     }
                     if preview.as_deref() == Some("shop") {
@@ -2822,7 +2846,7 @@ fn run(args: &[String]) -> Result<(), String> {
                                     let mut stock: Vec<shop::Slot> = list.iter().map(|s| shop::slot(&db, &icon, (int(s, "ItemLowId"), int(s, "ItemHighId"), int(s, "Quality")), rates, 400)).collect();
                                     // (`MAO_SHOP_EXTRA=<hex ids>`: more items in the stock, for a picture of rows of other rarities)
                                     stock.extend(std::env::var("MAO_SHOP_EXTRA").unwrap_or_default().split(',').filter_map(|v| u32::from_str_radix(v.trim(), 16).ok()).map(|id| shop::slot(&db, &icon, (id, id, 1), rates, 400)));
-                                    let row = |i: usize| stock.get(i).map(|s| shop::Row { item: [0xc75b, 0xc000021c, 0x6f, i as u32], name: s.name.clone(), icon: s.icon.clone(), count: 1, quality: s.quality, price: s.price, rarity: s.rarity });
+                                    let row = |i: usize| stock.get(i).map(|s| shop::Row { item: [0xc75b, 0xc000021c, 0x6f, i as u32], name: s.name.clone(), icon: s.icon.clone(), count: 1, quality: s.quality, price: s.price, rarity: s.rarity, low: s.low, high: s.high, bag: false });
                                     let bought: Vec<shop::Row> = [0, 2].into_iter().filter_map(row).collect();
                                     window.set(shop::ShopState { shop: (0xc75b, 0xc000021c), name: "Clan Basic Startup Equipment".into(), stock, buy_only: std::env::var_os("MAO_SHOP_BUY_ONLY").is_some() });
                                     for r in bought {

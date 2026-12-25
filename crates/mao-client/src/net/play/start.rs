@@ -136,7 +136,7 @@ impl Play {
             reports: Reports { last: now, sent: now, sent_heading: 0.0, sent_pitch: 0.0, pitch: 0.0, old: std::env::var_os("MAO_OLD_REPORTS").is_some(), this_pass: false, failed: false, told: VecDeque::new() },
             travel: Travel::new(),
             mission: Missions { booth: None, asked: None, request: mission_request(), wait: None, used: false },
-            trade: Trade { booth: None, begun: false, opened_at: None, sold: Vec::new(), rates: crate::shop::Rates { buy: 0, sell: 0, kind: 0 }, rows: Vec::new(), stock: Vec::new(), reuse: None, player: None, cash: crate::shop::PlayerCash::default() },
+            trade: Trade { booth: None, begun: false, opened_at: None, sold: Vec::new(), rates: crate::shop::Rates { buy: 0, sell: 0, kind: 0 }, rows: Vec::new(), stock: Vec::new(), reuse: None, player: None, cash: crate::shop::PlayerCash::default(), their_items: Default::default() },
             bags: Bags {
                 queue: VecDeque::new(),
                 moves: Vec::new(),

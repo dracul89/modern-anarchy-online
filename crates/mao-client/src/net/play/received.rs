@@ -62,6 +62,7 @@ impl Play {
         self.tradeskill_message(&frame);
         self.shop_stock(&frame);
         self.trade_message(&frame);
+        self.trade_partner_item(&frame);
         self.journal_message(&frame);
         self.mission_refused(&frame);
         self.mission_offers(&frame);

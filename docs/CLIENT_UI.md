@@ -10033,8 +10033,8 @@ menu's `AutoArrange` (FUN_10041637) only orders one container's cells. See `INVE
 - **What is new** (`World::arrivals`): an `AddTemplate` (bought, a reward, an NPC's hand-over), an item taken from a
   corpse or a chest (not the bank), one out of the overflow, and an item of a full `InventoryUpdate` (handle 0x68) whose
   template and quality were nowhere in the list before (not the first list). Not new: items out of an own bag, out of the
-  bank, taken off, and an item that joined a stack (it has no place of its own). Items a player trade brings are not
-  shown by this client until the next login (INV-055), so they are not put away.
+  bank, taken off, and an item that joined a stack (it has no place of its own). Items a player trade brings are
+  placed by the client from the original's code alone (INV-055), so they are not counted as new and not put away.
 - **The moves** (the game loop in `net.rs`, one each quarter second): `ClientContainerAddItem` (`n3::container_add_item`,
   `(0xc749, instance)` <- `(0x68, place)`), the message the bag's window sends for an item let go over it. Gamecode sends
   it only for a container whose list it holds (`N3Msg_GetContainerInventoryList`), so a bag not looked into since the
@@ -11559,3 +11559,98 @@ Not done: a sound with the warning (the game's interface sounds are numbered fil
 Not tried in a game: it reads the same times the NCU window shows.
 
 Tests: `buffwatch::tests`, `settings::tests::options_are_set_by_name`.
+
+## The trade with a player (2026-12-25, the user: "redesign of trade screen now")
+
+The window is the skin's `PlayerTrade` view as before (GUI.dll FUN_100e121e, FUN_100e0942 for the partner's list,
+FUN_100e0c89 for the cash fields and buttons). Until now the partner's list stayed empty: how the partner's items
+come was not known. Six pairs of live trades between two of the project's own characters, every one declined,
+told the rest (`MAO_TRACE=1 MAO_TRACE_ALL=1 MAO_TRACE_FULL=1`, which now prints bulk messages' bytes too).
+
+### The messages
+
+`Trade` is N3 `36284f6e`: byte 5 the action, then four words. Every message comes addressed as the client's own
+character (the two Completes excepted, by the 2026-10-31 capture).
+
+| What | Message |
+| --- | --- |
+| The trade opens | 0, the partner `(c350, id)` |
+| One's own item in | 5 `[c350, own, 0x68, inventory place]`, echoed |
+| One's own item out | 6 `[c350, own, 0x6c, trade slot]`, echoed |
+| The partner's item in | no `Trade`: `TemplateAction` (`35505644`), 37 bytes: a byte, low id, high id, quality, count, action 0x55, `0x68`, their inventory place |
+| The partner's item out | `TemplateAction` with action 0x56, `0x6c`, their trade slot; then `Trade` 6 `[c350, partner, 0x6c, slot]` |
+| The partner's backpack in | the backpack's announcement (`465a5d73`, owner the partner, stats 23/702 low id, 703 high id, 701 quality), then 8 `[c350, partner, c749, container]`. What is in it is not told |
+| The partner's backpack out | 9 `[c350, partner, c749, container]`, then 6 `[c350, partner, 0x6c, slot]` |
+| The partner accepted first | 1 `[c350, own, c350, own]` |
+| Both have accepted | 3 `[c350, own, c350, own]`, to both sides |
+| Declined | 2, all words zero |
+
+One's own accept (3 sent) gets no answer until the partner has accepted too. After either side has accepted the
+server takes no more items: an item put in then gets no echo and is not in the trade. So an offer cannot change
+under an accept at this server.
+
+### The trade inventory and its slots
+
+An item put in moves, in Gamecode, from the inventory to the first free slot of the character's **trade inventory**
+(FUN_1004af49; a backpack FUN_100474cf; both FUN_1002a371(0)), and the server does the same and knows the item by
+that slot from then on, the page `0x6c`. Taking it out names the slot (FUN_100674f5 calls FUN_100471e8 with it), and
+the item goes back to the **first free place** of the inventory from 0x40 up (FUN_1002a371(0x40)), which need not
+be the place it left. A declined trade gives back what is left, slot by slot, each to the first free place
+(Decline, FUN_10066be9): two items put in can so come back with their places exchanged. Seen live: a Screwdriver
+from 0x5a and Cluster Bullets from 0x4a, put in in that order, stood at 0x4a and 0x5a at the next login.
+
+The client keeps both sides' slots (`shop::TradeSlots`: `World::trade_own`, `Trade::their_items`) and moves its own
+items the same way (`World::trade_item_in`, `trade_item_out`, `trade_items_back` in `net/items.rs`), on the
+server's echo, never on its own send. Every row of the window is kept under `[c350, character, 0x6c, slot]`, so
+the window's Remove sends exactly what takes the item out. In the last pair of live trades the places the client
+worked out were the places the server then took the items from (the partner's `TemplateAction` names the place).
+
+**The bug this found.** The client took an item out with 6 naming the inventory place it came from (as a shop's
+trade does, by the captures). The server echoes that to both sides and takes nothing out: the item stayed in the
+trade while both windows showed it gone, the same place could not be put in again, and the trade would have gone
+through with it. Releases up to 0.1.34 have it. The echo of that form now changes nothing in the window
+("trade: a take-out by the place ... takes nothing out" in the log), so a partner on an older client who takes an
+item out still shows as offering it, which is what the server holds.
+
+**A trade that goes through** (Complete, FUN_10066e17, once for each side): the trade inventory of the character
+addressed goes to its partner, slot by slot into the first free places. The client does this for both sides now
+(`trade_items_gone`, `trade_items_come`; the credits as before). Read from the original alone: no test trade was
+completed, and no script step can send the last Yes. The items that come are not counted as new, so the bag rules
+leave them.
+
+### The window
+
+- **The partner's rows** (`PartnerInventoryDock`): icon cells by default, Icon/Name/Count/Quality in list mode, a
+  tip with name, count and quality, Shift+click for the item's page (`Row::low/high` carry the row's own item, so
+  the page is the partner's item and not one's own of the same place). A click on a partner's row does nothing
+  (the original's FUN_100dffa3 asks the server to take it out, which is not one's to do).
+- **The status** (`PartnerStatusDock`): "Partner trading", "Partner accepted", and "Offer changed" for two seconds
+  after the partner's side changed, while the changed list or their credits field flashes.
+- **The last question** (`ShopWindow::final_check`, the original's "TradeDoubleConfirmDlg", FUN_100e0f5b, with its
+  sentence): comes on 3 (both accepted), whoever accepted first. Until now the client waited for its own 3 and then
+  for the partner's 1 or 3, so with the partner first (1 naming oneself, dropped) it never came. Under the sentence:
+  "You give:" and "You get:", each item with its icon and "235 x Cluster Bullets (QL 10)" as a link to its page, a
+  backpack with "A backpack: what is in it is not shown before the trade.", the credits as
+  "2,500,000 credits (2.5 million)" (`shop::credits_words`), and "Nothing" in yellow for a side without items and
+  credits. Yes is greyed for two seconds after a change of the partner's side (`CHANGE_HOLD`), and a line says so
+  when the change came after one's own accept (the server does not let that happen; the guard costs nothing).
+  `chrome::dialog_body` is the dialog frame with a body of one's own and buttons that can be greyed.
+- The labels "Bought Items" and "Sold Items" are the skin's, in a player trade too, as in the original.
+
+### Looking at it and trying it
+
+`MAO_UI_PREVIEW=trade` draws the window with both sides filled from the game's items; `MAO_TRADE_FINAL=1` adds the
+last question, `late` the change after an accept, `empty` a partner's side with nothing; `MAO_SHOP_LIST=1` list
+mode. Script steps for two clients (`MAO_CAMERA_SCRIPT`): `useobject@0xc350;<id>` opens a trade,
+`tradeadd@<words of an item's name>`, `traderemove@` (the last own row), `traderemove@<page>;<number>` (hexadecimal,
+any form, to see what the server makes of it), `tradeconfirm@` (Accept), `tradedecline@`. None sends the last Yes.
+
+Not done: the own cash field's lock and regrouping on Accept (FUN_100e0622, FUN_100e0260). Not tried: a trade that
+goes through, with this build.
+
+Tests: `shop::tests` (`a_player_trade_runs_as_captured`, `the_final_question_comes_when_the_partner_accepts_first`,
+`a_partners_item_is_read_from_its_message`, `a_trade_inventory_fills_its_first_free_slot`,
+`a_trades_rows_go_by_their_side_and_slot`, `a_change_of_the_partners_side_holds_the_final_yes`,
+`credits_are_written_out`, `a_trades_item_reads_as_a_line`),
+`net::tests::a_trades_items_leave_and_come_back_by_the_first_free_place`, and the stranger's backpack in the
+survival pack test.

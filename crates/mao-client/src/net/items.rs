@@ -304,6 +304,58 @@ impl World {
         }
     }
 
+    /// One's own item at an inventory place put into a trade with a player (the server's echo of it): it leaves the
+    /// inventory for the first free slot of the trade's inventory, as Gamecode's FUN_1004af49 moves it. The slot, by
+    /// which the server knows the item from then on, and the item (none where the place holds nothing here).
+    pub(super) fn trade_item_in(&mut self, place: u32) -> (u32, Option<inventory::Entry>) {
+        let entry = self.worn.iter().position(|e| e.slot == place).map(|at| self.worn.remove(at));
+        if entry.is_some() {
+            self.inventory = Some(self.worn.clone());
+        }
+        (self.trade_own.put(entry), entry)
+    }
+
+    /// The item of a trade slot taken out again: back into the first free place of the inventory, which need not be
+    /// the one it left (FUN_100471e8: FUN_1002a371(0x40)). Whether the slot held anything.
+    pub(super) fn trade_item_out(&mut self, slot: u32) -> bool {
+        match self.trade_own.take(slot) {
+            Some(entry) => {
+                if let Some(entry) = entry {
+                    self.add_to_backpack(entry);
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The trade ended without going through (Decline, FUN_10066be9): what is in the trade's inventory comes back in
+    /// its slots' order, each item to the first free place. Two items put in can so come back with their places
+    /// exchanged, as the server has them after (the live trades of 2026-12-25: a Screwdriver from 0x5a and Cluster
+    /// Bullets from 0x4a, put in in that order, were at 0x4a and 0x5a at the next login).
+    pub(super) fn trade_items_back(&mut self) {
+        for entry in self.trade_own.drain().into_iter().flatten() {
+            self.add_to_backpack(entry);
+        }
+    }
+
+    /// The trade went through, one's own side of it (Complete addressed as the client's character, FUN_10066e17): what
+    /// was in the trade's inventory is the partner's.
+    pub(super) fn trade_items_gone(&mut self) {
+        self.trade_own.drain();
+    }
+
+    /// The trade went through, the partner's side of it (Complete addressed as them, FUN_10066e17): their trade
+    /// inventory's items come in its slots' order, each to the first free place. Read from the original alone (no
+    /// trade has gone through in a test), so they are not counted as new: the bag rules, which would move them by
+    /// these places, leave them.
+    pub(super) fn trade_items_come(&mut self, items: Vec<crate::shop::TheirItem>) {
+        for item in items {
+            let entry = inventory::Entry { slot: 0, flags: 0, count: item.count.clamp(1, u32::from(u16::MAX)) as u16, container: item.container.map_or((0, 0), |c| (inventory::BAG, c)), low_id: item.ids.0, high_id: item.ids.1, quality: item.ids.2, extra: 0 };
+            self.add_to_backpack(entry);
+        }
+    }
+
     /// A backpack given to the character (a new character's survival pack, on its first arrival): it waits in the
     /// overflow as the items named by `TemplateAction` do, and the `ContainerAddItem` that follows brings it into
     /// the inventory. Without it the pack took a place on the server that the client did not count, and every
@@ -312,6 +364,14 @@ impl World {
         if m.kind == BACKPACK_ANNOUNCE && m.identity.0 == inventory::BAG {
             if let Some(item) = backpack_told(&m.data, self.own) {
                 self.bag_items.insert(m.identity.1, item);
+            }
+            // (another character's: a trade partner's backpack, announced as it goes into the trade; `Trade` 8
+            // then names the container)
+            if let Some((_, item)) = backpack_item(&m.data).filter(|b| b.0 != self.own) {
+                if self.offered_bags.len() >= 64 {
+                    self.offered_bags.clear();
+                }
+                self.offered_bags.insert(m.identity.1, item);
             }
             let known = self.worn.iter().chain(&self.overflow).any(|e| e.container == m.identity);
             if let Some((low_id, high_id, quality)) = backpack_given(&m.data, self.own).filter(|_| !known) {

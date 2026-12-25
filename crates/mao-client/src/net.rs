@@ -208,7 +208,9 @@ fn trace(frame: &frame::Frame, clock: Instant) {
     if let Some(m) = Message::parse(frame) {
         // (MAO_TRACE_ALL=1: the bulk messages' kinds and identities too; MAO_TRACE_FULL=1: every byte of a message, where 28 are shown)
         if BULK.contains(&m.kind) && std::env::var_os("MAO_TRACE_ALL").is_some() {
-            eprintln!("[{t:7.2}] server bulk {:08x} from {:x}:{:x} ({} bytes)", m.kind, m.identity.0, m.identity.1, m.data.len());
+            // (with MAO_TRACE_FULL too, the bulk messages' bytes, for a short test that looks for an unknown message)
+            let bytes: String = if std::env::var_os("MAO_TRACE_FULL").is_some() { m.data.iter().map(|b| format!("{b:02x}")).collect() } else { String::new() };
+            eprintln!("[{t:7.2}] server bulk {:08x} from {:x}:{:x} ({} bytes) {bytes}", m.kind, m.identity.0, m.identity.1, m.data.len());
         }
         if !BULK.contains(&m.kind) {
             let head: String = m.data.iter().take(if m.kind == 0x52526858 { 64 } else if m.kind == 0x64582a07 { 400 } else if std::env::var_os("MAO_TRACE_FULL").is_some() { usize::MAX } else { 28 }).map(|b| format!("{b:02x}")).collect();
@@ -676,6 +678,12 @@ struct World {
     buying: Option<Vec<(u32, u32, u32)>>,
     /// The items one's own backpacks are, as their announcements say, by the container's number.
     bag_items: std::collections::HashMap<u32, (u32, u32, u32)>,
+    /// The items other characters' backpacks are, by the container's number: a trade partner's, announced as they put
+    /// it into the trade (the live trades of 2026-12-25).
+    offered_bags: std::collections::HashMap<u32, (u32, u32, u32)>,
+    /// One's own items in a trade with a player, by their slot in the trade's inventory: out of the inventory while they
+    /// are in it ([`World::trade_item_in`]).
+    trade_own: crate::shop::TradeSlots<Option<inventory::Entry>>,
     worn: Vec<inventory::Entry>,
     /// The backpack places of items that came new (given by the server, taken from a corpse or a chest, out of the
     /// overflow, or new in a full list of the inventory), for the bag rules (`bagrules.rs`) to put away. Not the items the
@@ -1104,13 +1112,18 @@ fn backpack_given(data: &[u8], own: u32) -> Option<(u32, u32, u32)> {
 
 /// A backpack of `own`'s, wherever it is: the item it is (low id, high id, quality).
 fn backpack_told(data: &[u8], own: u32) -> Option<(u32, u32, u32)> {
+    backpack_item(data).filter(|b| b.0 == own).map(|b| b.1)
+}
+
+/// An announced backpack's owner (a character) and the item it is (low id, high id, quality).
+fn backpack_item(data: &[u8]) -> Option<(u32, (u32, u32, u32))> {
     let word = |at: usize| data.get(at..at + 4).map(|w| u32::from_be_bytes(w.try_into().unwrap()));
-    if (word(5)?, word(9)?) != (0xc350, own) {
+    if word(5)? != 0xc350 {
         return None;
     }
     let stat = |wanted: u32| (39..data.len().saturating_sub(7)).step_by(8).find(|&at| word(at) == Some(wanted)).and_then(|at| word(at + 4));
     let low = stat(702).or_else(|| stat(23))?;
-    Some((low, stat(703).unwrap_or(low), stat(701).unwrap_or(1)))
+    Some((word(9)?, (low, stat(703).unwrap_or(low), stat(701).unwrap_or(1))))
 }
 
 /// The items of a parsed `InventoryUpdate`'s `Items` list.
@@ -9518,6 +9531,44 @@ mod door_tests {
         assert_eq!(w.arrivals, [inventory::BACKPACK_FIRST + 2]);
     }
 
+    /// One's own items in a trade with a player, as the live trades of 2026-12-25 went (a Screwdriver at 0x5a and
+    /// Cluster Bullets at 0x4a): put in, an item leaves the inventory for the first free slot of the trade's;
+    /// taken out, it comes back to the first free place, which need not be its old one; a declined trade gives the rest
+    /// back in the slots' order (the two had exchanged their places at the next login); a trade that went through
+    /// gives nothing back, and the partner's items come to the first free places without being counted as new.
+    #[test]
+    fn a_trades_items_leave_and_come_back_by_the_first_free_place() {
+        let entry = |slot: u32, low_id: u32| inventory::Entry { slot, flags: 0, count: 1, container: (0, 0), low_id, high_id: low_id, quality: 10, extra: 0 };
+        let places = |w: &World| {
+            let mut all = w.worn.iter().map(|e| (e.slot, e.low_id)).collect::<Vec<_>>();
+            all.sort();
+            all
+        };
+        let (driver, bullets, other) = (0x24d8a, 0x26ce7, 7);
+        let mut w = World::default();
+        w.worn = (0x40..0x4a).map(|s| entry(s, other)).chain([entry(0x4a, bullets), entry(0x5a, driver)]).collect();
+        // (the Screwdriver, the Bullets, the Screwdriver out again: it lands where the Bullets were)
+        assert_eq!((w.trade_item_in(0x5a).0, w.trade_item_in(0x4a).0), (0, 1));
+        assert_eq!(w.worn.len(), 10);
+        assert!(w.trade_item_out(0) && !w.trade_item_out(0) && !w.trade_item_out(7));
+        assert_eq!(places(&w)[10], (0x4a, driver));
+        // (in again from there into the freed slot; a place that holds nothing still takes a slot, as the server's does)
+        assert_eq!((w.trade_item_in(0x4a).0, w.trade_item_in(0x55)), (0, (2, None)));
+        // (declined: slot 0 first)
+        w.trade_items_back();
+        assert_eq!(places(&w)[10..], [(0x4a, driver), (0x4b, bullets)]);
+        assert_eq!(w.inventory.as_ref().map(Vec::len), Some(12));
+        // (gone through: one's own are the partner's, theirs come, a backpack as one)
+        w.trade_item_in(0x4b);
+        w.trade_items_gone();
+        w.trade_items_back();
+        assert_eq!(w.worn.len(), 11);
+        w.trade_items_come(vec![crate::shop::TheirItem { ids: (0xa67c, 0xa67c, 1), count: 3, container: None }, crate::shop::TheirItem { ids: (0x48811, 0x48811, 1), count: 1, container: Some(0x0bc0661c) }]);
+        assert_eq!(places(&w)[11..], [(0x4b, 0xa67c), (0x4c, 0x48811)]);
+        assert!(w.worn.iter().any(|e| e.slot == 0x4c && e.is_bag() && e.container.1 == 0x0bc0661c) && w.worn.iter().any(|e| e.slot == 0x4b && e.count == 3));
+        assert!(w.arrivals.is_empty());
+    }
+
     /// An item of one own backpack let go on another: the server's `ContainerAddItem` names the item by its bag's
     /// handle and place and the other bag as the target, and the item goes from the one's list into the other's first
     /// free place; the inventory is left as it was. Asked only for an item that is in the bag of that handle, and of
@@ -9987,8 +10038,16 @@ mod door_tests {
         w.add(&Message { kind: BACKPACK_ANNOUNCE, identity: (0xc749, 0xbbe634b), data: hex(&pack.replace("7b1a0021", "7b1a0022")) }.frame(1));
         w.add(&Message { kind: BACKPACK_ANNOUNCE, identity: (0xc749, 0xbbe634a), data: hex(pack) }.frame(1));
         assert!(w.overflow.is_empty() && w.worn.len() == 3);
+        // (the stranger's is kept apart, for a trade that names it: no backpack of one's own)
+        assert_eq!(w.offered_bags.get(&0xbbe634b), Some(&(0x48811, 0x48811, 1)));
+        assert!(!w.bag_items.contains_key(&0xbbe634b) && !w.offered_bags.contains_key(&0xbbe634a));
         assert_eq!(backpack_given(&hex(pack), own), Some((0x48811, 0x48811, 1)));
         assert_eq!(backpack_given(&hex(pack), own + 1), None);
+        // (a trade partner's survival pack put into a trade, as the other side's client got it on 2026-12-25: the owner is
+        // the partner, so it is no backpack of one's own, and the item it is names its row in the partner's list)
+        let offered = hex("000000000b0000c3507b1e546c0020fab0000f424f00000000014400001b9700000000040000010000001700048811000002bd00000001000002be00048811000002bf000488110000019c00000001000000000000000200000032000003f100000003");
+        assert_eq!(backpack_item(&offered), Some((0x7b1e546c, (0x48811, 0x48811, 1))));
+        assert_eq!(backpack_told(&offered, 0x7b1a0021), None);
     }
 
     /// A new character's recharger comes as a stack of 50 (the word after the quality), a use of it takes one off

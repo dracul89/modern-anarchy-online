@@ -407,6 +407,9 @@ struct Trade {
     /// The player a trade is open with, and each side's credits in it: kept until both sides' Complete has come.
     player: Option<u32>,
     cash: crate::shop::PlayerCash,
+    /// The partner's items in the trade, by their slot in the partner's trade inventory: kept until their Complete
+    /// (when they come) or the trade's end.
+    their_items: crate::shop::TradeSlots<crate::shop::TheirItem>,
 }
 
 /// How far (over the ground) the character goes from where it opened a shop before the shop is left, in metres.
@@ -612,7 +615,7 @@ mod tests {
     /// A shop is left eight metres from where it was opened, whatever the height, and nothing is left without one.
     #[test]
     fn a_shop_is_left_by_walking_away() {
-        let mut t = Trade { booth: Some((0xc75b, 1)), begun: true, opened_at: Some([100.0, 6.0, 50.0]), sold: vec![0x40], rates: crate::shop::Rates { buy: 0, sell: 0, kind: 0 }, rows: Vec::new(), stock: Vec::new(), reuse: Some(Instant::now()), player: None, cash: crate::shop::PlayerCash::default() };
+        let mut t = Trade { booth: Some((0xc75b, 1)), begun: true, opened_at: Some([100.0, 6.0, 50.0]), sold: vec![0x40], rates: crate::shop::Rates { buy: 0, sell: 0, kind: 0 }, rows: Vec::new(), stock: Vec::new(), reuse: Some(Instant::now()), player: None, cash: crate::shop::PlayerCash::default(), their_items: Default::default() };
         assert!(!t.out_of_reach([100.0, 6.0, 50.0]) && !t.out_of_reach([105.0, 40.0, 55.0]));
         assert!(t.out_of_reach([106.0, 6.0, 56.0]));
         t.leave_shop();
