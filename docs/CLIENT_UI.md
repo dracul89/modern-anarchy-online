@@ -11495,3 +11495,40 @@ window moved from outside from the first pretended monitor to the second logged 
 Tests: `span::tests` (the texts both ways and the earlier form, the span of the chosen with monitors gone and apart,
 the clicks, the setting of the monitors lit, the desk drawn in a box, the line under it), `deskpick::tests` (the
 monitors lit), `the_chosen_monitors_through_the_settings_text`.
+
+## An item from one backpack into another (2026-12-24)
+
+The user: "having issues taking items out of a bag to put in another bag zone did not help". A backpack's item in
+hand was acted on only by the window it came from (`loot.rs`): let go over the inventory's window it was taken into
+the inventory, over the world dropped, on its own cells placed. Let go on another backpack's window nothing was sent,
+so an item left a bag only by way of the inventory, and with the inventory full (where the take is refused with
+`Feedback_InventoryFull`, as the original's) not at all.
+
+The original (GUI.dll FUN_100cc855, "left button, another container, no split count", `docs/INVENTORY_ORIGINAL.md`):
+on a container's view it calls `N3Msg_ContainerAddItem(this container, item)`. Gamecode 0x10028433 takes an item named
+`(0x6b, handle << 16 | place)`, a container's item (it masks the low word for the place and finds the container by the
+high one, FUN_10048b12), and sends `ClientContainerAddItem` (`1f4d5f7e`) with both identities as they are.
+
+Ported:
+
+- `loot::CONTAINER_ITEM_HELD`: the window that has an item in hand writes whose it is, the handle, place and split
+  count every frame, good for that frame and the next (the windows are drawn in no fixed order; as `BANK_ITEM_HELD`).
+- The window of one's own backpack, on the left button's release with the pointer in it, asks `loot::let_go_across`:
+  an item of another container, not the bank's (refused with its own line), not a split (the original cancels that
+  drag), gives `Take::Across { handle, place, into }`; the cell it is let go on is kept for it (`awaited_cell`), as for
+  an inventory item.
+- The window it came from still looks only at the inventory window's rectangle; with a backpack lying over the
+  inventory both ask in one frame, and `Take::stands_over` lets the backpack under the pointer have it (`ui.rs`).
+- `Play::containers` sends `n3::container_add_item(own, into, (0x6b, handle << 16 | place))` when `World::may_cross`
+  holds (the item is in the backpack of that handle, and `into` is another backpack whose list is here). Nothing moves
+  in the windows until the server's `ContainerAddItem` comes.
+- `World::item_moved`: a `ContainerAddItem` from `(0x6b, a backpack's handle << 16 | place)` whose target is another
+  of one's own backpacks puts the item into that one's first free place; before, any such message took the item into
+  the inventory.
+
+Not from a capture: no capture has a move between two backpacks, so the message the client sends is the original's
+code read, and the server's answer is taken to be the `ContainerAddItem` it sends for the other moves. Whether a full
+backpack is told by the server is not known; nothing is checked here. Into the bank or a chest from a backpack (which
+the original's branch also sends) is not done.
+
+Tests: `loot::tests::a_bags_item_let_go_on_another_bag`, `an_item_goes_from_one_own_backpack_into_another`.

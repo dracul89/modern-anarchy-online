@@ -1597,7 +1597,9 @@ impl Ui {
                     (window.handle_seen, window.open, window.temp, window.own) = (Some((view.handle, view.opened)), true, temp, view.own);
                 }
                 let Some(window) = bag_windows.get_mut(&view.identity).filter(|w| w.open) else { continue };
-                if let Some(take) = window.show(&ctx, view, palette) {
+                if let Some(take) = window.show(&ctx, view, palette)
+                    && !requests.loot_take.as_ref().is_some_and(|before| before.stands_over(&take))
+                {
                     requests.loot_take = Some(take);
                 }
                 for url in window.infos.drain(..) {

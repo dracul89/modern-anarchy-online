@@ -243,6 +243,7 @@ struct Seen {
     moved: u8,
     take: u8,
     put: u8,
+    across: u8,
     delete: u8,
     drop: u8,
     combine: u8,

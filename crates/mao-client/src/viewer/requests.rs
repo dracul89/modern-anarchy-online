@@ -235,6 +235,10 @@ impl App {
             crate::loot::Take::Put { identity, from } => {
                 self.keys.put = (self.keys.put.0.wrapping_add(1), identity.0, identity.1, from);
             }
+            // (nothing moves in the windows until the server's answer, as with an inventory item put in)
+            crate::loot::Take::Across { handle, place, into } => {
+                self.keys.across = (self.keys.across.0.wrapping_add(1), handle, place, into.0, into.1);
+            }
             crate::loot::Take::Join { handle, onto, held } => {
                 self.keys.bag_join = (self.keys.bag_join.0.wrapping_add(1), handle, onto, held);
             }

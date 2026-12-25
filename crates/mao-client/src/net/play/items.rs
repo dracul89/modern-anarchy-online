@@ -126,6 +126,17 @@ impl Play {
             let id = if kind == crate::loot::BANK { self.own } else { id };
             let _ = self.connection.send(&n3::container_add_item(self.own, (kind, id), (0x68, from)));
         }
+        // An item of one own backpack put into another (`N3Msg_ContainerAddItem(bag, item)`, Gamecode 0x10028433, with
+        // the item named by its container: `(0x6b, handle << 16 | place)`). Asked only for an item that is there and of
+        // a backpack whose list is here (the original's `N3Msg_GetContainerInventoryList` not null); nothing moves here
+        // until the server's `ContainerAddItem` comes, so a move it does not take leaves the item where it is.
+        if keys.across.0 != self.seen.across {
+            self.seen.across = keys.across.0;
+            let (_, handle, place, kind, id) = keys.across;
+            if self.state.may_cross(handle, place, (kind, id)) {
+                let _ = self.connection.send(&n3::container_add_item(self.own, (kind, id), (0x6b, handle << 16 | (place & 0xffff))));
+            }
+        }
         // An item taken from the open container.
         if keys.take.0 != self.seen.take {
             self.seen.take = keys.take.0;

@@ -365,13 +365,23 @@ impl World {
                         self.bags_changed = true;
                     }
                 }
-                // `(0x6b, handle << 16 | place)` with a backpack's handle: an item came out of that bag into the inventory
+                // `(0x6b, handle << 16 | place)` with a backpack's handle: an item came out of that bag, into another of
+                // one's own backpacks when the target names one (its first free place, as from the inventory), else into
+                // the inventory
                 let bag_key = if source.0 == 0x6b { self.bags.iter().find(|(_, b)| b.handle == source.1 >> 16).map(|(k, _)| *k) } else { None };
                 if let Some(key) = bag_key {
                     let place = source.1 & 0xffff;
                     let taken = self.bags.get_mut(&key).and_then(|b| b.entries.iter().position(|e| e.slot == place).map(|at| b.entries.remove(at)));
-                    if let Some(entry) = taken {
-                        self.take_in(entry);
+                    if let Some(mut entry) = taken {
+                        match self.bags.get_mut(&target).filter(|_| target != key) {
+                            Some(bag) => {
+                                entry.slot = (0..).find(|p| !bag.entries.iter().any(|e| e.slot == *p)).unwrap_or(0);
+                                bag.entries.push(entry);
+                            }
+                            None => {
+                                self.take_in(entry);
+                            }
+                        }
                         self.bags_changed = true;
                     }
                 }
