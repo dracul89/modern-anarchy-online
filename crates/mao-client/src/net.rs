@@ -4777,6 +4777,35 @@ const PLACE_ATTRACTORS: [&str; 15] = [
     "Attractor15_leftforearm",
 ];
 
+/// The mesh a weapon hangs in its holder's hand as: its stat 209 (not 12, which is the box an item lies on the ground
+/// as). None for a weapon without one.
+fn weapon_mesh(template: u32) -> Option<u32> {
+    template_stat(template, 209).filter(|&m| m > 0).map(|m| m as u32)
+}
+
+/// The worn meshes a body is drawn with: those its full update lists and, in each hand the list leaves empty, the mesh
+/// of the weapon the character holds there (`held`: the templates in wear places 6 and 8, the right hand and the left;
+/// `mesh_of`: [`weapon_mesh`]). Gamecode's FUN_1009cda2, when a weapon is wielded, adds the mesh its stat 209 names to
+/// the holder's character mesh at attractor place 1 for wear place 6 and 2 for place 8 (`AddAttractorMesh`), and takes
+/// it off when the weapon is put away, in a fight or out of one; it asks for the holder's mesh whatever the body is
+/// (FUN_100590b1), a person's or a creature's. A weapon without the stat hangs nothing. Not ported: the other side's
+/// mirroring for a left-hand weapon with the can-flag 0x800000, the social places 0x3d and 0x3f.
+///
+/// The server lists the weapon's mesh with the body for most NPCs of a person's shape and leaves it out for most
+/// creatures (of the NPC weapons in the captures of 2026-10-30 and 31: listed for 296, not for 180, among them the
+/// minions of the Shadowlands and the Hiisi), so a creature shows its weapon by this road alone.
+fn gear_with_weapons(listed: &[(u8, u32, u32)], held: [Option<u32>; 2], mesh_of: &dyn Fn(u32) -> Option<u32>) -> Vec<(u8, u32, u32)> {
+    let mut gear = listed.to_vec();
+    for (template, at) in held.into_iter().zip([1u8, 2]) {
+        if let Some(mesh) = template.and_then(mesh_of) {
+            if !gear.iter().any(|g| g.0 == at) {
+                gear.push((at, mesh, 0));
+            }
+        }
+    }
+    gear
+}
+
 /// The attachment point of a worn mesh: the attractor its place names (`PLACE_ATTRACTORS`); none past the table (the
 /// original indexes it unchecked).
 fn attractor_name(position: u8) -> Option<&'static str> {
@@ -6475,6 +6504,11 @@ pub(crate) fn creature_preview(db: Arc<ResourceDatabase>, template: u32, out: &s
     chars.creature_body = std::env::var("MAO_CREATURE_BODY").ok().and_then(|v| Some((v.split(',').next()?.parse().ok()?, v.split(',').nth(1)?.parse().ok()?)));
     // (`MAO_CREATURE_CLOTHES=<part>:<texture instance>,...` in decimal, as a screenshot's notes list them: what it wears)
     let clothes: Vec<(String, u32)> = std::env::var("MAO_CREATURE_CLOTHES").unwrap_or_default().split(',').filter_map(|c| Some((c.split(':').next()?.trim().to_string(), c.split(':').nth(1)?.trim().parse().ok()?))).collect();
+    // (`MAO_CREATURE_WEAPONS=<template>[,<template>]` in hex: the weapons the server said it holds in the right hand and
+    // the left, hung as the world hangs them, `gear_with_weapons`)
+    let weapons: Vec<Option<u32>> = std::env::var("MAO_CREATURE_WEAPONS").unwrap_or_default().split(',').map(|t| u32::from_str_radix(t.trim().trim_start_matches("0x"), 16).ok().filter(|&t| t != 0)).collect();
+    set_item_db(db.clone());
+    let gear = gear_with_weapons(&gear, [weapons.first().copied().flatten(), weapons.get(1).copied().flatten()], &weapon_mesh);
     let parts = chars.creature_parts(0, template, action, 0.0, 1.0, &[], &clothes, None, held, None, &gear).ok_or("that template has no mesh")?;
     // (`MAO_CREATURE_PARTS`: each part's material and its textures, to find the name a texture is set by)
     if std::env::var_os("MAO_CREATURE_PARTS").is_some() {
@@ -6740,9 +6774,13 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             let scale = world.body_scale(id);
             let drawn = (info.template.unwrap_or(0), scale);
             chars.looked_at(id, drawn, position, view);
+            // (the weapons the server said it holds hang in its hands, as a person's do: `gear_with_weapons`. Until
+            // 2026-12-31 a creature was drawn with its update's meshes alone: the cyborgs fired with empty hands.)
+            let held = [6u8, 8].map(|slot| world.weapons.get(&(id, slot)).copied().filter(|&w| w != 0));
             // (a melee energy weapon in its hand glows: `blade`)
-            chars.blade_tints = [6u8, 8].map(|slot| world.weapons.get(&(id, slot)).copied().filter(|&w| w != 0).and_then(blade_tint));
-            if let Some(parts) = chars.creature_parts(id, info.template.unwrap(), action, (id % 997) as f32 * 3.0, 1.0, &info.textures, &info.clothes, deform, world.held_action(id), swing, &info.meshes) {
+            chars.blade_tints = held.map(|t| t.and_then(blade_tint));
+            let gear = gear_with_weapons(&info.meshes, held, &weapon_mesh);
+            if let Some(parts) = chars.creature_parts(id, info.template.unwrap(), action, (id % 997) as f32 * 3.0, 1.0, &info.textures, &info.clothes, deform, world.held_action(id), swing, &gear) {
                 // (the creature at the size its update gives it, a percentage of its template's: the original's dynel
                 // takes its `Scale` stat as the body's scale, `SetBodyScale`, Gamecode FUN_100892ca; the bosses of Arete
                 // Landing are ordinary creatures at 600. With it what its running programs add to the stat,
@@ -6854,23 +6892,12 @@ fn overlay_model(world: &World, props: &BTreeMap<u32, (u32, [f32; 3], [f32; 4])>
             let scale = if id == world.own { Some(crate::derived::shown_one(&world.stats, &world.item_mods, 360)).filter(|&s| s > 0).unwrap_or(100) as f32 } else { world.others_scale(id) };
             let jumped = world.jumped.get(&id).map(|t| t.elapsed());
             // (A phase per entity keeps a crowd from moving in step.)
-            // (a wielded weapon hangs on its hand, in a fight or out of one: Gamecode's FUN_1009cda2, when the weapon is
-            // wielded, adds the mesh its stat 209 names (not 12, which is the box an item lies on the ground as) to the
-            // character's mesh at attractor place 1 for wear place 6 and 2 for place 8 (`AddAttractorMesh`), and takes it
-            // off when the weapon is put away. A weapon without the stat hangs nothing. Not ported: the other side's
-            // mirroring for a left-hand weapon with the can-flag 0x800000, the social places 0x3d and 0x3f. Not where
-            // the worn meshes the server lists already have something on that hand.)
-            let mut gear: Vec<(u8, u32, u32)> = world.equipment.get(&id).cloned().unwrap_or_default();
-            for (slot, at) in [(6u32, 1u8), (8, 2)] {
-                let template = world.weapons.get(&(id, slot as u8)).copied().or_else(|| (id == world.own).then(|| world.inventory.as_ref()?.iter().find(|e| e.slot == slot).map(|e| e.low_id)).flatten());
-                // (a melee energy weapon glows in its hand: `blade`)
-                chars.blade_tints[at as usize - 1] = template.and_then(blade_tint);
-                if let Some(mesh) = template.and_then(|t| template_stat(t, 209)).filter(|&m| m > 0) {
-                    if !gear.iter().any(|g| g.0 == at) {
-                        gear.push((at, mesh as u32, 0));
-                    }
-                }
-            }
+            // (a wielded weapon hangs on its hand, in a fight or out of one, where the worn meshes the server lists have
+            // nothing on that hand already: `gear_with_weapons`)
+            let held = [6u32, 8].map(|slot| world.weapon_of(id, slot));
+            // (a melee energy weapon glows in its hand: `blade`)
+            chars.blade_tints = held.map(|t| t.and_then(blade_tint));
+            let gear = gear_with_weapons(world.equipment.get(&id).map_or(&[][..], |g| g.as_slice()), held, &weapon_mesh);
             let drawn = (vehicle.unwrap_or(0), scale.to_bits());
             chars.looked_at(id, drawn, position, view);
             if let Some(parts) = chars.parts(id, info.breed, info.sex, action, jumped, (id % 997) as f32 * 3.0, speed, scale, &info.textures, &info.clothes, &gear, social, swing, weapon, fighting, world.held_action(id), deform, vehicle) {
@@ -9008,6 +9035,47 @@ mod door_tests {
         w.specials_changed = false;
         w.add(&Message { kind: SPECIAL_ATTACK_WEAPON, identity: (0xc350, own), data }.frame(1));
         assert!(!w.specials_changed);
+    }
+
+    /// A held weapon's mesh goes to its hand's place, the right hand's for wear place 6 and the left's for 8, where the
+    /// listed meshes leave the hand empty; a weapon without a mesh hangs nothing, and what is listed stays as it is.
+    #[test]
+    fn held_weapons_hang_in_the_empty_hands() {
+        let mesh_of = |template: u32| (template != 9).then_some(template + 100);
+        let listed = [(0u8, 40250u32, 0u32), (5, 0x2cff, 7)];
+        assert_eq!(gear_with_weapons(&listed, [None, None], &mesh_of), listed.to_vec());
+        assert_eq!(gear_with_weapons(&listed, [Some(1), None], &mesh_of), vec![(0, 40250, 0), (5, 0x2cff, 7), (1, 101, 0)]);
+        assert_eq!(gear_with_weapons(&[], [Some(1), Some(2)], &mesh_of), vec![(1, 101, 0), (2, 102, 0)]);
+        assert_eq!(gear_with_weapons(&[], [None, Some(2)], &mesh_of), vec![(2, 102, 0)]);
+        // (a weapon with no mesh of its own)
+        assert_eq!(gear_with_weapons(&[], [Some(9), Some(2)], &mesh_of), vec![(2, 102, 0)]);
+        // (the hand the update already fills keeps what is listed there)
+        assert_eq!(gear_with_weapons(&[(1, 555, 0)], [Some(1), Some(2)], &mesh_of), vec![(1, 555, 0), (2, 102, 0)]);
+    }
+
+    /// `MAO_GAME`: a creature the server told to hold a weapon is drawn with the weapon's mesh in its hand, as a person
+    /// is: the original hangs it on whatever body the holder has (Gamecode FUN_1009cda2). The cyborgs' body (template
+    /// 0x44f1, `android.cir`, with both hands' attachment points) with an Ofab Shark (0x40b83, mesh 0x4019c) in place 6
+    /// has more parts than with its hands empty. Until 2026-12-31 a creature was drawn with the meshes of its own update
+    /// alone, and the server lists no weapon there for most of them: the cyborgs fired with empty hands.
+    #[test]
+    fn a_creature_holds_the_weapon_it_was_told() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let db = Arc::new(ResourceDatabase::open_game(std::path::Path::new(&game)).unwrap());
+        set_item_db(db.clone());
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let base = Message { kind: n3::ENTITY_INFO, identity: (0xc350, 1), data: hex("003a04206aca0000021c43f5f0c7410028f643dc31c6000000003f38bec4000000003f31371600000741094d6f7068696e673400001812410001000100000f7e00000000") }.entity_info().unwrap();
+        let mut w = World { own: 1, ..World::default() };
+        w.entities.insert(2, ([0.0; 3], 0));
+        w.infos.insert(2, n3::EntityInfo { breed: 6, sex: 0, template: Some(0x44f1), meshes: Vec::new(), ..base });
+        let parts = |w: &World| {
+            let mut chars = Characters::new(db.clone()).ok();
+            overlay_model(w, &BTreeMap::new(), &mut chars, &|_| true, false, None).0.parts.len()
+        };
+        let bare = parts(&w);
+        assert!(bare > 0);
+        w.weapons.insert((2, 6), 0x40b83);
+        assert!(parts(&w) > bare, "the rifle is not drawn: {bare} parts with it and without");
     }
 
     /// `MAO_GAME`: a body with a gun in its hand has the gun's fire point among its frames (`gunfire::FIRE_POINTS`), ahead

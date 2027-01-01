@@ -4,6 +4,14 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Creatures
+
+- Creatures hold their weapons. Cyborgs, the Shadowlands' minions, the Hiisi and other creatures that fight with a
+  gun or a blade went through the attack with empty hands; the weapon is in the hand now, and a gun's flash and
+  tracer start at its muzzle.
+
 ## 0.1.35 (2026-12-25)
 
 Trading with another player shows what they offer and asks a last question that lists both sides, an item taken

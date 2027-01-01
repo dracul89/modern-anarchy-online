@@ -2456,3 +2456,12 @@ in both orders, one's own item out by its slot, the places after a decline. Stil
 - [ ] **2** A click on the partner's item: nothing happens
 - [ ] **2** After one side has accepted, an item dragged in does not show on either side
 - [ ] **3** A partner on a client of 0.1.34 or older takes an item out: it stays in your list (it is still in the trade on the server)
+
+## A creature's weapon in its hand (2026-12-31)
+
+Headless only so far (the cyborgs' body with a rifle told, `creature 44f1` with `MAO_CREATURE_WEAPONS`).
+
+- [ ] **1** Cyborgs (any camp): each holds its gun, standing and in the fight; the flash and the tracer start at the muzzle
+- [ ] **2** The Shadowlands' minions (Calan-Cur, Corrupted Xan-Cur) hold their Fire Spouters, the Hiisi berserkers their swords
+- [ ] **3** The gun sits in the hand the right way round, and at a creature drawn larger or smaller than its template it is of the body's size
+- [ ] **4** NPCs of a person's shape (ICC Peacekeepers, guards) hold one weapon in a hand, not two over each other
