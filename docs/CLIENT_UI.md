@@ -718,6 +718,24 @@ position, mesh, texture, layer), which were only taken from the appearance updat
 there from the first sight of a character. Seen live: the rifle in both hands on entering. Not ported: the mirrored
 side for a left-hand weapon with the can-flag 0x800000, the social places.
 
+**A creature's weapon in its hand (2026-12-31, `net.rs::gear_with_weapons`).** A player's report of the day: the
+cyborgs played their attack with no gun in the hand. "Every character" above was not true: the scene builder has one
+road for a body of the breed tables and one for a body of a creature template (every NPC's), and only the first hung
+the held weapons; a creature was drawn with the meshes its own full update lists. For most NPCs of a person's shape
+the server lists the weapon's mesh there, so the gap did not show on Arete's peacekeepers and shopkeepers; for most
+creatures it lists none and names the weapon in the `WeaponItemFullUpdate` alone (of the NPC weapons with a mesh in
+the captures of 2026-10-30 and 31: listed for 296, not for 180, among them the Shadowlands' minions with their Fire
+Spouters and the Hiisi with their swords; tool: `cargo run -p mao-net --example npc_weapons <dump.txt>...`).
+FUN_1009cda2 asks for the holder's character mesh whatever the body is (FUN_100590b1), so the original hangs the
+weapon on a creature as on a person, where the body has the hand's attachment point. Both roads go through
+`gear_with_weapons` now: the listed meshes and, in each hand they leave empty, the mesh of the weapon held there.
+Of the 1,470 creature records, 815 have both hands' points, 42 one and 613 none (`cargo run -p mao-formats --example
+bodyhands <game> [text]`); the cyborgs' body (`android.cir`, template 0x44f1) has both. With the mesh in the hand the
+creature's gun fire starts at the gun's fire point (`fire_frames`) and a melee energy blade glows along its mesh.
+Picture: `creature 44f1 out.png` with `MAO_CREATURE_WEAPONS=<right template hex>[,<left>]`. No capture holds a
+cyborg: which weapon the server names for one, and that it names one at all, is taken from the player's report that
+the attack (the weapon's animation) played. Not done: a polymorphed player's weapons (drawn without, as before).
+
 **One's own death (2026-11-11, `World::own_died_of`, `feedback::death`, `net.rs`).** What happens, from two live
 deaths of the test character with the trace on: the hit that takes the last health comes with a death reason; the
 character's `CharacterAction` 99 follows with its death animation, and the creatures stop fighting it; it lies dead
