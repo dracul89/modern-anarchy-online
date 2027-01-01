@@ -4,7 +4,9 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.36 (2026-12-31)
+
+Creatures that fight with a gun or a blade hold it in the hand; cyborgs and others attacked with empty hands.
 
 ### Creatures
 
