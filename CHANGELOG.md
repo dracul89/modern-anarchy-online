@@ -4,7 +4,10 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
-## Unreleased
+## 0.1.37 (2027-01-02)
+
+Other players show their organization under their name, the nano programs window scrolls and is as tall as you make
+it, and docked windows begin at the top of the screen when the mini toolbar is off.
 
 ### Other players
 
