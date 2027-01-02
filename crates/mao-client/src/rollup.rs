@@ -146,7 +146,7 @@ pub struct Line {
 /// missing).
 pub fn parse(text: &str) -> Vec<Line> {
     text.lines()
-        .filter(|line| !line.starts_with(SCROLL_KEY))
+        .filter(|line| !line.starts_with(SCROLL_KEY) && !line.starts_with(GRIP_KEY))
         .filter_map(|line| {
             let mut words: Vec<&str> = line.split_whitespace().collect();
             let mut flag = words.pop()?;
@@ -179,6 +179,26 @@ pub fn render_scroll(scroll: f32) -> String {
     format!("{SCROLL_KEY}{:.1}\n", scroll)
 }
 
+/// The line of `rollup.ini` that says the nano programs' page is sized by its grip. Until 2027-01-02 that page was
+/// as tall as all its programs' rows (`gridfit.rs`), and that height is what an older file keeps for it: a file
+/// without the line has the page start at this client's starting height again, once. (With a decimal, as the
+/// scroll's line, so that no reader takes it for a page's.)
+const GRIP_KEY: &str = "programs_by_grip ";
+
+/// Whether `rollup.ini` was written since the nano programs' page is sized by its grip.
+pub fn parse_by_grip(text: &str) -> bool {
+    text.lines().any(|l| l.starts_with(GRIP_KEY))
+}
+
+/// The height a page of `rollup.ini` starts with: the file's, but for the nano programs' page of a file from before
+/// its grip sized it (`by_grip` false), which starts at this client's starting height.
+fn kept_height(line: &Line, by_grip: bool) -> f32 {
+    match line.height {
+        Some(height) if by_grip || line.name != "Nano programs" => height,
+        _ => default_height(&line.name),
+    }
+}
+
 pub fn render(lines: &[Line]) -> String {
     lines.iter().map(|l| format!("{} {}{}\n", l.name, l.expanded as u8, l.height.map_or(String::new(), |h| format!(" {}", h.round())))).collect()
 }
@@ -191,6 +211,7 @@ fn load(state: &mut Rollup) {
     let text = if disabled() { None } else { std::fs::read_to_string(path()).ok() };
     // (the column's scroll as it was left, FUN_100489f9's `scroll_offset`)
     state.scroll = text.as_deref().and_then(parse_scroll).unwrap_or(0.0).max(0.0);
+    let by_grip = text.as_deref().is_none_or(parse_by_grip);
     let list = text.map(|t| parse(&t));
     state.seeded = disabled() || list.is_some();
     let mut list = list.unwrap_or_else(|| DEFAULT.iter().map(|n| Line { name: n.to_string(), expanded: true, height: None }).collect());
@@ -200,7 +221,7 @@ fn load(state: &mut Rollup) {
     if let Ok(free) = std::env::var("MAO_UNDOCK") {
         list.retain(|l| !free.split(',').any(|n| n.trim() == l.name));
     }
-    state.pages = list.into_iter().map(|l| Page { height: l.height.unwrap_or_else(|| default_height(&l.name)), name: l.name, expanded: l.expanded, width: WIDTH, shown: 0 }).collect();
+    state.pages = list.into_iter().map(|l| Page { height: kept_height(&l, by_grip), name: l.name, expanded: l.expanded, width: WIDTH, shown: 0 }).collect();
 }
 
 fn save(state: &Rollup) {
@@ -208,7 +229,7 @@ fn save(state: &Rollup) {
         return;
     }
     let list: Vec<Line> = state.pages.iter().map(|p| Line { name: p.name.clone(), expanded: p.expanded, height: Some(p.height) }).collect();
-    let _ = std::fs::write(path(), render(&list) + &render_scroll(state.scroll));
+    let _ = std::fs::write(path(), render(&list) + &render_scroll(state.scroll) + GRIP_KEY + "1.0\n");
 }
 
 /// Whether the window is a page of the rollup area now.
@@ -425,9 +446,9 @@ struct Pressed {
     carry: Option<egui::Vec2>,
 }
 
-/// A docked window that is as tall as its rows (`gridfit.rs`, the NCU's and the nano programs' grids) gives its page's
-/// view height here each frame, before it is shown; `None` gives the page back to its grip (their list mode). This
-/// client's own: the original's pages are sized by the grip alone.
+/// A docked window that is as tall as its rows (`gridfit.rs`: the NCU's grid and the wear view; the nano programs'
+/// until 2027-01-02, see [`snap`]) gives its page's view height here each frame, before it is shown; `None` gives
+/// the page back to its grip (their list mode). This client's own: the original's pages are sized by the grip alone.
 pub fn set_fit(name: &str, height: Option<f32>) {
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let state = &mut *guard;
@@ -436,6 +457,28 @@ pub fn set_fit(name: &str, height: Option<f32>) {
     state.fitted.push(name.to_string());
     if let Some(p) = state.pages.iter_mut().find(|p| p.name == name) {
         p.height = height.max(0.0);
+    }
+}
+
+/// A docked window whose grid scrolls (`gridfit.rs`, `Rule::Scrolled`: the nano programs) brings its page's view to
+/// whole rows here once the page is let go: the grip sizes the page as the original's does, and the height it is
+/// left at comes to the nearest whole row. This client's own.
+pub fn snap(name: &str, height: f32) {
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let state = &mut *guard;
+    if snap_in(&mut state.pages, name, height) {
+        save(state);
+    }
+}
+
+/// [`snap`] in a list of pages: whether the page's height changed.
+fn snap_in(pages: &mut [Page], name: &str, height: f32) -> bool {
+    match pages.iter_mut().find(|p| p.name == name) {
+        Some(p) if (p.height - height).abs() > 0.5 => {
+            p.height = height.max(0.0);
+            true
+        }
+        _ => false,
     }
 }
 
@@ -690,6 +733,32 @@ mod tests {
         // (an older file's lines have no height)
         assert_eq!(parse("Nano programs 1\n"), [Line { name: "Nano programs".into(), expanded: true, height: None }]);
         assert!(parse("Wear\nNCU yes\n 1\nTeam 1 tall\n").is_empty());
+    }
+
+    /// A file from before the nano programs' page was sized by its grip keeps the height of all its programs' rows
+    /// for it: that page starts at this client's starting height, once; the other pages keep theirs, and a file
+    /// written since keeps the page's too.
+    /// A page let go between two rows comes to the whole rows its window names, and is left alone once there.
+    #[test]
+    fn a_scrolled_page_comes_to_whole_rows() {
+        let mut pages = vec![Page { name: "Nano programs".into(), expanded: true, height: 178.0, width: WIDTH, shown: 0 }];
+        assert!(snap_in(&mut pages, "Nano programs", 184.0));
+        assert_eq!(pages[0].height, 184.0);
+        assert!(!snap_in(&mut pages, "Nano programs", 184.0));
+        assert!(!snap_in(&mut pages, "NCU", 100.0));
+    }
+
+    #[test]
+    fn an_older_files_programs_page_starts_anew() {
+        let old = "Wear 1 300\nNano programs 1 1290\nscroll_offset 12.0\n";
+        assert!(!parse_by_grip(old));
+        let heights = |text: &str| parse(text).iter().map(|l| kept_height(l, parse_by_grip(text))).collect::<Vec<f32>>();
+        assert_eq!(heights(old), [300.0, default_height("Nano programs")]);
+        let new = format!("{old}{GRIP_KEY}1.0\n");
+        assert!(parse_by_grip(&new));
+        assert_eq!(parse(&new).len(), 2);
+        assert_eq!(heights(&new), [300.0, 1290.0]);
+        assert_eq!(parse_scroll(&new), Some(12.0));
     }
 
     /// A page is its header and a row rolled up; expanded, the header, 3 rows, its view and the 5 of the grip.

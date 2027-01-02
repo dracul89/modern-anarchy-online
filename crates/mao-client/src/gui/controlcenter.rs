@@ -155,6 +155,17 @@ pub fn fit_toolbar(sizes: &[egui::Vec2], width: f32) -> Vec<egui::Vec2> {
     sizes.iter().map(|s| egui::vec2(s.x * scale, (s.y * scale).round())).collect()
 }
 
+/// Gives the mini toolbar's view its buttons, as long as the rollup column under it, and has it give up its room
+/// while it is hidden (`cc_mini_toolbar` off): the rollup dock under it, and the column of docked windows in that,
+/// then begin at the screen's top. This client's own (the user, 2027-01-02: "when mini toolbar is not present
+/// windows should start at the top"): the original's `MiniToolbar_c` is made with no flags (FUN_10072ced,
+/// `View::View(element, 0, true)`), and a hidden view without the flag 0x100 keeps its place in its parent's
+/// layout, so the original leaves the row's height empty over the column.
+fn fit_mini_toolbar(node: &mut super::view::Node, sizes: &[egui::Vec2]) {
+    node.control = Box::new(MiniToolbar { sizes: fit_toolbar(sizes, crate::rollup::WIDTH) });
+    node.flags |= super::view::FLAG_COLLAPSE;
+}
+
 impl Control for MiniToolbar {
     fn class(&self) -> &'static str {
         "CCMiniToolbar"
@@ -449,8 +460,7 @@ impl ControlCenter {
         for n in &mut tree.nodes {
             if n.control.class() == "CCMiniToolbar" {
                 let sizes: Vec<egui::Vec2> = MINI_TOOLBAR.iter().map(|(_, _, off, _)| skin.get(off).map_or(egui::vec2(20.0, 20.0), |s| s.size)).collect();
-                // (as long as the rollup column under it)
-                n.control = Box::new(MiniToolbar { sizes: fit_toolbar(&sizes, crate::rollup::WIDTH) });
+                fit_mini_toolbar(n, &sizes);
                 continue;
             }
             if let Some(m) = n.control.as_any_mut().downcast_mut::<CCMenuView>() {
@@ -984,6 +994,72 @@ mod tests {
         assert_eq!(view.preferred(&Measure::default(), false).map(|p| (p.x, p.y)), Some((99.0, 47.0)));
         view.shown = vec![false; 4];
         assert_eq!(view.places().0.len(), 0);
+    }
+
+    /// `MAO_GAME`: with the mini toolbar switched off (`cc_mini_toolbar`), the rollup dock begins at the screen's
+    /// top, in the game's own skin and in the bundled ones; with it on, under the toolbar's row. Until 2027-01-02
+    /// the hidden toolbar kept its row, and the column of docked windows began 25 pixels down under nothing.
+    #[test]
+    fn the_rollup_dock_begins_at_the_top_without_the_mini_toolbar() {
+        let Some(game) = std::env::var_os("MAO_GAME") else { return };
+        let default = std::path::Path::new(&game).join("cd_image/gui/Default");
+        let mut skins = vec![("Default".to_string(), vec![default.clone()], None)];
+        if let Some(bundled) = crate::theme::bundled_gui_dir() {
+            skins.extend(["AOU_CYT", "AOU_Translucent", "AOU_Slim_CNI", "AOU_Slim_CNT"].map(|s| (s.to_string(), vec![bundled.join(s), default.clone()], Some(bundled.join(s)))));
+        }
+        for (skin, dirs, own) in skins {
+            let dock_top = |toolbar: bool| {
+                let mut store = Store::load(Some(&default), own.as_deref());
+                for (name, on) in [("cc_mini_toolbar", toolbar), ("cc_rollup_panel", true), ("cc_section1", true)] {
+                    store.set(name, Variant::from(on));
+                }
+                let (mut tree, root) = crate::gui::load_view(&dirs, "ControlCenter.xml", "").unwrap();
+                for n in &mut tree.nodes {
+                    if n.control.class() == "CCMiniToolbar" {
+                        fit_mini_toolbar(n, &[egui::vec2(20.0, 20.0); 10]);
+                    }
+                }
+                let dock = tree.find(root, "RollupControllerDock").unwrap();
+                tree.get_mut(dock).control = Box::new(crate::gui::view::Spacer { min: crate::gui::geom::Point::new(14.0, 14.0), max: crate::gui::geom::Point::new(14.0, 16000.0) });
+                let stats = BTreeMap::from([(54u32, 50i64), (389, 0xff)]);
+                tree.apply_criteria(&|c| store.criteria(c, &stats, &perk_count));
+                crate::gui::host::fit(&mut tree, root, egui::vec2(1280.0, 800.0));
+                assert!(tree.is_visible(dock), "{skin}");
+                crate::gui::host::screen_rect(&tree, dock, egui::pos2(0.0, 0.0)).top()
+            };
+            assert!(dock_top(true) >= 19.0, "{skin}: {}", dock_top(true));
+            assert_eq!(dock_top(false), 0.0, "{skin}");
+        }
+    }
+
+    /// The mini toolbar switched while playing: the views are laid out again, so the toolbar comes into its row over
+    /// the rollup dock, and goes with its row when it is switched off. Until 2027-01-02 a switch left the layout as
+    /// it was (the control center was laid out only when the screen's size changed): the toolbar, which had given up
+    /// its room, stood as a sliver in the screen's corner with the column of docked windows over it.
+    #[test]
+    fn a_switched_mini_toolbar_is_laid_out_again() {
+        let xml = r#"<root><View view_layout="horizontal"><VLayoutSpacer/><View h_alignment="RIGHT" view_layout="vertical"><CCMiniToolbar activate_criteria="dvalue:on"/><View name="RollupControllerDock"/></View></View></root>"#;
+        let (mut tree, root) = crate::gui::load(xml, "").unwrap();
+        for n in &mut tree.nodes {
+            if n.control.class() == "CCMiniToolbar" {
+                fit_mini_toolbar(n, &[egui::vec2(20.0, 20.0); 10]);
+            }
+        }
+        let bar = (0..tree.nodes.len()).find(|&i| tree.get(i).control.as_any().is::<MiniToolbar>()).unwrap();
+        let dock = tree.find(root, "RollupControllerDock").unwrap();
+        tree.get_mut(dock).control = Box::new(crate::gui::view::Spacer { min: crate::gui::geom::Point::new(14.0, 14.0), max: crate::gui::geom::Point::new(14.0, 16000.0) });
+        let mut rects = |on: bool| {
+            tree.apply_criteria(&|_| on);
+            crate::gui::host::fit(&mut tree, root, egui::vec2(1280.0, 800.0));
+            let rect = |id| crate::gui::host::screen_rect(&tree, id, egui::pos2(0.0, 0.0));
+            (rect(bar), rect(dock))
+        };
+        assert_eq!(rects(false).1.top(), 0.0);
+        let (bar_on, dock_on) = rects(true);
+        assert_eq!((bar_on.left(), bar_on.right(), bar_on.top()), (1280.0 - crate::rollup::WIDTH, 1280.0, 0.0));
+        assert_eq!(dock_on.top(), bar_on.bottom());
+        assert!(dock_on.top() >= 19.0, "{dock_on:?}");
+        assert_eq!(rects(false).1.top(), 0.0);
     }
 
     /// The bundled AOU skins' control centers: their menu rows show (the values from the game's Default and the skin's

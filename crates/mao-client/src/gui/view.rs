@@ -346,7 +346,8 @@ impl Tree {
     }
 
     /// GUI.dll FUN_1006f697: each view's `activate_criteria` evaluated (a `CriteriaMonitor_c`) and the view shown or
-    /// hidden by it (`View::Show`); true when one changed.
+    /// hidden by it (`View::Show`); true when one changed. A change has the tree laid out again: a view with
+    /// [`FLAG_COLLAPSE`] gives up its room while hidden and takes it back when shown.
     pub fn apply_criteria(&mut self, holds: &dyn Fn(&str) -> bool) -> bool {
         let mut changed = false;
         for n in &mut self.nodes {
@@ -362,6 +363,7 @@ impl Tree {
         }
         if changed {
             self.cache.borrow_mut().clear();
+            self.relayout = true;
         }
         changed
     }

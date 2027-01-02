@@ -2465,3 +2465,14 @@ Headless only so far (the cyborgs' body with a rifle told, `creature 44f1` with 
 - [ ] **2** The Shadowlands' minions (Calan-Cur, Corrupted Xan-Cur) hold their Fire Spouters, the Hiisi berserkers their swords
 - [ ] **3** The gun sits in the hand the right way round, and at a creature drawn larger or smaller than its template it is of the body's size
 - [ ] **4** NPCs of a person's shape (ICC Peacekeepers, guards) hold one weapon in a hand, not two over each other
+
+## Others' organizations, the nano programs scrolled, the column from the top (2027-01-02)
+
+Headless only so far (a captured player update in a test; previews of the nano programs window and the column).
+
+- [ ] **1** In a city, players in an organization show its name under their own, with `IsOrgNameShownOverHead` on
+- [ ] **2** The docked nano programs window: the grip makes it taller and shorter, it comes to whole rows when let go, and the wheel or the bar scrolls the rest
+- [ ] **3** The free nano programs window can be dragged down to one row and up to all of them, and keeps its size over a restart
+- [ ] **4** A character new to this client has its programs in rows that fit the docked window, with no bar under them
+- [ ] **5** Mini toolbar off (the control center's menu): the docked windows begin at the screen's top; on again, under the toolbar
+- [ ] **6** Switched on and off in the option panel while playing, the mini toolbar stands whole over the column each time, with no sliver in the corner and no empty row
