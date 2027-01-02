@@ -11672,3 +11672,73 @@ Tests: `shop::tests` (`a_player_trade_runs_as_captured`, `the_final_question_com
 `credits_are_written_out`, `a_trades_item_reads_as_a_line`),
 `net::tests::a_trades_items_leave_and_come_back_by_the_first_free_place`, and the stranger's backpack in the
 survival pack test.
+
+## Others' organizations, the nano programs scrolled, the column from the top (2027-01-02)
+
+The user, 2027-01-02: "other players should have their org thier name. nano program should scrollable and not have
+programs keeping the window. when mini toolbar is not present windows should start at the top".
+
+**A player's organization comes in the player's own update.** The name tags already drew an organization under the
+name (`nametag.rs`, `World::orgs`), but `orgs` was filled by `OrgInfoPacket` alone (`2e2a4a6b`), and the server sends
+that for few players. A player's `SimpleCharFullUpdate` (`271b3a6b`) carries the organization itself when bit 26 of
+its flags is set (`0x4000000`): Gamecode's reader FUN_1007916d takes, after the name block, a word (the
+organization's number, in versions over 0x39) and a string (a short length and the name), and the executor
+FUN_1007835c (`if (flags >> 0x1a & 1)`) sets stat 5 and the name by FUN_1003f765, the very calls `OrgInfoPacket`'s
+handler FUN_10076469 makes. `mao_net::n3::entity_info` read past both; it now gives them as
+`EntityInfo::organization` (`player_organization`), and `net/entities.rs` keeps the name in `orgs` (an empty one
+takes the old name away). In the capture of 2026-10-31 (`arete-20261031-0842`) 127 of 165 players have the
+organization in their update and 5 are named by a packet of their own (`cargo run -p mao-net --example org_names
+<dump>`); of the 736 player updates in that day's captures 593 have the bit. The capture of 2026-10-30 has 392
+player updates and none with the bit; why is not known. Test:
+`net::door_tests::another_players_organization_is_kept` (a captured update, the character's name changed).
+**Not seen in a played game.**
+
+**The nano programs window scrolls** (this client's own; it replaces what "Windows that keep to their cells" says of
+the nano programs). `gridfit.rs` has a third rule, `Rule::Scrolled { least }`: the window keeps the height it is
+given, brought to whole rows when it is let go, from one row up to all of them (as far as the screen holds them),
+with the bar's room beside the cells while rows are left out; its width comes to whole columns as before. The NCU
+window keeps `Rule::Rows`. Docked, the page is sized by its grip as the original's is (`rollup::set_fit` is no
+longer called for it), and `rollup::snap` brings the height it is let go at to whole rows. Three things went with
+it:
+
+- *A measure has to hold.* The window's first layout has its school buttons in one row and the second in two, so the
+  view measured 24 taller at first and a height reckoned in rows from it came out a row short (the docked page went
+  178, 160, 142). `gridfit::note` now marks a measure `steady` when the room around the view is the same twice
+  running, and a `Scrolled` window has no limits until then.
+- *New programs wait for the first layout.* Programs without a remembered cell are placed along the grid's columns
+  (`places::arrange_listed`, `NanoView_c` FUN_100d48a9's `GetFirstFreePos`). At the window's first frame the grid
+  still had the eight columns it is made with, so a character's programs were placed eight to a row, and in a docked
+  window (five columns) a bar stood under them. `nanoprograms.rs` now places them once `multilist::grid_measure`
+  has a layout, after `multilist::update` has given the grid that layout's width. Cells remembered from before are
+  kept as they are.
+- *An older `rollup.ini`.* Its "Nano programs" page has the height of all the programs (it was set every frame).
+  The file now ends with a line `programs_by_grip 1.0`; one without it has that page start at its default height
+  once (`rollup::parse_by_grip`, `kept_height`).
+
+Tests: `gridfit::tests::a_scrolled_window_is_as_tall_as_it_is_made`, `a_measure_holds_when_it_comes_twice`,
+`rollup::tests::an_older_files_programs_page_starts_anew`, `a_scrolled_page_comes_to_whole_rows`. Seen in previews
+(`MAO_UI_PREVIEW=nanos MAO_PROGRAMS=<70 healing programs> MAO_PROGRAMS_SCHOOL=1`, docked and with
+`MAO_UNDOCK=...,Nano programs MAO_FIT_START=300x150`): three whole rows docked with a bar beside them, one row and
+five rows free. **The grip and the window's edge were not dragged, and nothing was tried in a played game.** A free
+window saved at its old tall size stays that tall until it is sized.
+
+**The column begins at the top without the mini toolbar** (this client's own). The skins' `ControlCenter.xml` put
+`CCMiniToolbar` (shown by `dvalue:cc_mini_toolbar && dvalue:cc_rollup_panel && dvalue:cc_section1`) over
+`RollupControllerDock` in one vertical view, and the column of docked windows begins at that dock's top
+(`rollup::set_dock`). The original's `MiniToolbar_c` is made with no view flags (FUN_10072ced: `View::View(element,
+0, true)`), and a hidden view without the flag 0x100 keeps its place in its parent's layout (`View::SetFlags`
+0x1014ddb0 lays the parent out again when that flag changes on a hidden view), so with the toolbar off the original
+leaves its row's height empty over the column, as this client did (the dock's top at 25 on a screen 720 high).
+`gui/controlcenter.rs` `fit_mini_toolbar` now gives the toolbar's view that flag (`FLAG_COLLAPSE`), and the dock and
+the column begin at the screen's top. Test (needs `MAO_GAME`):
+`gui::controlcenter::tests::the_rollup_dock_begins_at_the_top_without_the_mini_toolbar`, over the game's skin and
+the four bundled ones. Seen in a preview with `MAO_DVALUES=cc_mini_toolbar=false`. In the offline previews every
+page of the column counts as shown (no frame is begun), so a single page stands under the room of the others there;
+`MAO_UNDOCK=Wear,NCU,Team,Faction` takes them out.
+
+A switch while playing lays the control center out again (`Tree::apply_criteria` sets `relayout` when a view's
+criteria change). The control center used to be laid out only when the screen's size changed (`host::fit`), which
+did no harm while a hidden view kept its room; with the toolbar collapsed, switching it on in the option panel left
+it where the old layout had nothing for it, a sliver 15 pixels from the screen's right edge with the column over it
+(the user's screenshot of 2027-01-02, "mini toolbar is worse"), and switching it off left its row empty. Test
+(no game needed): `gui::controlcenter::tests::a_switched_mini_toolbar_is_laid_out_again`.

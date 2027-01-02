@@ -9078,6 +9078,25 @@ mod door_tests {
         assert!(parts(&w) > bare, "the rifle is not drawn: {bare} parts with it and without");
     }
 
+    /// Another player's organization is kept from the server's `OrgInfoPacket` (2e2a4a6b), which follows the
+    /// player's own announcement (captured 2026-10-31: "Warrior Lords", "Untamed Love Machines").
+    #[test]
+    fn another_players_organization_is_kept() {
+        let hex = |s: &str| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let mut w = World { own: 1, ..World::default() };
+        w.add(&Message { kind: 0x2e2a4a6b, identity: (0xc350, 0x7afc14fd), data: hex("000000024b000d57617272696f72204c6f726473") }.frame(1));
+        assert_eq!(w.orgs.get(&0x7afc14fd).map(String::as_str), Some("Warrior Lords"));
+        w.add(&Message { kind: 0x2e2a4a6b, identity: (0xc350, 0x70cbbed0), data: hex("00002008010015556e74616d6564204c6f7665204d616368696e6573") }.frame(1));
+        assert_eq!(w.orgs.get(&0x70cbbed0).map(String::as_str), Some("Untamed Love Machines"));
+        // (most players' organization is in their own announcement, with the flags' bit 26: a captured one, its
+        // character's name changed)
+        let update = hex("003a04004aca0000028f454a25dc420edc28446df6a1000000003f610d50000000003ef4078c0000066805416e6e610000181241000100010000007000000000000500060006000600120009000d0024f80100044469616701002300000000000064001f000000002a00000000000000008000000008010001000100010001000000030000000000000000000000000000000000009cf909000003f1000017a600000000000000000000000000000001000000000000000000000002000000000000000000000003000000000000000000000004000000000000000000000fc40000009cf9000000000401000183520000000002050004193e000417bf000000000000");
+        let info = Message { kind: n3::ENTITY_INFO, identity: (0xc350, 9), data: update.clone() }.entity_info().unwrap();
+        assert_eq!((info.name.as_str(), info.organization.clone()), ("Anna", Some((0x24f801, "Diag".to_string()))));
+        w.add(&Message { kind: n3::ENTITY_INFO, identity: (0xc350, 9), data: update }.frame(1));
+        assert_eq!(w.orgs.get(&9).map(String::as_str), Some("Diag"));
+    }
+
     /// `MAO_GAME`: a body with a gun in its hand has the gun's fire point among its frames (`gunfire::FIRE_POINTS`), ahead
     /// of the hand that holds it; one with nothing in hand, or with a sword, has none. The medium shotgun's mesh (7797)
     /// has its fire point 0.59 along its barrel.

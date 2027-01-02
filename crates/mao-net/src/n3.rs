@@ -2272,6 +2272,8 @@ pub struct EntityInfo {
     /// copies to a new character's byte +0x21d: set, the character's own special attacks are refused (Gamecode's control
     /// state, fear). 0 in all of the captures' 7165 updates.
     pub refuses: bool,
+    /// A player's organization, with the flags' bit 26: its number and its name ([`player_organization`]).
+    pub organization: Option<(u32, String)>,
 }
 
 /// The dead character a corpse's announcement (`4f474e05` of an object 0xc76a) names: its stats 415 and 416 are that
@@ -2425,6 +2427,34 @@ pub fn follow_target(m: &Message) -> Option<FollowTarget> {
         2 => Some(FollowTarget { mode, target: (word(3)?, word(7)?), start: place(15)?, waypoints: places(27)? }),
         _ => None,
     }
+}
+
+/// The organization a player's full update names, with the flags' bit 26: its number (a word, in versions after 0x39)
+/// and its name (a short's length and the bytes), read in the reader's order (Gamecode FUN_1007916d) from after the
+/// word at `+0xa0`, where [`player_monster_and_scale`] reads past them. The exec FUN_1007835c sets the number as the
+/// character's stat 5 and the name by FUN_1003f765, as the `OrgInfoPacket`'s handler FUN_10076469 does. Of the 736
+/// player updates in the captures of 2026-10-31, 593 have the bit; the server sends an `OrgInfoPacket` after an update
+/// for the few that have it not and are in an organization.
+fn player_organization(d: &[u8], mut at: usize, version: u8, flags: u32, flags2: u32) -> Option<(u32, String)> {
+    (flags & 0x400_0000 != 0).then_some(())?;
+    let take = |at: &mut usize, n: usize| -> Option<&[u8]> {
+        let b = d.get(*at..*at + n)?;
+        *at += n;
+        Some(b)
+    };
+    let string = |at: &mut usize| -> Option<&[u8]> {
+        let length = u16::from_be_bytes(take(at, 2)?.try_into().ok()?) as usize;
+        (length < 0x8000).then_some(())?;
+        take(at, length)
+    };
+    take(&mut at, 4 + 14)?;
+    if flags2 & 0x40_0000 != 0 {
+        string(&mut at)?;
+        string(&mut at)?;
+    }
+    let number = if version > 0x39 { u32::from_be_bytes(take(&mut at, 4)?.try_into().ok()?) } else { 0 };
+    let name = String::from_utf8_lossy(string(&mut at)?).trim_end_matches('\0').to_string();
+    Some((number, name))
 }
 
 /// A player's `MonsterData` and body scale, read on from after the word at `+0xa0` as the full update's reader does
@@ -3088,6 +3118,7 @@ impl Message {
             Some((monster, scale, mode, kept, robe, status, run_speed, modifier)) => (Some(monster), Some(scale), mode, kept, robe, status, run_speed, modifier),
             None => (None, scale, None, None, creature_robe, None, None, None),
         };
+        let organization = if flags & 1 == 0 { player_organization(d, at, version, flags, flags2) } else { None };
         let scale_modifier = creature.as_ref().and_then(|c| c.scale_modifier).or(player_modifier);
         let move_mode = creature.as_ref().and_then(|c| c.move_mode).or(player_mode);
         let move_status = creature.as_ref().and_then(|c| c.move_status).or(player_status);
@@ -3097,7 +3128,7 @@ impl Message {
         let tower_type = creature.as_ref().map(|c| c.tower_type);
         let tower_built = creature.as_ref().is_some_and(|c| c.tower_built);
         let level = creature.as_ref().map(|c| c.level);
-        Some(EntityInfo { version, flags, playfield, fighting, position, rotation, breed, sex, side, fatness, name, flags2, unknown_a0: model, textures, clothes, meshes, template, scale, monster, kept_scale, scale_modifier, robe, health, family, pet_type, tower_type, tower_built, move_mode, move_status, run_speed, level, natural_weapons, refuses })
+        Some(EntityInfo { version, flags, playfield, fighting, position, rotation, breed, sex, side, fatness, name, flags2, unknown_a0: model, textures, clothes, meshes, template, scale, monster, kept_scale, scale_modifier, robe, health, family, pet_type, tower_type, tower_built, move_mode, move_status, run_speed, level, natural_weapons, refuses, organization })
     }
 }
 

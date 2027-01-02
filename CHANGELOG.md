@@ -4,6 +4,24 @@ What each release changed, as a player meets it. The commits have the detail, an
 thing was read from the original client. The release workflow puts a version's section at the top of that release's
 notes (`docs/RELEASING.md`). Releases before 0.1.4 have their notes on the Releases page only.
 
+## Unreleased
+
+### Other players
+
+- Other players' organizations show under their names. Most players in an organization were shown with the name
+  alone.
+
+### Windows
+
+- The nano programs window scrolls. It is as tall as you make it, from one row of programs up, with a scroll bar
+  for the rest; it used to be as tall as all of a school's programs, docked or free. Docked, its grip sizes it
+  again.
+- Programs in a docked nano programs window stand in rows that fit it. A character's programs were first placed
+  eight to a row, with a bar under them in the docked window. (Programs already placed stay where they are:
+  "Auto Arrange" in the window's menu puts them in rows that fit.)
+- With the mini toolbar switched off, docked windows begin at the top of the screen; a gap of the toolbar's height
+  was left over them.
+
 ## 0.1.36 (2026-12-31)
 
 Creatures that fight with a gun or a blade hold it in the hand; cyborgs and others attacked with empty hands.

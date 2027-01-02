@@ -376,6 +376,16 @@ impl World {
             }
             // (and so is +0x21d, from the update's last byte, FUN_1007835c)
             self.control.entry(m.identity.1).or_insert_with(|| crate::spelllist::Control::new(info.refuses));
+            // (a player's organization, named in the update itself with the flags' bit 26: FUN_1007835c sets it as the
+            // `OrgInfoPacket`'s handler does. Until 2027-01-02 it was read past, and only the few players the server
+            // sends an `OrgInfoPacket` for had their organization under the name.)
+            if let Some((_, name)) = &info.organization {
+                if name.is_empty() {
+                    self.orgs.remove(&m.identity.1);
+                } else {
+                    self.orgs.insert(m.identity.1, name.clone());
+                }
+            }
             self.infos.insert(m.identity.1, info);
             if m.identity.1 != self.own && crate::team::with(|t| team_mate(t, m.identity.1)) {
                 self.team_seen.push(m.identity.1);

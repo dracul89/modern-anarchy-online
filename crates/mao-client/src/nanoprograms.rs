@@ -380,9 +380,16 @@ impl ProgramsWindow {
         // (placed by hand: each program at its kept cell, counted along the rows the grid is as wide as; before the
         // programs have come nothing is forgotten)
         let key = (crate::gui::iteminfo::NANO_IDENTITY, school as u32);
+        // (new programs wait for the grid's first layout in its window, and the grid takes that layout's width first:
+        // until 2027-01-02 the programs there at the window's first frame were placed along the eight columns the
+        // grid is made with, and stood eight to a row in a docked window five wide, a bar under them)
+        let laid = crate::gui::multilist::grid_measure(tree, list).is_some();
+        if laid {
+            crate::gui::multilist::update(tree, list);
+        }
         let columns = crate::gui::multilist::grid_columns(tree, list).unwrap_or(6).max(1);
         let listed: Vec<u32> = programs.iter().filter(|p| shown(p, school, &hidden)).map(|p| p.id).collect();
-        let placed = if programs.is_empty() { crate::places::remembered(key) } else { crate::places::arrange_listed(key, &listed, columns) };
+        let placed = if programs.is_empty() || !laid { crate::places::remembered(key) } else { crate::places::arrange_listed(key, &listed, columns) };
         let rows: Vec<crate::gui::multilist::Item> = programs
             .iter()
             .filter(|p| shown(p, school, &hidden))
@@ -428,19 +435,24 @@ impl ProgramsWindow {
             }
         }
         crate::gui::multilist::update(tree, list);
-        // (the grid as tall as its rows, `gridfit.rs`: `ROWS` of slots to start with, another for each the school's
-        // programs need, where they stand; docked, its rollup page takes that height)
+        // (the window as tall as it is made, in whole rows, its grid scrolled (`gridfit.rs`, `Rule::Scrolled`): `ROWS`
+        // of slots at least, another for each the school's programs need, where they stand; docked, its rollup page
+        // is sized by its grip, as the original's. Until 2027-01-02 the window and the page were as tall as all the
+        // programs' rows.)
         let docked = crate::rollup::docked("Nano programs");
         let limits = if in_list {
             None
         } else {
             let reached = listed.iter().filter_map(|id| placed.get(id)).map(|cell| cell.1 + 1).max().unwrap_or(0);
             crate::gui::multilist::set_fill_rows(tree, list, ROWS.max(if hand { reached } else { 0 }));
-            crate::gridfit::limits(ctx, "Nano programs", crate::gridfit::Rule::Rows { least: ROWS }, if docked { crate::rollup::page_room(ctx) } else { ctx.content_rect().height() })
+            let room = if docked { crate::rollup::page_room(ctx) } else { ctx.content_rect().height() };
+            let limits = crate::gridfit::limits(ctx, "Nano programs", crate::gridfit::Rule::Scrolled { least: ROWS }, room);
+            // (docked: the page let go comes to whole rows too)
+            if docked && let Some(l) = limits.filter(|l| l.min.y == l.max.y) {
+                crate::rollup::snap("Nano programs", l.min.y);
+            }
+            limits.filter(|_| !docked)
         };
-        if docked {
-            crate::rollup::set_fit("Nano programs", limits.map(|l| l.max.y));
-        }
         let skin = crate::skin::skin(ctx);
         let mut open = self.open;
         let mut hovered = None;

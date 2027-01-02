@@ -9,9 +9,13 @@
 //!   bar's room beside them while rows are left out. The columns and rows are the original's own
 //!   (`multilist::virtual_cells`, `MultiListView_c::RecalcVirtualSize`): where items stand in cells of their own the
 //!   columns come from the rows those reach, so the slots the grid draws and the window round them agree.
-//! * [`Rule::Rows`], the NCU and the nano programs: the window is as tall as its rows, `least` of them to start with
-//!   and one more for each the items need, up to what the screen (or the rollup column) holds; its width comes to
-//!   whole columns.
+//! * [`Rule::Rows`], the NCU: the window is as tall as its rows, `least` of them to start with and one more for each
+//!   the items need, up to what the screen (or the rollup column) holds; its width comes to whole columns.
+//! * [`Rule::Scrolled`], the nano programs: the window is as tall as it is made, in whole rows, from one to all of
+//!   them, with a bar's room beside them while rows are left out; its width comes to whole columns. (Until
+//!   2027-01-02 it was a [`Rule::Rows`] window. The user that day: "nano program should scrollable and not have
+//!   programs keeping the window": a character with some hundreds of programs had a window as tall as the screen
+//!   that could not be made smaller.)
 //!
 //! A window asks for its [`Limits`] before it is shown ([`limits`]), from what it measured the frame before
 //! ([`note`]); they are egui's least and most sizes of the whole window. List mode has none.
@@ -26,6 +30,8 @@ pub enum Rule {
     Slots { cells: usize, least: (usize, usize) },
     /// As tall as its rows, no fewer than `least`.
     Rows { least: usize },
+    /// As tall as it is made, in whole rows; its grid has no fewer than `least` rows of slots.
+    Scrolled { least: usize },
 }
 
 /// The least and most sizes of the whole window, its frame included.
@@ -41,7 +47,7 @@ pub struct Limits {
 fn rows_in(m: &GridMeasure, rule: Rule, cols: usize) -> usize {
     match rule {
         Rule::Slots { least, .. } => virtual_cells(m.held, cols, m.used).1.max(least.1).max(1),
-        Rule::Rows { least } => m.held.div_ceil(cols.max(m.used.0).max(1)).max(m.used.1).max(least).max(1),
+        Rule::Rows { least } | Rule::Scrolled { least } => m.held.div_ceil(cols.max(m.used.0).max(1)).max(m.used.1).max(least).max(1),
     }
 }
 
@@ -61,12 +67,12 @@ pub fn limits_of(m: &GridMeasure, around: egui::Vec2, rule: Rule, settled: bool,
     // while its items are arranged, and `held / the rows its items reach` where they stand in cells of their own)
     let most_cols = match rule {
         Rule::Slots { cells, least } => virtual_cells(m.held, 1, m.used).0.min(cells.max(m.used.0)).max(least.0).max(1),
-        Rule::Rows { .. } => usize::MAX,
+        Rule::Rows { .. } | Rule::Scrolled { .. } => usize::MAX,
     };
     // (the fewest columns and rows the window shows)
     let fewest = match rule {
         Rule::Slots { least, .. } => (least.0.max(1), least.1.max(1)),
-        Rule::Rows { .. } => (1, 1),
+        Rule::Rows { .. } | Rule::Scrolled { .. } => (1, 1),
     };
     // (the columns the width holds, and whether those are more than the slots stand in: a window left wider than
     // its slots, by items moved into more rows or by an older layout, is brought in to them)
@@ -85,6 +91,8 @@ pub fn limits_of(m: &GridMeasure, around: egui::Vec2, rule: Rule, settled: bool,
             Rule::Slots { .. } => (((high - if under { m.bar } else { 0.0 } - m.edge.y) / m.step.y).round() as usize).clamp(fewest.1.min(rows), rows),
             // (every row, as far as the room holds them: past that the grid's own bar)
             Rule::Rows { .. } => all(rows, under),
+            // (the rows in view, to the nearest whole one, as far as the room holds them)
+            Rule::Scrolled { .. } => all((((high - if under { m.bar } else { 0.0 } - m.edge.y) / m.step.y).round() as usize).clamp(1, rows), under),
         };
         (rows, shown, under)
     };
@@ -103,6 +111,7 @@ pub fn limits_of(m: &GridMeasure, around: egui::Vec2, rule: Rule, settled: bool,
             Limits { min: egui::vec2(across(fewest.0, true), down(fewest.1, false)).min(most), max: most }
         }
         Rule::Rows { .. } => Limits { min: egui::vec2(across(1, true), size.y), max: egui::vec2(f32::INFINITY, size.y) },
+        Rule::Scrolled { .. } => Limits { min: egui::vec2(across(1, true), down(1, false)), max: egui::vec2(f32::INFINITY, down(all(rows, under), under)) },
     }
 }
 
@@ -111,6 +120,16 @@ pub fn limits_of(m: &GridMeasure, around: egui::Vec2, rule: Rule, settled: bool,
 struct Noted {
     size: egui::Vec2,
     grid: GridMeasure,
+    /// What stands around the grid's view (the frame, a row of buttons) measured the same as the time before.
+    steady: bool,
+}
+
+/// Whether a window measured the same room around its grid's view twice running. A window's first layout can
+/// measure less than the next (the nano programs' school buttons stand in one row until their widths are known,
+/// then in two), and a height reckoned in rows from that view is a row off: a window that is as tall as it is made
+/// ([`Rule::Scrolled`]) waits for the measure to hold.
+fn steady(before: Option<(egui::Vec2, egui::Vec2)>, size: egui::Vec2, view: egui::Vec2) -> bool {
+    before.is_some_and(|(s, v)| s - v == size - view)
 }
 
 fn key(name: &str) -> egui::Id {
@@ -121,6 +140,9 @@ fn key(name: &str) -> egui::Id {
 /// `room` is the height it may take (the screen's, or its rollup column's).
 pub fn limits(ctx: &egui::Context, name: &str, rule: Rule, room: f32) -> Option<Limits> {
     let noted = ctx.data(|d| d.get_temp::<Noted>(key(name)))?;
+    if matches!(rule, Rule::Scrolled { .. }) && !noted.steady {
+        return None;
+    }
     // (whole pixels: a size the mouse left between two keeps its fraction, the view does not)
     let around = (noted.size - noted.grid.view).max(egui::Vec2::ZERO).floor();
     let limits = limits_of(&noted.grid, around, rule, !ctx.input(|i| i.pointer.any_down()), room);
@@ -147,7 +169,8 @@ pub fn note(ctx: &egui::Context, name: &str, size: Option<egui::Vec2>, grid: Opt
     }
     ctx.data_mut(|d| match size.zip(grid) {
         Some((size, grid)) => {
-            d.insert_temp(key(name), Noted { size, grid });
+            let before = d.get_temp::<Noted>(key(name)).map(|n| (n.size, n.grid.view));
+            d.insert_temp(key(name), Noted { size, grid, steady: steady(before, size, grid.view) });
         }
         None => {
             d.remove::<Noted>(key(name));
@@ -303,5 +326,47 @@ mod tests {
         // (room for five rows only: five, and the bar's room beside them)
         let l = limits_of(&grid((233.0, 10.0), 33, (0, 0)), FRAME, rule, true, size(4.0, 5.0).y + 20.0);
         assert_eq!(l.min, size(4.0, 5.0) + egui::vec2(17.0, 0.0));
+    }
+
+    /// The room around the view has to measure the same twice before a scrolled window is held to rows: the nano
+    /// programs' first layout has its view 24 taller than the second, which took a row off the docked page.
+    #[test]
+    fn a_measure_holds_when_it_comes_twice() {
+        let (size, first, second) = (egui::vec2(240.0, 178.0), egui::vec2(233.0, 145.0), egui::vec2(233.0, 121.0));
+        assert!(!steady(None, size, first));
+        assert!(!steady(Some((size, first)), size, second));
+        assert!(steady(Some((size, second)), size, second));
+        // (a window sized by the mouse keeps its surroundings: still steady)
+        assert!(steady(Some((size, second)), egui::vec2(240.0, 220.0), egui::vec2(233.0, 163.0)));
+    }
+
+    /// The nano programs: the window keeps the height it is given, in whole rows, however many programs there are,
+    /// with a bar's room beside them while rows are left out; it is dragged down to one row and up to all of them.
+    #[test]
+    fn a_scrolled_window_is_as_tall_as_it_is_made() {
+        let rule = Rule::Scrolled { least: 3 };
+        let bar = egui::vec2(17.0, 0.0);
+        // (200 programs four to a row are 50 rows: let go at three and a bit, it is three rows and a bar)
+        let l = limits_of(&grid((1.0 + 4.0 * 58.0 + 17.0, 1.0 + 3.3 * 58.0), 200, (0, 0)), FRAME, rule, true, 2000.0);
+        assert_eq!((l.min, l.max), (size(4.0, 3.0) + bar, size(4.0, 3.0) + bar));
+        // (dragged: from one row to all fifty, as far as the room holds them)
+        let l = limits_of(&grid((1.0 + 4.0 * 58.0 + 17.0, 1.0 + 3.3 * 58.0), 200, (0, 0)), FRAME, rule, false, 20000.0);
+        assert_eq!((l.min.y, l.max.y, l.max.x), (size(4.0, 1.0).y, size(4.0, 50.0).y, f32::INFINITY));
+        let l = limits_of(&grid((1.0 + 4.0 * 58.0 + 17.0, 1.0 + 3.3 * 58.0), 200, (0, 0)), FRAME, rule, false, size(4.0, 9.0).y + 20.0);
+        assert_eq!(l.max.y, size(4.0, 9.0).y);
+        // (few programs: the three rows of slots its grid has are all it grows to, with no bar; shorter, a bar)
+        let l = limits_of(&grid((1.0 + 4.0 * 58.0, 600.0), 5, (0, 0)), FRAME, rule, true, 2000.0);
+        assert_eq!(l.min, size(4.0, 3.0));
+        let l = limits_of(&grid((1.0 + 4.0 * 58.0, 1.0 + 58.0), 5, (0, 0)), FRAME, rule, true, 2000.0);
+        assert_eq!(l.min, size(4.0, 1.0) + bar);
+        // (and the size it comes to holds)
+        for view in [(300.0, 500.0), (292.0, 345.0), (200.0, 90.0), (640.0, 130.0), (75.0, 400.0)] {
+            for held in [0, 5, 40, 200] {
+                let m = grid(view, held, (0, 0));
+                let first = limits_of(&m, FRAME, rule, true, 2000.0).min;
+                let again = limits_of(&GridMeasure { view: first - FRAME, ..m }, FRAME, rule, true, 2000.0).min;
+                assert_eq!(first, again, "{view:?} {held}");
+            }
+        }
     }
 }
