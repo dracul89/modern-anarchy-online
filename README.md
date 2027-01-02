@@ -132,7 +132,7 @@ Hard-won protocol facts (see `crates/mao-net` and the notes in the other repo):
 - `mao-tools` – `mao-db`
 - `mao-help` – the help assistant's core and its `mao-help` command (`docs/HELP_ASSISTANT.md`)
 
-## Licence
+## License
 MIT (`LICENSE`): the code of this repository. The four skins in `assets/gui` (`AOU_*`) are the AOU GUI mod's, bundled
 as they came, and stay under that mod's own licence (GPL), not this one. Anarchy Online, its files and its names are
 Funcom's; nothing of the game is in the repository or in a package.
